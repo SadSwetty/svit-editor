@@ -38,7 +38,10 @@
         <div class="hint">Перетягни сюди звук або відео — хоч годинну доріжку, хоч кілька одразу. Або:</div>
         <button class="btn" onclick="SV.pick()">Вибрати файли</button>
         <button class="btn" onclick="SV.fromPool()">Виділені в Media Pool</button>
+        <button class="btn" onclick="SV.scan(true)" title="Прочитати субтитри з таймлайну, відкритого зараз у DaVinci">Взяти з таймлайну</button>
       </div>
+      <div class="upd found" id="found"><div class="tx"><b id="fdt">На таймлайні вже є субтитри</b><small id="fds"></small></div>
+        <button class="go" onclick="SV.adopt()">Продовжити з ними</button><button class="btn ghost" onclick="SV.hideFound()">Ні</button></div>
       <div class="trks" id="trks"></div>
     </div>
 

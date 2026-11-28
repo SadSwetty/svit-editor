@@ -32,7 +32,8 @@ const SV = {
     this.loadFonts();
     this.paintAll();
     if(this.tracks.length) this.select(this.tracks[0].id);
-    this.queue = this.tracks.filter(t => !t.has_words).map(t => t.id); this.next();
+    this.queue = this.tracks.filter(t => !t.has_words && !(t.cues && t.cues.length) && !t.no_audio).map(t => t.id); this.next();
+    if(r.bridge) this.scan(false);
     requestAnimationFrame(() => this.tick());
   },
 
@@ -180,7 +181,7 @@ const SV = {
       else if(t.cues && t.cues.length) st = `<span class="st done">${t.cues.length} субтитрів${t.polished ? " · Claude" : ""}</span>`;
       return `<div class="trk${t.id === this.cur ? " on" : ""}${t._loading ? " loading" : ""}" data-id="${t.id}">
         <span class="n">${String(i + 1).padStart(2, "0")}</span>
-        <div class="nm"><b>${esc(t.name)}</b><small>${t.duration ? clock(t.duration) : ""}</small></div>${st}
+        <div class="nm"><b>${esc(t.name)}</b><small>${t.duration ? clock(t.duration) : ""}${t.no_audio ? " · без звуку на цьому компі" : ""}${t.update_tl ? `<span class="tl" title="«Зібрати» оновить цей таймлайн">↻ ${esc(t.update_tl)}</span>` : ""}</small></div>${st}
         ${t._loading ? "" : `<span class="x" data-x="1" title="Прибрати">✕</span>`}
         <i class="mini" style="width:${t._prog != null ? Math.round(t._prog * 100) : 0}%"></i></div>` }).join("");
     $$("#trks .trk").forEach(el => el.onclick = e => {
@@ -246,12 +247,12 @@ const SV = {
   trackAdded(t){
     this.tracks = this.tracks.filter(x => !(x._loading && x.name && t.path.endsWith(x.name)) && x.id !== t.id);
     this.tracks.push(t); this.paintAll(); if(!this.cur || !this.T()) this.select(t.id);
-    if(!t.has_words){ this.queue.push(t.id); this.next() }        // одразу слухаємо, без зайвої кнопки
+    if(!t.has_words && !(t.cues && t.cues.length) && !t.no_audio){ this.queue.push(t.id); this.next() }        // одразу слухаємо, без зайвої кнопки
   },
   async next(){
     if(this.busy || !this.queue.length) return;
     const id = this.queue.shift(), t = this.tracks.find(x => x.id === id);
-    if(!t || t.has_words){ this.next(); return }
+    if(!t || t.has_words || (t.cues && t.cues.length)){ this.next(); return }
     const st = Object.assign({}, this.st, {kind: this.st.source === "lyrics" ? "song" : this.st.kind});
     const r = await api().recognize([id], st);
     if(r && r.error){ t._err = r.error; this.paintAll(); this.toast(r.error); return }
@@ -272,9 +273,37 @@ const SV = {
     this.showCue(-1); this.dirty = true;
   },
 
+  // ================================================================ субтитри з таймлайну
+  async scan(manual){
+    const r = await api().scan_timeline();
+    if(!r || !r.found){ this.hideFound(); if(manual) this.toast((r && r.error) || "На відкритому таймлайні субтитрів не знайшов"); return }
+    if(r.already && !manual){ return }
+    const src = {passport: "з паспорта Svit Subs: рядки, стиль і налаштування", titles: "з титрів Text+: рядки, шрифт, колір і ефекти",
+                 subtitles: "з доріжки субтитрів DaVinci: рядки й час"}[r.source] || "";
+    $("#fdt").textContent = `На таймлайні «${r.timeline}» уже є субтитри: ${r.n}`;
+    $("#fds").textContent = src + (r.audio ? (r.audio.exists ? ` · звук «${r.audio.name}» на місці` : " · звукового файлу на цьому компі немає") : "")
+      + ". «Зібрати» оновить цей самий таймлайн.";
+    $("#found").classList.add("on");
+  },
+  hideFound(){ $("#found").classList.remove("on") },
+  async adopt(){
+    $("#fdt").textContent = "Підтягую…";
+    const r = await api().adopt();
+    this.hideFound();
+    if(!r || r.error){ this.toast((r && r.error) || "Не вдалося"); return }
+    this.st = Object.assign(this.st, r.settings); this.st.text_style = Object.assign({}, DEF_TS, r.settings.text_style || {});
+    this.tracks = this.tracks.filter(t => t.update_tl !== r.track.update_tl);
+    this.tracks.unshift(r.track);
+    await this.loadFonts(); this.img = {};
+    await this.select(r.track.id);
+    this.toast(`Продовжуємо: ${r.track.cues.length} субтитрів (${r.source})`);
+    if(r.notes && r.notes.length){ $("#recprog").classList.add("on"); $("#recbar").style.width = "0%"; $("#recmsg").textContent = r.notes.join(" ") }
+  },
+
   // ================================================================ слова
   async rec(all){
     const T = this.T(); if(!T && !all) return;
+    if(T && T.no_audio && !all){ this.toast("Звукового файлу на цьому компі немає — зроби Relink у DaVinci і «Взяти з таймлайну»"); return }
     if(this.st.source === "lyrics" && !all && !(T.lyrics || "").trim()){ this.toast("Встав текст у поле вище"); $("#lyrics").focus(); return }
     const ids = all ? this.tracks.filter(t => !t._loading).map(t => t.id) : [T.id];
     const st = Object.assign({}, this.st, {kind: this.st.source === "lyrics" ? "song" : this.st.kind});
@@ -484,9 +513,10 @@ const SV = {
   },
   buildProgress(f, msg){ $("#bbar").style.width = Math.round(Math.min(1, f) * 100) + "%"; if(msg) $("#bmsg").textContent = msg },
   buildDone(r){
+    (r.tracks || []).forEach(nt => { const i = this.tracks.findIndex(x => x.id === nt.id); if(i >= 0) this.tracks[i] = Object.assign(this.tracks[i], nt) });
     this.busy = false; this.paintAll();
     $("#btitle").textContent = "Готово"; $("#bstage").textContent = `Таймлайнів: ${(r.timelines || []).length}`; $("#bbar").style.width = "100%";
-    $("#bmsg").textContent = "Відкрий таймлайн у DaVinci — V1 порожня (чорний), клади туди відео під субтитри.";
+    $("#bmsg").textContent = "Відкрий таймлайн у DaVinci — V1 порожня (чорний), клади туди відео під субтитри. Рядки й стиль збережено в самому таймлайні: на іншому компі Svit Subs підхопить їх сам.";
     const notes = (r.timelines || []).map(n => "• " + n).join("\n") + (r.note ? "\n\n" + r.note : "");
     $("#bnotes").textContent = notes; $("#bnotes").style.display = notes.trim() ? "block" : "none"; $("#brow").style.display = "flex";
   },

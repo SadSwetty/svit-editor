@@ -70,7 +70,7 @@ class Api:
     @staticmethod
     def _public(t):
         return {k: t.get(k) for k in ("id", "path", "name", "duration", "peaks", "cues", "lyrics", "ratio",
-                                      "has_words", "audio", "polished")}
+                                      "has_words", "audio", "polished", "update_tl", "no_audio")}
 
     # ---- стан
     def init(self):
@@ -193,6 +193,105 @@ class Api:
         except Exception as e:
             svlog.log("subs: звук для перегляду: %r" % (e,))
             return None
+
+    # ---- субтитри, які вже є на таймлайні (інший комп, інший проект)
+    def scan_timeline(self):
+        if not self.bridge.ok:
+            return {"found": False}
+        try:
+            r = self.bridge.send("scan", {}, timeout=60) or {}
+        except Exception as e:
+            return {"found": False, "error": editor_ui.friendly_error(e)}
+        if r.get("found"):
+            r["already"] = any(t.get("update_tl") == r.get("timeline") for t in self.proj["tracks"])
+            self._scan = r
+            r = {k: v for k, v in r.items() if k not in ("passport",)}
+            r["n"] = len(r.pop("cues", []) or [])
+        return r
+
+    @staticmethod
+    def _font_path(name):
+        """Шрифт за назвою («Zvin Serif Bold»), як його бачить цей Мак; None — такого немає."""
+        if not name:
+            return None
+        n = " ".join(str(name).split()).lower()
+        fonts = textfx.list_fonts()
+        for f in fonts:
+            if f["name"].lower() == n:
+                return f["path"]
+        for f in fonts:
+            if f["name"].lower().startswith(n) or n.startswith(f["name"].lower()):
+                return f["path"]
+        return None
+
+    def adopt(self):
+        """Продовжити з субтитрами з таймлайну: ті самі рядки, стиль і налаштування; збірка оновить цей таймлайн."""
+        r = getattr(self, "_scan", None)
+        if not r or not r.get("found"):
+            return {"error": "На таймлайні не знайшов субтитрів. Відкрий потрібний таймлайн у DaVinci і натисни ще раз."}
+        cfg = engine.load_cfg()
+        st = dict(DEFAULTS, **(cfg.get("subs_settings") or {}))
+        ts = dict(textfx.DEFAULT_STYLE, **(st.get("text_style") or {}))
+        notes = []
+        pp = r.get("passport") or {}
+        cues = [{"start": float(c[0]), "end": float(c[1]), "text": str(c[2])} if isinstance(c, list) else
+                {"start": float(c["start"]), "end": float(c["end"]), "text": str(c["text"])} for c in r.get("cues") or []]
+        if pp:
+            for k, v in (pp.get("settings") or {}).items():
+                if k in DEFAULTS:
+                    st[k] = v
+            ts.update({k: v for k, v in (pp.get("text_style") or {}).items() if k in textfx.DEFAULT_STYLE and k != "font"})
+            want = (pp.get("text_style") or {}).get("font_name")
+        else:
+            sty = r.get("style") or {}
+            ts.update({k: v for k, v in sty.items() if k in textfx.DEFAULT_STYLE})
+            want = sty.get("font_name")
+            W, H = r.get("size") or [1080, 1920]
+            ratio = W / float(H or 1)
+            st["format"] = min(textfx.SIZES, key=lambda f: abs(textfx.SIZES[f][0] / float(textfx.SIZES[f][1]) - ratio))
+            try:
+                st["fps"] = int(round(float(r.get("fps") or 30)))
+            except Exception:
+                pass
+            st["mode"] = "srt" if r.get("source") == "subtitles" else "svit"
+            if r.get("source") == "subtitles":
+                notes.append("Це звичайна доріжка субтитрів DaVinci — стилю в ній немає, тож вигляд узято з твоїх налаштувань.")
+        if want:
+            fp = self._font_path(want)
+            ts["font"] = fp or ""
+            if not fp:
+                notes.append("Шрифту «%s» на цьому Маці немає — постав його (або імпортуй у «Вигляд тексту»), "
+                             "поки що стоїть стандартний." % want.strip())
+        st["text_style"] = ts
+        cfg["subs_settings"] = st
+        engine.save_cfg(cfg)
+        # звук: шлях з таймлайну (після relink на цьому компі), або з паспорта, якщо файл є
+        au = r.get("audio") or {}
+        path = au.get("path") if au.get("exists") else ""
+        if not path and pp.get("audio_path") and Path(pp["audio_path"]).exists():
+            path = pp["audio_path"]
+        name = pp.get("name") or au.get("name") or r.get("timeline") or "Субтитри"
+        dur = max([c["end"] for c in cues] + [float(au.get("duration") or 0), float(pp.get("duration") or 0)])
+        tid = "t%d" % int(time.time() * 1000)
+        t = {"id": tid, "path": path, "name": name, "duration": dur, "peaks": [], "cues": cues, "words": [],
+             "lyrics": pp.get("lyrics") or "", "ratio": None, "polished": bool(pp.get("polished")),
+             "update_tl": r.get("timeline"), "no_audio": not path, "has_words": False}
+        if path:
+            try:
+                info = subs.track_info(path)
+                t.update(duration=max(dur, info["duration"]), peaks=info["peaks"])
+                t["audio"] = subs.preview_audio(path, self.root / "cache")
+            except Exception as e:
+                svlog.log("subs: adopt звук: %r" % (e,))
+        else:
+            notes.append("Звукового файлу на цьому компі не знайшов — рядки й стиль правити можна, а щоб слухати "
+                         "і розпізнавати заново, зроби Relink звуку в DaVinci й натисни «Взяти з таймлайну» ще раз.")
+        self.proj["tracks"] = [x for x in self.proj["tracks"] if x.get("update_tl") != t["update_tl"]]
+        self.proj["tracks"].insert(0, t)
+        self._save()
+        src = {"passport": "паспорт Svit Subs", "titles": "титри Text+", "subtitles": "доріжка субтитрів"}.get(r.get("source"))
+        svlog.log("subs: продовжую з таймлайну «%s» (%s), субтитрів %d" % (r.get("timeline"), src, len(cues)))
+        return {"track": self._public(t), "settings": st, "notes": notes, "source": src}
 
     # ---- текст
     def set_lyrics(self, tid, text):
@@ -395,18 +494,37 @@ class Api:
                 items = subs.build_items(t["cues"], style, fmt, mode, out, st.get("upper"), st.get("punct", "keep"),
                                          st.get("res", "hd"))
                 srt = subs.write_srt(t["cues"], out / ("%s.srt" % t["name"]), st.get("upper"), st.get("punct", "keep"))
-                tracks.append({"path": t["path"], "name": t["name"], "duration": t["duration"], "items": items,
-                               "srt": srt})
+                ts = dict(style)
+                try:
+                    ts["font_name"] = textfx._face_name(ts["font"]) if ts.get("font") else ""
+                except Exception:
+                    ts["font_name"] = ""
+                passport = {"v": 1, "app": editor_ui.VERSION, "name": t["name"], "duration": t["duration"],
+                            "audio_path": t.get("path") or "", "lyrics": t.get("lyrics") or "",
+                            "polished": bool(t.get("polished")),
+                            "settings": {k: st.get(k, DEFAULTS[k]) for k in DEFAULTS},
+                            "text_style": ts,
+                            "cues": [[round(c["start"], 3), round(c["end"], 3), c["text"]] for c in t["cues"]]}
+                tracks.append({"path": t.get("path") or "", "name": t["name"], "duration": t["duration"], "items": items,
+                               "srt": srt, "update_tl": t.get("update_tl"), "passport": passport, "_tid": tid})
             if not tracks:
                 raise RuntimeError("Ще немає субтитрів — спершу зроби їх.")
             anim = {k: style.get(k, d) for k, d in (("anim", "fade"), ("anim_strength", 50), ("anim_smooth", 50))}
-            payload = {"tracks": tracks, "format": fmt, "fps": st.get("fps", 30), "mode": mode, "anim": anim,
+            payload = {"tracks": [{k: v for k, v in tr.items() if k != "_tid"} for tr in tracks], "format": fmt, "fps": st.get("fps", 30), "mode": mode, "anim": anim,
                        "res": st.get("res", "hd")}
             r = self.bridge.send("build", payload, timeout=4 * 3600,
                                  on_status=lambda s: self._js("buildProgress", 0.1 + 0.9 * float(s.get("pct", 0)),
                                                               s.get("msg", "")))
             if not r or not r.get("ok"):
                 raise RuntimeError((r or {}).get("error") or "DaVinci не зібрав таймлайн.")
+            # наступна збірка оновлює ці самі таймлайни, а не плодить нові
+            for tr, name in zip(tracks, r.get("timelines") or []):
+                try:
+                    self._track(tr["_tid"])["update_tl"] = name
+                except Exception:
+                    pass
+            self._save()
+            r["tracks"] = [self._public(self._track(tr["_tid"])) for tr in tracks]
             self._js("buildDone", r)
         except Exception as e:
             svlog.log("subs: збірка: " + traceback.format_exc())

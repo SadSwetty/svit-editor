@@ -112,3 +112,7 @@
 @keyframes sv-blur{from{opacity:0;filter:blur(var(--bl,8px))}to{opacity:1;filter:none}}
 
 @media (max-width:900px){.pv{grid-template-columns:1fr}.stage{height:400px;margin:0 auto}.tlayout2{grid-template-columns:1fr 1fr}.smpl{grid-column:1/-1;align-items:center}}
+
+.found .go{padding:9px 16px;font-size:17px}
+.found .tx small{display:block;margin-top:3px;text-transform:none;letter-spacing:0}
+.trk .tl{font:10px var(--mono);background:var(--paper2);border:1px dashed var(--ink);padding:0 5px;margin-left:6px;text-transform:none}
