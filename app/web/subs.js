@@ -15,7 +15,7 @@ function mins(sec){ return sec >= 90 ? "~" + Math.max(1, Math.round(sec/60)) + "
 
 const SV = {
   st: {}, tracks: [], cur: null, _smp: 0, img: {}, cueIdx: -1, v0: 0, dirty: true, saveT: 0, cueT: 0, rerT: 0, hasKey: false,
-  ready: {}, recFor: null,
+  ready: {}, recFor: null, queue: [],
 
   // ================================================================ старт
   async boot(){
@@ -32,6 +32,7 @@ const SV = {
     this.loadFonts();
     this.paintAll();
     if(this.tracks.length) this.select(this.tracks[0].id);
+    this.queue = this.tracks.filter(t => !t.has_words).map(t => t.id); this.next();
     requestAnimationFrame(() => this.tick());
   },
 
@@ -171,7 +172,9 @@ const SV = {
   paintTracks(){
     const box = $("#trks");
     box.innerHTML = this.tracks.map((t, i) => {
-      let st = `<span class="st">не розпізнано</span>`;
+      let st = `<span class="st">чекає розпізнавання</span>`;
+      if(this.queue.includes(t.id)) st = `<span class="st work">у черзі</span>`;
+      if(t._err) st = `<span class="st err" title="${esc(t._err)}">помилка — наведи</span>`;
       if(t._loading) st = `<span class="st work">читаю звук…</span>`;
       else if(t._prog != null) st = `<span class="st work">${Math.round(t._prog * 100)}%</span>`;
       else if(t.cues && t.cues.length) st = `<span class="st done">${t.cues.length} субтитрів${t.polished ? " · Claude" : ""}</span>`;
@@ -243,6 +246,16 @@ const SV = {
   trackAdded(t){
     this.tracks = this.tracks.filter(x => !(x._loading && x.name && t.path.endsWith(x.name)) && x.id !== t.id);
     this.tracks.push(t); this.paintAll(); if(!this.cur || !this.T()) this.select(t.id);
+    if(!t.has_words){ this.queue.push(t.id); this.next() }        // одразу слухаємо, без зайвої кнопки
+  },
+  async next(){
+    if(this.busy || !this.queue.length) return;
+    const id = this.queue.shift(), t = this.tracks.find(x => x.id === id);
+    if(!t || t.has_words){ this.next(); return }
+    const st = Object.assign({}, this.st, {kind: this.st.source === "lyrics" ? "song" : this.st.kind});
+    const r = await api().recognize([id], st);
+    if(r && r.error){ t._err = r.error; this.paintAll(); this.toast(r.error); return }
+    this.busy = true; t._prog = 0; t._err = null; this.recProgress(id, 0, "Починаю слухати «" + t.name + "»"); this.paintAll();
   },
   trackFail(tid, msg){ this.tracks = this.tracks.filter(x => x.id !== tid); this.paintTracks(); this.toast(msg) },
   async remove(id){ await api().remove_track(id); this.tracks = this.tracks.filter(t => t.id !== id);
@@ -267,7 +280,8 @@ const SV = {
     const st = Object.assign({}, this.st, {kind: this.st.source === "lyrics" ? "song" : this.st.kind});
     const r = await api().recognize(ids, st);
     if(r && r.error){ this.toast(r.error); return }
-    this.busy = true; ids.forEach(id => { const t = this.tracks.find(x => x.id === id); if(t) t._prog = 0 });
+    this.queue = this.queue.filter(q => !ids.includes(q));
+    this.busy = true; ids.forEach(id => { const t = this.tracks.find(x => x.id === id); if(t){ t._prog = 0; t._err = null } });
     this.recProgress(ids[0], 0, "Починаю");
     this.paintAll();
   },
@@ -287,10 +301,14 @@ const SV = {
     const left = this.tracks.some(x => x._prog != null);
     if(!left){ this.busy = false; $("#recprog").classList.remove("on") }
     this.paintAll(); if(t.id === this.cur){ this.cueIdx = -1; this.paintCues(); this.dirty = true; this.showCue(this.findCue(this.now())) }
-    if(!left) this.toast(t.cues && t.cues.length ? `Готово: ${t.cues.length} субтитрів` : "Слів у доріжці не знайшлося");
+    if(!left) this.toast(t.cues && t.cues.length ? `Готово: ${t.cues.length} субтитрів` : "Слів у доріжці не знайшлося — спробуй «Найточніше» або «Спів»");
+    if(!left) this.next();
   },
-  recFail(msg){ this.busy = false; this.tracks.forEach(t => t._prog = null); $("#recprog").classList.remove("on"); this.paintAll(); this.toast(msg) },
-  recCancelled(){ this.recFail("Скасовано") },
+  recFail(msg, cancelled){ this.busy = false; this.tracks.forEach(t => { if(t._prog != null && !cancelled) t._err = msg; t._prog = null });
+    $("#recprog").classList.add("on"); $("#recbar").style.width = "0%"; $("#recmsg").textContent = (cancelled ? "" : "Помилка: ") + msg;
+    if(cancelled) this.queue = [];
+    this.paintAll(); this.toast(msg); if(!cancelled) this.next() },
+  recCancelled(){ this.recFail("Скасовано", true) },
 
   async autoResplit(){
     const T = this.T(); if(!T || !T.has_words || this.busy) return;
