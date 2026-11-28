@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Svit Subs</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="subs.css">
+</head>
+<body>
+<section class="view on" id="v-main">
+  <div class="scroll" id="scroll">
+    <header class="mast">
+      <div class="mast-top"><span class="tag ink">SVIT/SUBS</span><span>Субтитри для довгих доріжок · з родини Svit Editor</span><span class="sp"></span><span class="tag" id="vertag">v—</span></div>
+      <div class="mast-main"><div><h1 class="logo">Svit<br><em>Subs</em></h1>
+        <div class="sub">Кидаєш доріжку — <mark>воно слухає й ділить</mark>.<br>Субтитри на чорному, під них монтуєш.</div></div>
+        <svg class="mascot doodle" viewBox="0 0 175 140" fill="none" stroke="#141414" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="62" y="20" width="104" height="70" fill="#141414"/>
+          <rect x="74" y="58" width="80" height="9" fill="#E2F55C" stroke="none"/>
+          <rect x="84" y="72" width="60" height="9" fill="#FBFAF6" stroke="none"/>
+          <path d="M80 90 L74 106 L96 90" fill="#141414"/>
+          <path d="M70 30 h10 M86 30 h4" stroke="#FBFAF6" stroke-width="2"/>
+          <circle cx="34" cy="62" r="13" fill="#FBFAF6"/>
+          <rect x="27" y="40" width="14" height="22" rx="7" fill="#CFC6F5"/>
+          <path d="M21 60 q13 16 26 0"/><path d="M34 76 L34 92"/><path d="M24 92 h20"/>
+          <path d="M8 46 q-5 12 0 24 M14 50 q-3 8 0 16" stroke-width="2.4"/>
+          <path d="M52 44 q4 8 0 18" stroke-width="2.4"/>
+          <path class="star" style="transform-origin:150px 112px" d="M150 103 C151 109.75 152.25 110.92 159 112 C152.25 113.08 151 114.25 150 121 C149 114.25 147.75 113.08 141 112 C147.75 110.92 149 109.75 150 103Z" fill="#141414" stroke="none"/>
+          <path class="star b" style="transform-origin:120px 124px" d="M120 119 C120.6 122.6 121.4 123.4 125 124 C121.4 124.6 120.6 125.4 120 129 C119.4 125.4 118.6 124.6 115 124 C118.6 123.4 119.4 122.6 120 119Z" fill="#141414" stroke="none"/>
+        </svg></div>
+      <div class="ruler"></div>
+    </header>
+    <div class="warn" id="nobridge" style="display:none">Svit Subs відкрито не з DaVinci — субтитри й .srt зробити можна, а щоб зібрати таймлайн, запусти його з DaVinci: Workspace → Scripts → Svit Subs.</div>
+
+    <!-- 1. доріжки -->
+    <div class="card">
+      <div class="ttl"><span class="num">01</span>Доріжки<span class="sp"></span><span class="cap" id="trsum"></span></div>
+      <div class="drop sdrop" id="sdrop">
+        <div class="hint">Перетягни сюди звук або відео — хоч годинну доріжку, хоч кілька одразу. Або:</div>
+        <button class="btn" onclick="SV.pick()">Вибрати файли</button>
+        <button class="btn" onclick="SV.fromPool()">Виділені в Media Pool</button>
+      </div>
+      <div class="trks" id="trks"></div>
+    </div>
+
+    <!-- 2. слова -->
+    <div class="card">
+      <div class="ttl"><span class="num">02</span>Слова<span class="sp"></span><span class="cap" id="curname"></span></div>
+      <div class="fld"><label>Звідки текст <i class="i left" data-tip="Розпізнати — Svit сам послухає доріжку на твоєму Маці (безкоштовно). Мій текст — встав слова пісні або сценарій, Svit знайде, коли звучить кожен рядок.">i</i></label>
+        <div class="seg" id="source"><button data-v="auto">Розпізнати зі звуку</button><button data-v="lyrics">Мій текст (пісня, сценарій)</button></div></div>
+      <div id="lyrbox" style="display:none;margin-top:12px">
+        <textarea id="lyrics" class="lyrics" placeholder="Встав текст — кожен рядок стане субтитром.&#10;&#10;[Куплет 1]&#10;Перший рядок&#10;Другий рядок"></textarea>
+        <div class="lyrstat" id="lyrstat"></div>
+      </div>
+      <div class="grid" style="margin-top:14px">
+        <div class="fld"><label>Що звучить</label><div class="seg" id="kind"><button data-v="speech">Мова</button><button data-v="song">Спів</button></div></div>
+        <div class="fld"><label>Мова</label><select id="lang"></select></div>
+      </div>
+      <div class="fld" style="margin-top:14px"><label>Точність розпізнавання <i class="i left" data-tip="Швидко — для чистої мови. Найточніше — для співу й шумних записів, але повільніше: на годину звуку — приблизно пів години роботи Мака. Модель качається один раз.">i</i></label>
+        <div class="seg" id="whisper"><button data-v="small">Швидко</button><button data-v="medium">Збалансовано</button><button data-v="large-v3">Найточніше</button></div>
+        <div class="cap mnote" id="mnote"></div></div>
+      <div class="fld" style="margin-top:14px"><label>Скільки тексту на екрані <i class="i left" data-tip="Svit ділить за змістом: на кінці речень, на комах і паузах, не обриває рядок на «і», «до», «що». Змінив — субтитри перебудуються миттєво, без нового розпізнавання.">i</i></label>
+        <div class="dens" id="density">
+          <div data-v="words"><b>1–3</b><small>слова, як у TikTok</small></div>
+          <div data-v="short"><b>Коротко</b><small>пів рядка</small></div>
+          <div data-v="line"><b>Рядок</b><small>класика</small></div>
+          <div data-v="two"><b>2 рядки</b><small>як у кіно</small></div>
+        </div></div>
+      <div style="margin-top:8px">
+        <div class="sw" data-k="upper"><div class="lb">ВЕЛИКИМИ ЛІТЕРАМИ<small>Інакше — як написано</small></div><div class="tog"></div></div>
+        <div class="sw" data-k="punct_drop"><div class="lb">Без ком і крапок<small>Чистий стиль для коротких відео; знаки питання й оклику лишаються</small></div><div class="tog"></div></div>
+        <div class="sw" data-k="polish"><div class="lb">Claude підправить текст <span class="beta">платно</span><small id="polnote">Виправить помилки розпізнавання й поділить за змістом. Час слів лишається точним</small></div><i class="i up" data-tip="Розпізнавання іноді чує слова не так, особливо в піснях і з шумом. Claude читає весь текст і виправляє очевидні помилки, імена, розділові знаки, прибирає «ееее» — але не переписує. Час кожного слова Svit бере зі звуку.">i</i><div class="tog"></div></div>
+      </div>
+      <div class="recrow">
+        <button class="go" id="recgo" onclick="SV.rec(false)"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M12 2 C13 9 15 11 22 12 C15 13 13 15 12 22 C11 15 9 13 2 12 C9 11 11 9 12 2Z" fill="currentColor"/></svg><span id="recgotx">Зробити субтитри</span></button>
+        <button class="btn" id="recall" onclick="SV.rec(true)">Для всіх доріжок</button>
+        <button class="btn" id="polgo" onclick="SV.polishNow()" style="display:none">Підправити з Claude</button>
+        <span class="sp"></span>
+        <button class="btn ghost" id="reccancel" onclick="SV.cancel()" style="display:none">Скасувати</button>
+      </div>
+      <div class="recprog" id="recprog"><div class="bar"><b id="recbar"></b></div><div class="cap" id="recmsg"></div></div>
+    </div>
+
+    <!-- 3. перегляд -->
+    <div class="card">
+      <div class="ttl"><span class="num">03</span>Перегляд і правка<span class="sp"></span><span class="cap" id="cuesum"></span></div>
+      <div class="pv">
+        <div class="pvl">
+          <div class="stage" id="stage"><img id="cueimg" alt=""><div class="stempty" id="stempty">тут будуть субтитри</div><div class="sttime" id="sttime">0:00</div></div>
+          <div class="transport">
+            <button class="tbtn" id="play" onclick="SV.toggle()" title="Пробіл"><i class="ic-play"></i></button>
+            <button class="tbtn" onclick="SV.jump(-5)" title="−5 с">«</button>
+            <button class="tbtn" onclick="SV.jump(5)" title="+5 с">»</button>
+            <span class="tclock" id="tclock">0:00.0 / 0:00</span>
+          </div>
+        </div>
+        <div class="pvr">
+          <div class="cuetools">
+            <span class="cap">Зсунути всі</span>
+            <button class="btn" onclick="SV.shift(-0.1)">−0.1 с</button><button class="btn" onclick="SV.shift(0.1)">+0.1 с</button>
+            <span class="sp"></span>
+            <div class="sw mini" data-k="follow"><div class="lb">Стежити</div><div class="tog"></div></div>
+          </div>
+          <div class="cues" id="cues"><div class="cempty">Додай доріжку і натисни «Зробити субтитри».</div></div>
+          <div class="cap chelp">Клік — перейти · правиш текст прямо в рядку · Enter — розрізати в місці курсора · ⇤ ⇥ — початок / кінець там, де зараз звук</div>
+        </div>
+      </div>
+      <div class="wavebox">
+        <div class="wavehead"><span class="cap" id="wvrange"></span><span class="sp"></span><div class="seg" id="zoom"><button data-v="30">30 с</button><button data-v="120">2 хв</button><button data-v="0">Уся</button></div></div>
+        <div class="wave sw2" id="wave"><canvas id="wcv"></canvas></div>
+      </div>
+    </div>
+
+    <!-- 4. вигляд -->
+    <div class="card">
+      <div class="ttl"><span class="num">04</span>Вигляд тексту<span class="sp"></span><span class="cap">той самий, що в Svit Editor</span></div>
+      <div class="tlayout2">
+        <div class="smpl"><div class="stage" id="stage2"><img id="cueimg2" alt=""><button class="tbtn tpplay" onclick="SV.sampleAnim()" title="Програти анімацію"><i class="ic-play"></i></button></div>
+          <div class="cap smplnote" id="smplnote">Поточний субтитр</div></div>
+        <div class="tctl">
+          <div class="fld"><label>Шрифт</label>
+            <div class="fontrow"><select id="tfont"><option value="">Стандартний (Arial Bold)</option></select><button class="btn" onclick="SV.importFont()">Імпортувати</button></div></div>
+          <div class="stl"><label>Розмір <span class="val" id="tsv_size"></span></label><input type="range" min="0" max="100" step="5" data-ts="size"><div class="scale"><span>дрібний</span><span>величезний</span></div></div>
+          <div class="fld"><label>Колір</label>
+            <div class="palette" id="tpal"></div></div>
+        </div>
+        <div class="tctl">
+          <div class="stgrid" style="margin-top:0"><div class="stl"><label>Світіння <span class="val" id="tsv_glow"></span></label><input type="range" min="0" max="100" step="5" data-ts="glow"><div class="scale"><span>вимк.</span><span>яскраве</span></div></div><div class="stl"><label>Halation <span class="val" id="tsv_halation"></span></label><input type="range" min="0" max="100" step="5" data-ts="halation"><div class="scale"><span>вимк.</span><span>горить</span></div></div><div class="stl"><label>Тінь <span class="val" id="tsv_shadow"></span></label><input type="range" min="0" max="100" step="5" data-ts="shadow"><div class="scale"><span>вимк.</span><span>густа</span></div></div><div class="stl"><label>Обведення <span class="val" id="tsv_outline"></span></label><input type="range" min="0" max="100" step="5" data-ts="outline"><div class="scale"><span>вимк.</span><span>товсте</span></div></div></div>
+          <div class="raprow">
+            <div class="stl"><label>Реперський стиль <span class="val" id="tsv_rap"></span> <i class="i left" data-tip="Слова різного розміру й нахилу, ключові — більші й кольором акценту. Познач ключове слово *зірочками* прямо в рядку субтитру. Працює лише в режимі «Картинкою».">i</i></label><input type="range" min="0" max="100" step="5" data-ts="rap"><div class="scale"><span>рівно</span><span>хаос</span></div></div>
+            <div class="fld" id="accrow"><label>Колір ключових слів</label><div class="palette small" id="tacc"></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="grid" style="margin-top:6px">
+        <div><div class="subhead" style="margin-top:14px">Позиція</div>
+          <div class="tposgrid" id="tpos"><div class="tpos" data-p="top"><i><b></b></i><span>Зверху</span></div><div class="tpos" data-p="center"><i><b></b></i><span>По центру</span></div><div class="tpos" data-p="bottom"><i><b></b></i><span>Знизу</span></div></div></div>
+        <div><div class="subhead" style="margin-top:14px">Анімація</div>
+          <div class="seg" id="tanim"><button data-v="none">Без</button><button data-v="fade">Поява</button><button data-v="rise">Підйом</button><button data-v="pop">Поп</button><button data-v="blur">Розмиття</button></div>
+          <div class="stgrid" style="margin-top:8px"><div class="stl"><label>Сила <span class="val" id="tsv_anim_strength"></span></label><input type="range" min="0" max="100" step="5" data-ts="anim_strength"><div class="scale"><span>ледь</span><span>помітно</span></div></div><div class="stl"><label>Плавність <span class="val" id="tsv_anim_smooth"></span></label><input type="range" min="0" max="100" step="5" data-ts="anim_smooth"><div class="scale"><span>різко</span><span>плавно</span></div></div></div></div>
+      </div>
+    </div>
+
+    <!-- 5. збірка -->
+    <div class="card">
+      <div class="ttl"><span class="num">05</span>Збірка в DaVinci</div>
+      <div class="fld"><label>Формат кадру</label>
+        <div class="fmts four" id="fmt">
+          <div class="fmt" data-v="9:16"><i style="width:18px;height:32px"></i><span class="t">9:16</span>Reels</div>
+          <div class="fmt" data-v="4:5"><i style="width:24px;height:30px"></i><span class="t">4:5</span>пост</div>
+          <div class="fmt" data-v="1:1"><i style="width:28px;height:28px"></i><span class="t">1:1</span>квадрат</div>
+          <div class="fmt" data-v="16:9"><i style="width:40px;height:22px"></i><span class="t">16:9</span>YouTube</div>
+        </div></div>
+      <div class="grid" style="margin-top:14px">
+        <div class="fld"><label>Кадрів на секунду</label><div class="seg" id="fps"><button data-v="24">24</button><button data-v="25">25</button><button data-v="30">30</button><button data-v="60">60</button></div></div>
+        <div class="fld"><label>Якість</label><div class="seg" id="res"><button data-v="hd">HD</button><button data-v="4k">4K</button></div></div>
+      </div>
+      <div class="fld" style="margin-top:14px"><label>Як покласти текст <i class="i left" data-tip="Text+ — кожен субтитр справжнім титром: слова, шрифт і колір правляться в Inspector, світіння й анімація вже стоять. Картинкою — точнісінько як у перегляді (і реперський стиль), але слова не правляться. Субтитри DaVinci — звичайна доріжка субтитрів.">i</i></label>
+        <div class="seg" id="mode"><button data-v="svit">Text+ (правиться)</button><button data-v="img">Картинкою</button><button data-v="srt">Субтитри DaVinci</button></div></div>
+      <div class="tpstat" id="tpstat"><span id="tpstxt">Text+ у Media Pool: ще не перевіряв</span><button class="btn" onclick="SV.tpCheck()">Перевірити</button></div>
+      <div class="howto">
+        <b>Що вийде:</b> на кожну доріжку — свій таймлайн «Svit Subs · назва». На A1 звук, <mark>V1 порожня — це чорний кадр, сюди кладеш відео</mark>, на V2 субтитри в такт.
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <div class="cost"><div class="lbl">Готово до збірки</div><div class="v" id="ftv">—</div><div class="s" id="fts">додай доріжку</div></div>
+    <button class="btn" onclick="SV.srt()">Зберегти .srt</button>
+    <button class="go" id="buildgo" onclick="SV.build()"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M12 2 C13 9 15 11 22 12 C15 13 13 15 12 22 C11 15 9 13 2 12 C9 11 11 9 12 2Z" fill="currentColor"/></svg>Зібрати в DaVinci</button>
+  </div>
+</section>
+
+<div class="modal" id="bmodal"><div class="box"><div class="bar-title"><span id="btitle">Збираю</span></div><div class="inner">
+  <div class="stage2" id="bstage">Збираю таймлайн</div>
+  <div class="bar" style="margin:14px auto 0"><b id="bbar"></b></div>
+  <div class="file" id="bmsg" style="margin:8px auto 0"></div>
+  <div class="notes" id="bnotes" style="display:none"></div>
+  <div class="row" id="brow" style="display:none"><button class="go" onclick="SV.closeModal()">Добре</button><button class="btn" onclick="SV.openLog()">Журнал</button></div>
+</div></div></div>
+
+<div class="dropov" id="dropov"><div class="dz"><b>Кидай</b><small>звук або відео — Svit Subs їх послухає</small></div></div>
+<div class="toast" id="toast"></div>
+<audio id="au" preload="auto"></audio>
+<script src="subs.js"></script>
+</body>
+</html>

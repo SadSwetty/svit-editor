@@ -230,6 +230,12 @@ if ! cp "$SRC_PY" "$DST_PY" 2>>"$LOG"; then
     || fail files "Не вдалося додати програму в DaVinci (немає дозволу)."
 fi
 
+# Svit Subs — окремий скрипт тієї ж родини (субтитри для довгих доріжок); якщо не вийшло — Svit Editor однаково працює
+if [ -f "$RES/payload/resolve/Svit Subs.py" ]; then
+  rm -f "$SCRIPTS/Svit Subs.py" 2>/dev/null
+  cp "$RES/payload/resolve/Svit Subs.py" "$SCRIPTS/Svit Subs.py" 2>>"$LOG" || echo "Svit Subs: не вдалося скопіювати в скрипти DaVinci" >> "$LOG"
+fi
+
 # прибрати старі версії
 rm -f "$SCRIPTS/TikTok Editor.py" "$DIR/brain.py" "$DIR/header.png"
 if [ -d "$HOME/.tiktok-editor" ]; then
@@ -245,5 +251,5 @@ cp "$RES/uninstall.command" "$DIR/Видалити Svit Editor.command" 2>/dev/n
 sleep 0.3
 p 100 done "Готово"
 echo "D|$VERSION|$([ "$WAS_INSTALLED" = "1" ] && echo update || echo install)" >> "$PF"
-[ "$MODE" = "cli" ] && echo "✅ Svit Editor $VERSION готовий. Перезапусти DaVinci: Workspace → Scripts → Svit Editor"
+[ "$MODE" = "cli" ] && echo "✅ Svit Editor $VERSION готовий. Перезапусти DaVinci: Workspace → Scripts → Svit Editor (або Svit Subs)"
 exit 0

@@ -2880,14 +2880,16 @@ def main():
             pass
 
 
-try:
-    if main() == "reload" and SCRIPT_PATH.exists():
-        g = {"__name__": "__main__", "resolve": get_resolve()}
-        if "bmd" in globals():
-            g["bmd"] = globals()["bmd"]
-        exec(compile(SCRIPT_PATH.read_text(encoding="utf-8"), str(SCRIPT_PATH), "exec"), g)
-except Exception as e:
-    tb = traceback.format_exc()
-    L("Не зміг запуститись:\n" + tb)
-    crash_report("Svit Editor не зміг запуститись: %s" % e, tb)
-    alert("Svit Editor не зміг запуститись: %s. Звіт відкрито в TextEdit — надішли його Claude." % e)
+# Svit Subs підвантажує цей файл як бібліотеку (функції титрів Text+) — тоді вікно Svit Editor не запускаємо
+if not globals().get("SVIT_AS_LIB"):
+    try:
+        if main() == "reload" and SCRIPT_PATH.exists():
+            g = {"__name__": "__main__", "resolve": get_resolve()}
+            if "bmd" in globals():
+                g["bmd"] = globals()["bmd"]
+            exec(compile(SCRIPT_PATH.read_text(encoding="utf-8"), str(SCRIPT_PATH), "exec"), g)
+    except Exception as e:
+        tb = traceback.format_exc()
+        L("Не зміг запуститись:\n" + tb)
+        crash_report("Svit Editor не зміг запуститись: %s" % e, tb)
+        alert("Svit Editor не зміг запуститись: %s. Звіт відкрито в TextEdit — надішли його Claude." % e)
