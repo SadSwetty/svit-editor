@@ -8,7 +8,9 @@ import base64
 import io
 import json
 import math
+import os
 import re
+import sys
 import time
 from pathlib import Path
 
@@ -41,6 +43,13 @@ PRICES = {
 
 # швидкість розпізнавання слів: секунд роботи на 1 секунду відео (CPU Mac, приблизно)
 WHISPER_SPEED = {"small": 0.10, "medium": 0.22, "large-v3": 0.50}
+# на відеокарті NVIDIA (CUDA, Windows) розпізнавання в рази швидше
+WHISPER_SPEED_GPU = {"small": 0.015, "medium": 0.03, "large-v3": 0.05}
+
+
+def whisper_speed(model_name):
+    table = WHISPER_SPEED_GPU if cuda_ok() else WHISPER_SPEED
+    return table.get(model_name or "medium", table["medium"])
 
 
 PACE_TEXT = {
@@ -286,16 +295,15 @@ class Transcriber:
 
     def load(self):
         if self.model is None:
-            from faster_whisper import WhisperModel
-            self.model = WhisperModel(self.model_name, device="cpu", compute_type="int8")
+            self.model = whisper_model(self.model_name)
 
     def run(self, path, on_pct, check):
         self.load()
         audio = decode_audio_16k(path, check)
         if audio is None or len(audio) < 1600:
             return [], []
-        segments, info = self.model.transcribe(audio, language=self.language or None,
-                                               word_timestamps=True, vad_filter=has_vad())
+        segments, info, self.model = whisper_segments(self.model, audio, language=self.language or None,
+                                                      word_timestamps=True, vad_filter=has_vad())
         segs, words = [], []
         for s in segments:
             check()
@@ -622,7 +630,7 @@ def estimate(sources_total_sec, n_sources, settings, n_shots, n_refs=0):
         tin, tout = tin + s_in, tout + s_out
     secs = 20 + sources_total_sec * 0.02 + frames * 0.15 + (40 if story else 0)
     if settings.get("transcribe", True) or story:
-        secs += sources_total_sec * WHISPER_SPEED.get(settings.get("whisper_model", "medium"), 0.22)
+        secs += sources_total_sec * whisper_speed(settings.get("whisper_model", "medium"))
     secs += 15 + tout / 60 + n_refs * 25
     return {"tokens_in": int(tin), "tokens_out": int(tout), "cost": cost,
             "cost_low": cost * 0.6, "cost_high": cost * 1.5, "seconds": int(secs)}
@@ -1682,10 +1690,9 @@ def transcribe_song(path, start, end, model_name, language, prompt="", check=lam
     seg = audio[int(a0 * 16000): int((float(end) + 3.0) * 16000)]
     if len(seg) < 1600:
         return []
-    from faster_whisper import WhisperModel
-    model = WhisperModel(model_name, device="cpu", compute_type="int8")
-    segments, _ = model.transcribe(seg, language=language or None, word_timestamps=True, vad_filter=False,
-                                   initial_prompt=(prompt or "")[:220] or None, condition_on_previous_text=False)
+    segments, _, _ = whisper_segments(whisper_model(model_name), seg, language=language or None,
+                                      word_timestamps=True, vad_filter=False,
+                                      initial_prompt=(prompt or "")[:220] or None, condition_on_previous_text=False)
     words = []
     for sg in segments:
         check()
@@ -1768,7 +1775,7 @@ class Job:
         self.out.mkdir(parents=True, exist_ok=True)
         total = sum(src["duration"] for src in job["sources"]) or 1.0
         self.total = total
-        w_listen = total * WHISPER_SPEED.get(self.s.get("whisper_model", "medium"), 0.22) \
+        w_listen = total * whisper_speed(self.s.get("whisper_model", "medium")) \
             if self.s.get("transcribe") else 0
         n_frames = min(MAX_FRAMES, int(total / FRAME_STEP_SEC)) if self.s.get("frames") else 0
         n_refs = len(job.get("refs") or [])
@@ -2807,3 +2814,98 @@ def revise(job_dir, edit_text, progress, cancel_event, rng=None):
     (job_dir / f"plan_v{version}.json").write_text(json.dumps(result, ensure_ascii=False, indent=2),
                                                    encoding="utf-8")
     return result
+
+
+# ======================================================================= відеокарта NVIDIA (Windows)
+_CUDA = None
+
+
+def _cuda_dll_setup():
+    """Windows: бібліотеки CUDA (cuBLAS, cuDNN) стоять як pip-пакети nvidia-* — показуємо їх системі."""
+    if sys.platform != "win32":
+        return
+    import site
+    roots = []
+    try:
+        roots += site.getsitepackages()
+    except Exception:
+        pass
+    roots.append(str(Path(sys.prefix) / "Lib" / "site-packages"))
+    seen = set()
+    for r in roots:
+        for b in Path(r).glob("nvidia/*/bin"):
+            b = str(b)
+            if b in seen:
+                continue
+            seen.add(b)
+            try:
+                os.add_dll_directory(b)
+            except Exception:
+                pass
+            os.environ["PATH"] = b + os.pathsep + os.environ.get("PATH", "")
+
+
+def cuda_ok():
+    """Чи рахувати розпізнавання мови на відеокарті NVIDIA. На Mac — ніколи.
+    Інсталятор перевіряє відеокарту і пише в налаштування "gpu": true/false."""
+    global _CUDA
+    if _CUDA is None:
+        _CUDA = False
+        if sys.platform != "win32" or os.environ.get("SVIT_NO_GPU") or load_cfg().get("gpu") is False:
+            return False
+        try:
+            _cuda_dll_setup()
+            import ctranslate2
+            _CUDA = ctranslate2.get_cuda_device_count() > 0
+        except Exception as e:
+            _log("CUDA недоступна: %r" % (e,))
+        if _CUDA:
+            _log("Розпізнавання мови — на відеокарті NVIDIA (CUDA)")
+    return _CUDA
+
+
+def _gpu_failed(err):
+    """Відеокарта не впоралась — до кінця роботи і надалі рахуємо на процесорі."""
+    global _CUDA
+    _CUDA = False
+    _log("Відеокарта не впоралась з розпізнаванням, далі — процесор: %r" % (err,))
+    try:
+        cfg = load_cfg()
+        cfg["gpu"] = False
+        save_cfg(cfg)
+    except Exception:
+        pass
+
+
+def whisper_model(model_name):
+    """Модель Whisper: на відеокарті NVIDIA, якщо вона працює, інакше на процесорі."""
+    from faster_whisper import WhisperModel
+    if cuda_ok():
+        try:
+            m = WhisperModel(model_name, device="cuda", compute_type="float16")
+            m._svit_gpu, m._svit_name = True, model_name
+            return m
+        except Exception as e:
+            _gpu_failed(e)
+    return WhisperModel(model_name, device="cpu", compute_type="int8")
+
+
+def whisper_segments(model, audio, **kw):
+    """Як model.transcribe, але якщо відеокарта падає на першому ж шматку (немає бібліотек CUDA) —
+    тихо переходить на процесор. Повертає (сегменти, info, модель, якою рахували)."""
+    import itertools
+    segments, info = model.transcribe(audio, **kw)
+    it = iter(segments)
+    try:
+        first = next(it)
+    except StopIteration:
+        return iter(()), info, model
+    except Exception as e:
+        if not getattr(model, "_svit_gpu", False) or isinstance(e, (KeyboardInterrupt,)):
+            raise
+        _gpu_failed(e)
+        from faster_whisper import WhisperModel
+        model = WhisperModel(model._svit_name, device="cpu", compute_type="int8")
+        segments, info = model.transcribe(audio, **kw)
+        return segments, info, model
+    return itertools.chain([first], it), info, model

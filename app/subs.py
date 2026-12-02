@@ -188,9 +188,8 @@ def transcribe(path, model_name="medium", language="uk", kind="speech", prompt="
     on_pct(0.12, "Читаю звук")
     y = audio16k(path, check)
     dur = len(y) / 16000.0
-    from faster_whisper import WhisperModel
     on_pct(0.14, "Готую модель розпізнавання")
-    model = WhisperModel(model_name, device="cpu", compute_type="int8")
+    model = engine.whisper_model(model_name)
     song = kind == "song"
     kw = dict(language=language or None, word_timestamps=True, beam_size=5,
               vad_filter=(not song) and engine.has_vad(), condition_on_previous_text=not song)
@@ -198,7 +197,7 @@ def transcribe(path, model_name="medium", language="uk", kind="speech", prompt="
         kw["initial_prompt"] = prompt[:220]
     if song:
         kw["no_speech_threshold"] = 0.75
-    segments, info = model.transcribe(y, **kw)
+    segments, info, model = engine.whisper_segments(model, y, **kw)
     words, prev = [], []
     t0 = time.time()
     for s in segments:

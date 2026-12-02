@@ -15,3 +15,4 @@ plugins/svit-film/ofx/pkg/
 plugins/svit-film/ofx/src/metal_src.inc
 app/web/cache/
 plugins/svit-film/ofx/build-win/
+dist-win/

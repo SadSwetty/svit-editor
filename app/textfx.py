@@ -12,14 +12,13 @@ import shutil
 import sys
 from pathlib import Path
 
+import plat
+
 HOME = Path.home() / ".svit-editor"
 USER_FONTS = HOME / "fonts"
-FONT_DIRS = [USER_FONTS, Path.home() / "Library" / "Fonts", Path("/Library/Fonts"),
-             Path("/System/Library/Fonts"), Path("/System/Library/Fonts/Supplemental"),
-             Path("/usr/share/fonts")]
+FONT_DIRS = [USER_FONTS] + plat.font_dirs()
 FONT_EXT = {".ttf", ".otf", ".ttc"}
-DEFAULT_FONTS = ["/System/Library/Fonts/Supplemental/Arial Bold.ttf", "/System/Library/Fonts/Helvetica.ttc",
-                 "/Library/Fonts/Arial Unicode.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]
+DEFAULT_FONTS = plat.default_fonts()
 
 SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "4:3": (1440, 1080),
          "16:9": (1920, 1080)}

@@ -1,0 +1,137 @@
+# Svit Editor для Windows: готове середовище (Python + компоненти) і інсталятор, усе збирається на Linux.
+#   runtime — svit-runtime-<N>-win64.zip у реліз runtime-<N> (лише якщо його там ще немає);
+#   package — Svit.Editor.<версія>.Windows.Setup.exe (повний) і .Windows.svpkg (для кнопки «Оновити»)
+#             у реліз v<VERSION>, поруч із Mac-архівами (Mac-версії ці файли не чіпають: це не .zip).
+# На гілках svit-editor-win* — лише збирає (файли в Artifacts), без публікації.
+name: windows
+on:
+  push:
+    branches: [main, "svit-editor-win*"]
+    # як і Mac-реліз: публікуємо, коли змінюється VERSION (або самі Windows-файли)
+    paths: ["VERSION", "runtime/VERSION", "installer/windows/**", "tools/build_runtime_win.sh",
+            "build_win.sh", ".github/workflows/windows.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install --upgrade pip wheel
+      - name: Existing or new runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RT="$(tr -d '[:space:]' < runtime/VERSION)"
+          mkdir -p dist-runtime
+          if gh release download "runtime-$RT" --pattern "svit-runtime-$RT-win64.zip" --dir dist-runtime 2>/dev/null; then
+            echo "готове середовище runtime-$RT для Windows уже є"
+          else
+            bash tools/build_runtime_win.sh
+            echo "BUILT=1" >> "$GITHUB_ENV"
+          fi
+          ls -la dist-runtime
+          unzip -l dist-runtime/svit-runtime-$RT-win64.zip | tail -1
+          unzip -l dist-runtime/svit-runtime-$RT-win64.zip | grep -E "python/python(w)?\.exe$|ctranslate2/.*\.dll$|webview/__init__|pythonnet/__init__" | head
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-win64
+          path: dist-runtime/
+      - name: Publish runtime
+        if: github.ref == 'refs/heads/main' && env.BUILT == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RT="$(tr -d '[:space:]' < runtime/VERSION)"
+          TAG="runtime-$RT"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --target "$GITHUB_SHA" --prerelease \
+            --title "Svit Editor · середовище $RT" \
+            --notes "Готове середовище (Python 3.11 і компоненти) для інсталятора й оновлень Svit Editor. Окремо не встановлюється."
+          gh release upload "$TAG" dist-runtime/svit-runtime-$RT-win64.zip dist-runtime/requirements-win64.lock --clobber
+
+  package:
+    needs: runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Tools
+        run: |
+          pip install pillow
+          sudo apt-get update -qq && sudo apt-get install -y -qq nsis >/dev/null
+          makensis -VERSION
+      - uses: actions/download-artifact@v4
+        with:
+          name: runtime-win64
+          path: dist-runtime
+      - name: Fonts from the previous release
+        # шрифт Zvin Serif (trial) у репозиторії не лежить — беремо його з попереднього Mac-релізу
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p prev app/web/fonts
+          for TAG in $(gh release list --limit 30 --json tagName --jq '.[].tagName' | grep -E '^v'); do
+            if gh release download "$TAG" --pattern '*.update.zip' --dir prev --clobber 2>/dev/null; then break; fi
+          done
+          Z="$(ls prev/*.zip | head -1)"
+          unzip -q "$Z" "*/payload/app/web/fonts/*" -d prev/x
+          find prev/x -path "*/payload/app/web/fonts/*" -type f -exec cp {} app/web/fonts/ \;
+          ls app/web/fonts
+          test -n "$(ls app/web/fonts)"
+      - name: Build
+        run: bash build_win.sh
+      - name: Checks
+        run: |
+          VER="$(tr -d '[:space:]' < VERSION)"
+          python3 - <<'PY'
+          import ast, pathlib
+          for f in ("resolve/Svit Editor.py", "resolve/Svit Subs.py"):
+              ast.parse(pathlib.Path(f).read_text(encoding="utf-8"), feature_version=(3, 6))
+          print("DaVinci scripts: Python 3.6 syntax OK")
+          PY
+          for f in dist-win/installer/*.ps1; do head -c3 "$f" | od -An -tx1 | grep -q "ef bb bf" || { echo "::error::$f без BOM"; exit 1; }; done
+          if unzip -p "dist-win/Svit Editor $VER Windows.svpkg" | grep -aqE "sk-ant-[A-Za-z0-9_-]{20,}"; then echo "::error::ключ Claude у пакеті"; exit 1; fi
+          ls -la dist-win
+          file "dist-win/Svit Editor $VER Windows Setup.exe"
+      - name: Names
+        run: |
+          VER="$(tr -d '[:space:]' < VERSION)"
+          MAJ="${VER%%.*}"; LABEL="$VER"
+          if [ "$MAJ" -ge 3 ] 2>/dev/null; then LABEL="$(( MAJ - 2 )).${VER#*.}"; fi
+          mkdir -p out
+          cp "dist-win/Svit Editor $VER Windows Setup.exe" "out/Svit.Editor.$LABEL.Windows.Setup.exe"
+          cp "dist-win/Svit Editor $VER Windows.svpkg" "out/Svit.Editor.$LABEL.Windows.svpkg"
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: svit-editor-windows
+          path: out/
+      - name: Publish
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER="$(tr -d '[:space:]' < VERSION)"
+          TAG="v$VER"
+          # Mac-реліз з цією версією створює release.yml; якщо його ще немає — чекаємо до 20 хв
+          for i in $(seq 1 40); do gh release view "$TAG" >/dev/null 2>&1 && break; sleep 30; done
+          gh release view "$TAG" >/dev/null 2>&1 || { echo "::error::немає релізу $TAG"; exit 1; }
+          gh release upload "$TAG" out/* --clobber
+          BODY="$(gh release view "$TAG" --json body -q .body)"
+          case "$BODY" in
+            *Windows.Setup.exe*) ;;
+            *) gh release edit "$TAG" --notes "$BODY
+
+          **Windows:** завантаж **$(ls out/*.Setup.exe | xargs -n1 basename)**, запусти (якщо Windows пише «Невідомий видавець» → «Докладніше» → «Виконати все одно»). Потрібен DaVinci Resolve Studio. Потім у DaVinci: Workspace → Scripts → Svit Editor." ;;
+          esac

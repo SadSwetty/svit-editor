@@ -9,16 +9,56 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 import traceback
 from pathlib import Path
 
 HOME = Path.home() / ".svit-editor"
-PY = HOME / "venv" / "bin" / "python3"
+
+# ---- Mac / Windows
+IS_WIN = sys.platform == "win32"
+NO_WINDOW = 0x08000000 if IS_WIN else 0     # CREATE_NO_WINDOW: без вікна консолі
+if IS_WIN:
+    # готове середовище Svit: ~/.svit-editor/runtime/<номер>/python, номер — у runtime/current
+    try:
+        _RT = (HOME / "runtime" / "current").read_text().strip()
+    except Exception:
+        _RT = ""
+    PY = HOME / "runtime" / (_RT or "0") / "python" / "python.exe"
+    RESOLVE_SUPPORT = Path(os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")) / \
+        "Blackmagic Design" / "DaVinci Resolve" / "Support"
+    SCRIPTS_DIR = RESOLVE_SUPPORT / "Fusion" / "Scripts" / "Utility"
+else:
+    PY = HOME / "venv" / "bin" / "python3"
+    SCRIPTS_DIR = (Path.home() / "Library" / "Application Support" / "Blackmagic Design" / "DaVinci Resolve" /
+                   "Fusion" / "Scripts" / "Utility")
+
+
+def open_text(p):
+    """Текстовий файл: TextEdit на Mac, програма за замовчуванням (Блокнот) на Windows."""
+    try:
+        if IS_WIN:
+            os.startfile(str(p))   # noqa
+        else:
+            subprocess.Popen(["open", "-e", str(p)])
+    except Exception:
+        pass
+
+
+def child_env():
+    """Оточення для вікна програми: без змінних Python самого DaVinci, текст — UTF-8."""
+    env = dict(os.environ)
+    for k in ("PYTHONHOME", "PYTHONPATH", "PYTHONEXECUTABLE", "__PYVENV_LAUNCHER__"):
+        env.pop(k, None)
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
+
+
 UI = HOME / "app" / "subs_ui.py"
 LOG_DIR = HOME / "logs"
-SCRIPTS = (Path.home() / "Library" / "Application Support" / "Blackmagic Design" / "DaVinci Resolve" /
-           "Fusion" / "Scripts" / "Utility")
+SCRIPTS = SCRIPTS_DIR
 SCRIPT_PATH = SCRIPTS / "Svit Subs.py"
 LIB_PATH = SCRIPTS / "Svit Editor.py"
 LOG_PATH = LOG_DIR / ("subs_davinci_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
@@ -46,6 +86,14 @@ def osa(script):
 
 
 def alert(text, title="Svit Subs"):
+    if IS_WIN:
+        try:
+            import ctypes
+            # MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND
+            ctypes.windll.user32.MessageBoxW(None, str(text), str(title), 0x30 | 0x40000 | 0x10000)
+        except Exception:
+            print(text)
+        return
     osa('display alert "{}" message "{}"'.format(title, text.replace('"', "'")))
 
 
@@ -524,12 +572,10 @@ def main():
     L("Старт Svit Subs. Проект «%s»" % sess.project.GetName())
     (sess.dir / "bridge.json").write_text(json.dumps({"subs_rev": SUBS_REV, "rev": 999}), encoding="utf-8")
     (sess.dir / "sources.json").write_text("{}", encoding="utf-8")
-    env = dict(os.environ)
-    for k in ("PYTHONHOME", "PYTHONPATH", "PYTHONEXECUTABLE", "__PYVENV_LAUNCHER__"):
-        env.pop(k, None)
-    log = open(str(sess.dir / "ui.log"), "w")
+    env = child_env()
+    log = open(str(sess.dir / "ui.log"), "w", encoding="utf-8")
     proc = subprocess.Popen([str(PY), str(UI), "--session", str(sess.dir)], stdout=log, stderr=subprocess.STDOUT,
-                            env=env)
+                            env=env, creationflags=NO_WINDOW)
     try:
         while True:
             if proc.poll() is not None:

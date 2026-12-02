@@ -8,22 +8,62 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 import traceback
 from pathlib import Path
 
 HOME = Path.home() / ".svit-editor"
-PY = HOME / "venv" / "bin" / "python3"
+
+# ---- Mac / Windows
+IS_WIN = sys.platform == "win32"
+NO_WINDOW = 0x08000000 if IS_WIN else 0     # CREATE_NO_WINDOW: без вікна консолі
+if IS_WIN:
+    # готове середовище Svit: ~/.svit-editor/runtime/<номер>/python, номер — у runtime/current
+    try:
+        _RT = (HOME / "runtime" / "current").read_text().strip()
+    except Exception:
+        _RT = ""
+    PY = HOME / "runtime" / (_RT or "0") / "python" / "python.exe"
+    RESOLVE_SUPPORT = Path(os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")) / \
+        "Blackmagic Design" / "DaVinci Resolve" / "Support"
+    SCRIPTS_DIR = RESOLVE_SUPPORT / "Fusion" / "Scripts" / "Utility"
+else:
+    PY = HOME / "venv" / "bin" / "python3"
+    SCRIPTS_DIR = (Path.home() / "Library" / "Application Support" / "Blackmagic Design" / "DaVinci Resolve" /
+                   "Fusion" / "Scripts" / "Utility")
+
+
+def open_text(p):
+    """Текстовий файл: TextEdit на Mac, програма за замовчуванням (Блокнот) на Windows."""
+    try:
+        if IS_WIN:
+            os.startfile(str(p))   # noqa
+        else:
+            subprocess.Popen(["open", "-e", str(p)])
+    except Exception:
+        pass
+
+
+def child_env():
+    """Оточення для вікна програми: без змінних Python самого DaVinci, текст — UTF-8."""
+    env = dict(os.environ)
+    for k in ("PYTHONHOME", "PYTHONPATH", "PYTHONEXECUTABLE", "__PYVENV_LAUNCHER__"):
+        env.pop(k, None)
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
+
+
 UI = HOME / "app" / "ui.py"
-EXPORT_DIR = Path.home() / "Movies" / "Svit Editor"
+EXPORT_DIR = Path.home() / ("Videos" if IS_WIN else "Movies") / "Svit Editor"
 LOG_DIR = HOME / "logs"
 try:
     BRIDGE_VERSION = (HOME / "VERSION").read_text().strip()
 except Exception:
     BRIDGE_VERSION = "?"
 BRIDGE_REV = 30      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
-SCRIPT_PATH = (Path.home() / "Library" / "Application Support" / "Blackmagic Design" / "DaVinci Resolve" /
-               "Fusion" / "Scripts" / "Utility" / "Svit Editor.py")
+SCRIPT_PATH = SCRIPTS_DIR / "Svit Editor.py"
 LOG_PATH = LOG_DIR / ("davinci_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
 SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "4:3": (1440, 1080),
          "16:9": (1920, 1080),
@@ -46,7 +86,7 @@ def L(msg):
 
 
 def crash_report(title, details):
-    """Текстовий звіт про збій + відкрити його в TextEdit."""
+    """Текстовий звіт про збій + відкрити його в текстовому редакторі."""
     try:
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         rp = LOG_DIR / ("Svit Editor звіт %s.txt" % time.strftime("%Y-%m-%d %H-%M-%S"))
@@ -62,10 +102,15 @@ def crash_report(title, details):
                 tail = files[-1].read_text(encoding="utf-8", errors="ignore").splitlines()[-300:]
                 parts += ["", "--- ЖУРНАЛ %s (%s) ---" % (prefix.upper(), files[-1].name)] + tail
         rp.write_text("\n".join(parts) + "\n", encoding="utf-8")
-        subprocess.Popen(["open", "-e", str(rp)])
+        open_text(rp)
         return rp
     except Exception as e:
         print("Не вдалося записати звіт: %s" % e)
+
+
+def same_path(p):
+    """Шлях для порівняння кліпів: на Windows без різниці у великих/малих літерах і скісних рисках."""
+    return os.path.normcase(os.path.realpath(p))
 
 
 def osa(script):
@@ -74,6 +119,14 @@ def osa(script):
 
 
 def alert(text, title="Svit Editor"):
+    if IS_WIN:
+        try:
+            import ctypes
+            # MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND
+            ctypes.windll.user32.MessageBoxW(None, str(text), str(title), 0x30 | 0x40000 | 0x10000)
+        except Exception:
+            print(text)
+        return
     t = text.replace('"', "'")
     osa('display alert "{}" message "{}"'.format(title, t))
 
@@ -271,7 +324,7 @@ class Session:
         mp = self.project.GetMediaPool()
         want = []
         for p in paths:
-            rp = os.path.realpath(p)
+            rp = same_path(p)
             if rp not in want:
                 want.append(rp)
         found = {}
@@ -282,8 +335,8 @@ class Session:
                     fp = c.GetClipProperty("File Path")
                 except Exception:
                     fp = None
-                if fp and os.path.realpath(fp) in want and os.path.realpath(fp) not in found:
-                    found[os.path.realpath(fp)] = c
+                if fp and same_path(fp) in want and same_path(fp) not in found:
+                    found[same_path(fp)] = c
             for sub in folder.GetSubFolderList() or []:
                 walk(sub)
         walk(mp.GetRootFolder())
@@ -291,7 +344,7 @@ class Session:
         if missing:
             for c in mp.ImportMedia(missing) or []:
                 try:
-                    found[os.path.realpath(c.GetClipProperty("File Path"))] = c
+                    found[same_path(c.GetClipProperty("File Path"))] = c
                 except Exception:
                     pass
         items = [found[p] for p in want if p in found]
@@ -478,9 +531,16 @@ def look_expr(p, m):
 # ------------------------------------------------------------------ колір фактури через LUT (сторінка Color)
 # DaVinci приймає LUT лише зі своєї папки LUT (або підпапок)
 # на Mac головна папка LUT — системна /Library/…; запасна — у папці користувача
-LUT_DIRS = [Path("/Library/Application Support/Blackmagic Design/DaVinci Resolve/LUT/Svit Editor"),
-            Path.home() / "Library" / "Application Support" / "Blackmagic Design" / "DaVinci Resolve" / "LUT" /
-            "Svit Editor"]
+# на Windows — C:\\ProgramData\\Blackmagic Design\\…\\Support\\LUT; запасна — %APPDATA%\\…\\Support\\LUT
+if IS_WIN:
+    LUT_DIRS = [Path(os.environ.get("PROGRAMDATA") or "C:/ProgramData") / "Blackmagic Design" / "DaVinci Resolve" /
+                "Support" / "LUT" / "Svit Editor",
+                RESOLVE_SUPPORT / "LUT" / "Svit Editor"]
+else:
+    LUT_DIRS = [Path("/Library/Application Support/Blackmagic Design/DaVinci Resolve/LUT/Svit Editor"),
+                Path.home() / "Library" / "Application Support" / "Blackmagic Design" / "DaVinci Resolve" / "LUT" /
+                "Svit Editor"]
+LUT_SUB = "Svit Editor\\" if IS_WIN else "Svit Editor/"     # шлях LUT відносно папки LUT DaVinci
 LUT_DIR = LUT_DIRS[0]
 
 
@@ -542,7 +602,7 @@ def apply_conv_luts(sess, pairs, stats=None):
         try:
             dst = d / Path(src).name
             shutil.copyfile(src, str(dst))
-            rels[src] = ("Svit Editor/" + dst.name, str(dst))
+            rels[src] = (LUT_SUB + dst.name, str(dst))
         except Exception as e:
             L("  LUT логу не скопіювався: %s" % e)
             rels[src] = (None, src)
@@ -584,7 +644,7 @@ def apply_look_lut(sess, items, look, strength, stats=None):
         except Exception:
             pass
         ok = 0
-        rel = "Svit Editor/" + path.name
+        rel = LUT_SUB + path.name
         how = {}
         for ti in items:
             done = False
@@ -1375,7 +1435,7 @@ def is_video(ti):
 def find_or_import(sess, path):
     """Аудіофайл треку: шукаємо в Media Pool за шляхом, якщо немає — імпортуємо."""
     mp = sess.project.GetMediaPool()
-    want = os.path.realpath(path)
+    want = same_path(path)
     found = []
 
     def walk(folder):
@@ -1384,7 +1444,7 @@ def find_or_import(sess, path):
                 fp = c.GetClipProperty("File Path")
             except Exception:
                 fp = None
-            if fp and os.path.realpath(fp) == want:
+            if fp and same_path(fp) == want:
                 found.append(c)
                 return
         for sub in folder.GetSubFolderList() or []:
@@ -1998,7 +2058,7 @@ def place_text(sess, mp, tl, items, anim, tpl=None):
     by_path, by_name = {}, {}
     for c in imported:
         try:
-            by_path[os.path.realpath(c.GetClipProperty("File Path"))] = c
+            by_path[same_path(c.GetClipProperty("File Path"))] = c
         except Exception:
             pass
         try:
@@ -2021,7 +2081,7 @@ def place_text(sess, mp, tl, items, anim, tpl=None):
     t0 = tl.GetStartFrame()
     ok, prev_end = 0, -1
     for i, it in enumerate(items):
-        mpi = by_path.get(os.path.realpath(it["png"])) or by_name.get(os.path.basename(it["png"]))
+        mpi = by_path.get(same_path(it["png"])) or by_name.get(os.path.basename(it["png"]))
         if not mpi:
             if i < 3:
                 L("  текст #%d: картинку не знайдено в Media Pool (%s)" % (i + 1, os.path.basename(it["png"])))
@@ -2806,14 +2866,12 @@ def main():
     except Exception:
         pass
 
-    env = dict(os.environ)
-    for k in ("PYTHONHOME", "PYTHONPATH", "PYTHONEXECUTABLE", "__PYVENV_LAUNCHER__"):
-        env.pop(k, None)
-    log = open(str(sess.dir / "ui.log"), "w")
+    env = child_env()
+    log = open(str(sess.dir / "ui.log"), "w", encoding="utf-8")
 
     def launch():
         return subprocess.Popen([str(PY), str(UI), "--session", str(sess.dir)],
-                                stdout=log, stderr=subprocess.STDOUT, env=env)
+                                stdout=log, stderr=subprocess.STDOUT, env=env, creationflags=NO_WINDOW)
     proc = launch()
 
     try:
@@ -2892,4 +2950,4 @@ if not globals().get("SVIT_AS_LIB"):
         tb = traceback.format_exc()
         L("Не зміг запуститись:\n" + tb)
         crash_report("Svit Editor не зміг запуститись: %s" % e, tb)
-        alert("Svit Editor не зміг запуститись: %s. Звіт відкрито в TextEdit — надішли його Claude." % e)
+        alert("Svit Editor не зміг запуститись: %s. Звіт відкрито — надішли його Claude." % e)

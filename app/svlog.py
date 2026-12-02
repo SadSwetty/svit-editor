@@ -4,7 +4,7 @@ Svit Editor — журнал роботи і звіти про збої.
 Усе, що відбувається у вікні, пишеться в ~/.svit-editor/logs/ui_<час>.log.
 DaVinci-частина пише свій журнал davinci_<час>.log у ту ж папку.
 Коли щось ламається — збираємо звіт «Svit Editor звіт <час>.txt» з усіх журналів
-і відкриваємо його в TextEdit, щоб його можна було одразу скопіювати й надіслати.
+і відкриваємо його в TextEdit / Блокноті, щоб його можна було одразу скопіювати й надіслати.
 """
 import os
 import platform
@@ -14,6 +14,8 @@ import threading
 import time
 import traceback
 from pathlib import Path
+
+import plat
 
 HOME = Path.home() / ".svit-editor"
 LOG_DIR = HOME / "logs"
@@ -86,8 +88,8 @@ def setup(version="?"):
     sys.excepthook = hook
     if hasattr(threading, "excepthook"):
         threading.excepthook = lambda a: hook(a.exc_type, a.exc_value, a.exc_traceback)
-    log("Svit Editor %s · macOS %s · %s · Python %s" % (version, platform.mac_ver()[0] or platform.platform(),
-                                                         platform.machine(), sys.version.split()[0]))
+    log("Svit Editor %s · %s · %s · Python %s" % (version, plat.os_name(), platform.machine(),
+                                                  sys.version.split()[0]))
     return path
 
 
@@ -121,8 +123,7 @@ def report(title, error="", details="", extra=None, open_it=True):
              "Що сталося: %s" % title,
              "Повідомлення: %s" % (error or "—"),
              "Час: %s" % time.strftime("%Y-%m-%d %H:%M:%S"),
-             "macOS %s · %s · Python %s" % (platform.mac_ver()[0] or platform.platform(), platform.machine(),
-                                            sys.version.split()[0])]
+             "%s · %s · Python %s" % (plat.os_name(), platform.machine(), sys.version.split()[0])]
     ver = HOME / "VERSION"
     if ver.exists():
         parts.append("Версія: " + ver.read_text().strip())
@@ -148,21 +149,13 @@ def report(title, error="", details="", extra=None, open_it=True):
 
 
 def open_file(p):
-    try:
-        subprocess.Popen(["open", "-e", str(p)])      # TextEdit
-    except Exception:
-        try:
-            subprocess.Popen(["open", str(p)])
-        except Exception:
-            pass
+    """Текстовий файл — у TextEdit (Mac) або Блокноті / програмі за замовчуванням (Windows)."""
+    plat.open_path(p, text=True)
 
 
 def open_folder():
     LOG_DIR.mkdir(parents=True, exist_ok=True)
-    try:
-        subprocess.Popen(["open", str(LOG_DIR)])
-    except Exception:
-        pass
+    plat.open_path(LOG_DIR)
 
 
 def ssl_fix():

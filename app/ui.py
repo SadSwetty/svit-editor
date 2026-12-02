@@ -19,6 +19,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import plat  # noqa: E402
 import svlog  # noqa: E402
 svlog.setup((HERE / "VERSION").read_text().strip() if (HERE / "VERSION").exists() else "dev")
 svlog.ssl_fix()
@@ -598,13 +599,13 @@ class Api:
             return
         try:
             target = Path(p).expanduser().resolve()
-            allowed = [HOME.resolve(), (Path.home() / "Movies" / "Svit Editor").resolve()]
+            allowed = [HOME.resolve(), (plat.videos_dir() / "Svit Editor").resolve()]
             if not any(target == a or a in target.parents for a in allowed):
                 svlog.log(f"open_path: відмовлено {target}")
                 return
-            if target.is_file() and target.suffix.lower() in (".app", ".command", ".sh", ".py", ".pkg", ".tool"):
+            if target.is_file() and target.suffix.lower() in plat.EXECUTABLE:
                 target = target.parent          # виконувані файли не запускаємо — показуємо папку
-            subprocess.run(["open", str(target)])
+            plat.open_path(target)
         except Exception as e:
             svlog.log(f"open_path: {e!r}")
 
@@ -630,9 +631,7 @@ class Api:
             if not tag[:1] in ("v", "V"):
                 continue                      # напр. runtime-1 — це готове середовище, а не версія програми
             ver = tag.lstrip("vV")
-            zips = [a for a in rel.get("assets", []) if a.get("name", "").endswith(".zip")]
-            # легкий архів оновлення (без середовища), якщо він є; інакше — повний
-            asset = next((a for a in zips if "update" in a.get("name", "").lower()), zips[0] if zips else None)
+            asset = pick_update_asset(rel.get("assets", []))
             if not ver or not asset:
                 continue
             url = asset.get("browser_download_url", "")
@@ -685,22 +684,30 @@ class Api:
             self._js("updProgress", 0.62, "Розпаковую")
             with zipfile.ZipFile(zpath) as z:
                 z.extractall(upd)
-            res = next(upd.glob("*.app/Contents/Resources"), None)
-            if not res or not (res / "worker.sh").exists():
-                raise RuntimeError("Файл оновлення пошкоджений.")
-            # підпис не обов'язковий: оновлення беруться лише з релізів SadSwetty/svit-editor на GitHub
-            try:
-                import sigcheck
-                ok, why = sigcheck.check_app(res.parent.parent, version)
-                svlog.log(f"Підпис оновлення {version}: {'OK' if ok else why} (не обов'язковий)")
-            except Exception:
-                pass
             pf = upd / "progress.txt"
-            proc = subprocess.Popen(["/bin/bash", str(res / "worker.sh"), "install", str(res), str(pf)],
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if plat.IS_WIN:
+                w = next(upd.rglob("worker.ps1"), None)
+                if not w:
+                    raise RuntimeError("Файл оновлення пошкоджений.")
+                cmd = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
+                       "-File", str(w), "install", str(w.parent), str(pf)]
+            else:
+                res = next(upd.glob("*.app/Contents/Resources"), None)
+                if not res or not (res / "worker.sh").exists():
+                    raise RuntimeError("Файл оновлення пошкоджений.")
+                # підпис не обов'язковий: оновлення беруться лише з релізів SadSwetty/svit-editor на GitHub
+                try:
+                    import sigcheck
+                    ok, why = sigcheck.check_app(res.parent.parent, version)
+                    svlog.log(f"Підпис оновлення {version}: {'OK' if ok else why} (не обов'язковий)")
+                except Exception:
+                    pass
+                cmd = ["/bin/bash", str(res / "worker.sh"), "install", str(res), str(pf)]
+            proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    creationflags=plat.NO_WINDOW)
             seen, result = 0, None
             while True:
-                lines = pf.read_text(encoding="utf-8").splitlines() if pf.exists() else []
+                lines = pf.read_text(encoding="utf-8-sig").splitlines() if pf.exists() else []
                 for ln in lines[seen:]:
                     f = ln.split("|")
                     if f[0] == "P":
@@ -710,7 +717,7 @@ class Api:
                 seen = len(lines)
                 if proc.poll() is not None and result is None:
                     time.sleep(0.3)
-                    if seen == len(pf.read_text(encoding="utf-8").splitlines()):
+                    if seen == len(pf.read_text(encoding="utf-8-sig").splitlines()):
                         break
                 if result:
                     break
@@ -975,12 +982,12 @@ class Api:
             return None
 
     def copy_text(self, text):
-        """Копіювання в буфер обміну через macOS (вбудоване вікно не має доступу до буфера)."""
+        """Копіювання в буфер обміну системи (вбудоване вікно не має доступу до буфера)."""
         try:
-            subprocess.run(["pbcopy"], input=str(text or "").encode("utf-8"), check=True, timeout=5)
+            plat.copy_text(text)
             return True
         except Exception as e:
-            svlog.log(f"pbcopy: {e!r}")
+            svlog.log(f"copy_text: {e!r}")
             return False
 
     def copy_log(self):
@@ -1041,7 +1048,7 @@ class Api:
         self._js("fail", friendly_error(e), details)
 
     def open_log(self):
-        """Кнопка «Журнал»: свіжий звіт з усіма журналами у TextEdit."""
+        """Кнопка «Журнал»: свіжий звіт з усіма журналами в текстовому редакторі."""
         rp = svlog.report("Журнал на прохання користувача", "", "", None)
         return str(rp) if rp else None
 
@@ -1164,6 +1171,15 @@ class Api:
 
 # ======================================================================= запуск
 
+def pick_update_asset(assets):
+    """Файл оновлення для цієї системи. Mac: легкий .zip з «update» у назві, інакше перший .zip
+    (Windows-файли — .exe/.svpkg — старі Mac-версії не чіпають). Windows: .svpkg (теж zip)."""
+    if plat.IS_WIN:
+        return next((a for a in assets if a.get("name", "").lower().endswith(".svpkg")), None)
+    zips = [a for a in assets if a.get("name", "").endswith(".zip") and "windows" not in a.get("name", "").lower()]
+    return next((a for a in zips if "update" in a.get("name", "").lower()), zips[0] if zips else None)
+
+
 def hard_exit(delay=0.6, code=0):
     """Завершити процес через delay секунд, навіть якщо щось тримає його."""
     import os
@@ -1251,6 +1267,7 @@ def macos_polish(window, api=None):
 
 
 def main():
+    plat.app_id()
     ap = argparse.ArgumentParser()
     ap.add_argument("--session", default=None)
     args = ap.parse_args()

@@ -14,6 +14,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import plat  # noqa: E402
 import svlog  # noqa: E402
 svlog.setup((HERE / "VERSION").read_text().strip() if (HERE / "VERSION").exists() else "dev")
 svlog.ssl_fix()
@@ -25,7 +26,7 @@ import ui as editor_ui  # noqa: E402   (міст із DaVinci, тексти по
 
 HOME = engine.HOME
 PROJECT = subs.CACHE / "project.json"
-OUT_DIR = Path.home() / "Movies" / "Svit Subs"
+OUT_DIR = plat.videos_dir() / "Svit Subs"
 PORT = 42011                  # інший порт, ніж у Svit Editor — обидва вікна можуть бути відкриті разом
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".mxf", ".mts", ".m2ts", ".webm", ".3gp", ".mpg", ".mpeg"}
 MEDIA_EXT = music.AUDIO_EXT | VIDEO_EXT
@@ -457,8 +458,7 @@ class Api:
                     got.append(subs.write_srt(t["cues"], p, st.get("upper"), st.get("punct", "keep")))
             if not got:
                 return {"error": "Ще немає субтитрів — спершу зроби їх."}
-            import subprocess
-            subprocess.run(["open", "-R", got[-1]])
+            plat.reveal(got[-1])
             return {"ok": True, "files": got}
         except Exception as e:
             return {"error": editor_ui.friendly_error(e)}
@@ -541,9 +541,8 @@ class Api:
         return str(rp) if rp else None
 
     def open_out(self):
-        import subprocess
         OUT_DIR.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["open", str(OUT_DIR)])
+        plat.open_path(OUT_DIR)
 
     def quit(self):
         try:
@@ -555,6 +554,7 @@ class Api:
 # ======================================================================= запуск
 
 def main():
+    plat.app_id("SadSvit.SvitSubs")
     ap = argparse.ArgumentParser()
     ap.add_argument("--session", default=None)
     args = ap.parse_args()

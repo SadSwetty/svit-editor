@@ -153,10 +153,10 @@
           <div class="fmts" id="fmts"></div></div>
         <div class="fld" style="margin-top:16px"><label>Частота кадрів (FPS) <i class="i left" data-tip="Скільки кадрів за секунду матиме таймлайн і готове відео. 24 — кіно, 25 — стандарт для Європи, 30 — соцмережі, 60 — дуже плавно. «Як у джерела» — без змін.">i</i></label>
           <div class="seg" id="fps"><button data-v="src">Як у джерела</button><button data-v="24">24</button><button data-v="25">25</button><button data-v="30">30</button><button data-v="60">60</button></div></div>
-        <div class="fld" style="margin-top:16px"><label>Роздільність <i class="i left" data-tip="Розмір таймлайну й готового відео. 4K — удвічі більше з кожного боку: 9:16 → 2160×3840, 16:9 → 3840×2160, 4:3 → 2880×2160. Монтувати 4K важче для Мака: якщо лагає, увімкни проксі або кеш рендеру.">i</i></label>
+        <div class="fld" style="margin-top:16px"><label>Роздільність <i class="i left" data-tip="Розмір таймлайну й готового відео. 4K — удвічі більше з кожного боку: 9:16 → 2160×3840, 16:9 → 3840×2160, 4:3 → 2880×2160. Монтувати 4K важче для комп'ютера: якщо лагає, увімкни проксі або кеш рендеру.">i</i></label>
           <div class="seg" id="res"><button data-v="hd">Full HD</button><button data-v="4k">4K</button></div></div>
         <div class="subhead">Якість картинки <span class="beta">бета</span></div>
-        <div class="sw" data-k="upscale"><div class="lb">AI-апскейл (Super Scale)<small>Кліпам, меншим за вихід (наприклад Full HD у 4K-таймлайні), DaVinci домалює деталі</small></div><i class="i up" data-tip="Super Scale з DaVinci Studio: 2×, 3× або 4× — Svit сам вирахує, скільки треба кожному кліпу. Кліпи, яким вистачає роздільності, не чіпаються. Ставиться на кліп у Media Pool (Clip Attributes → Video). Важке для Мака: для плавного перегляду зроби Optimized Media.">i</i><div class="tog"></div></div>
+        <div class="sw" data-k="upscale"><div class="lb">AI-апскейл (Super Scale)<small>Кліпам, меншим за вихід (наприклад Full HD у 4K-таймлайні), DaVinci домалює деталі</small></div><i class="i up" data-tip="Super Scale з DaVinci Studio: 2×, 3× або 4× — Svit сам вирахує, скільки треба кожному кліпу. Кліпи, яким вистачає роздільності, не чіпаються. Ставиться на кліп у Media Pool (Clip Attributes → Video). Важке для комп'ютера: для плавного перегляду зроби Optimized Media.">i</i><div class="tog"></div></div>
         <div class="fld" style="margin-top:12px"><label>Шумодав <i class="i left" data-tip="Прибирає цифровий шум (темні сцени, високе ISO на концертах). Окремий вузол Remove Noise першим у Fusion кожного кліпу — його можна підкрутити чи вимкнути вручну. Сильніший шумодав м'якшить дрібні деталі.">i</i></label>
           <div class="seg" id="dn"><button data-v="">Вимк.</button><button data-v="low">Легкий</button><button data-v="mid">Середній</button><button data-v="high">Сильний</button></div></div>
         <div class="subhead">Cinematic <span class="beta">бета</span><i class="i" data-tip="Режим для кліпів, лірик-відео і короткого кіно. Claude монтує не як швидку нарізку для TikTok, а як кліп: довші плани, що дихають, повільні плавні наїзди, склейки на фразах і рядках пісні, крупні плани на приспів, деталі між куплетами. Якщо ти зняв кілька дублів під трек — увімкни музику, і Svit сам вирівняє дублі з піснею, щоб губи збігались.">i</i></div>
@@ -238,7 +238,7 @@
       </div>
 
       <div class="tab" data-t="text">
-        <div class="subhead">Слова пісні <i class="i left" data-tip="Встав текст пісні — по рядку на субтитр. Svit послухає трек з «Монтаж під аудіо», знайде, коли звучить кожен рядок, і покладе субтитри на окрему доріжку саме в такт співу. Порожні рядки й позначки [Приспів] пропускаються. Розпізнавання працює на твоєму Маці, безкоштовно.">i</i></div>
+        <div class="subhead">Слова пісні <i class="i left" data-tip="Встав текст пісні — по рядку на субтитр. Svit послухає трек з «Монтаж під аудіо», знайде, коли звучить кожен рядок, і покладе субтитри на окрему доріжку саме в такт співу. Порожні рядки й позначки [Приспів] пропускаються. Розпізнавання працює на твоєму комп'ютері, безкоштовно.">i</i></div>
         <textarea id="lyrics" class="lyrics" placeholder="Встав сюди текст пісні — кожен рядок стане субтитром.&#10;&#10;[Куплет 1]&#10;Перший рядок пісні&#10;Другий рядок пісні"></textarea>
         <div class="lyrstat" id="lyrstat"></div>
         <div class="sw" data-k="song_sync" style="margin-top:8px"><div class="lb">У відео грає цей трек<small>Знято під пісню з колонки — Svit підгонить відео під імпортований трек, щоб губи й рухи збігались</small></div><i class="i up" data-tip="Svit порівнює звук кожного відео з треком і знаходить, яке місце пісні в ньому звучить. Тоді шматки відео стають на таймлайн рівно під той момент пісні.">i</i><div class="tog"></div></div>
@@ -309,7 +309,7 @@
       </div>
 
       <div class="tab" data-t="analysis">
-        <div class="sw" data-k="transcribe"><div class="lb">Слухати слова<small>Для інтерв'ю, влогів і субтитрів. На довгих концертах займає час</small></div><i class="i" data-tip="Розпізнає слова й тексти пісень з таймкодами. Працює на твоєму Маці, безкоштовно.">i</i><div class="tog"></div></div>
+        <div class="sw" data-k="transcribe"><div class="lb">Слухати слова<small>Для інтерв'ю, влогів і субтитрів. На довгих концертах займає час</small></div><i class="i" data-tip="Розпізнає слова й тексти пісень з таймкодами. Працює на твоєму комп'ютері, безкоштовно.">i</i><div class="tog"></div></div>
         <div class="sw" data-k="frames"><div class="lb">Дивитись кадри<small>Щоб правильно кадрувати й обирати красиві моменти</small></div><i class="i up" data-tip="Claude подивиться маленькі кадри з відео: де сцена, де люди, що відбувається.">i</i><div class="tog"></div></div>
         <div class="grid" style="margin-top:10px">
           <div class="fld"><label>Мова відео</label><select id="lang"></select></div>
@@ -331,7 +331,7 @@
   <div class="toast" id="toast"></div>
   <div class="dropov" id="dropov"><div class="dz">
     <svg class="doodle" viewBox="0 0 110 110" fill="none" stroke="#141414" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><rect x="14" y="56" width="82" height="44" fill="#E2F55C"/><path d="M14 56 L28 40 H82 L96 56"/><path d="M55 6 V44"/><path d="M42 31 L55 44 L68 31"/><path d="M30 72 h50 M30 84 h34"/></svg>
-    <b>Кидай сюди</b><small>Кліпи з DaVinci · файли з Finder · папку · трек для музики</small></div></div>
+    <b>Кидай сюди</b><small>Кліпи з DaVinci · файли з папки · папку · трек для музики</small></div></div>
 </section>
 
 <!-- ============================== ПРОГРЕС -->
@@ -414,7 +414,7 @@
     <svg class="errsvg doodle" viewBox="0 0 96 86" fill="none" stroke="#2F3CFF" stroke-width="7" stroke-linejoin="miter"><path d="M48 6 L91 80 H5 Z"/><rect x="43" y="28" width="10" height="28" fill="#2F3CFF" stroke="none"/><rect x="43" y="62" width="10" height="9" fill="#2F3CFF" stroke="none"/></svg>
     <div class="h1" id="errt">Щось пішло не так</div>
     <div class="sub2" id="errm" style="max-width:520px"></div>
-    <div class="errhint">Звіт про збій уже відкрито в TextEdit — скопіюй його і надішли Claude.</div>
+    <div class="errhint">Звіт про збій уже відкрито — скопіюй його і надішли Claude.</div>
     <details style="margin-top:16px;max-width:560px;width:100%;text-align:left"><summary style="font-size:13px;color:var(--muted);font-weight:400">Технічні деталі</summary>
       <pre id="errd" style="white-space:pre-wrap;font-size:11.5px;color:#bbb;background:var(--field);padding:10px;border-radius:10px;margin-top:8px;max-height:200px;overflow:auto;user-select:text"></pre></details>
     <div class="row"><button class="btn" onclick="SV.openLog()">Відкрити журнал</button><button class="btn" onclick="SV.copyErr()">Скопіювати журнал</button><button class="go" onclick="SV.show('main')">Назад</button></div>
@@ -840,7 +840,7 @@ const SV = {
   renderSources(){
     const all=this.cur(), list=this.curF(), tot=list.reduce((a,b)=>a+(b.duration||0),0);
     if(!all.length){ $("#matbig").textContent="Нічого не вибрано";
-      $("#matsub").textContent = {selected:"Виділи кліпи в Media Pool і натисни «Оновити»",folder:"Відкрий потрібну папку в Media Pool і натисни «Оновити»",timeline:"Відкрий таймлайн з кліпами і натисни «Оновити»",dropped:"Перетягни кліпи з DaVinci або Finder прямо в це вікно"}[this.st.source_mode];
+      $("#matsub").textContent = {selected:"Виділи кліпи в Media Pool і натисни «Оновити»",folder:"Відкрий потрібну папку в Media Pool і натисни «Оновити»",timeline:"Відкрий таймлайн з кліпами і натисни «Оновити»",dropped:"Перетягни кліпи з DaVinci або з папки прямо в це вікно"}[this.st.source_mode];
       $("#clearbtn").style.display="none";
       $("#names").innerHTML=""; this.estimate(); return }
     $("#matbig").textContent = list.length + " " + plural(list.length,"відео","відео","відео");
@@ -1121,7 +1121,7 @@ const SV = {
     const list = sel ? sel : await this.api("list_fonts"); this.fontsLoading=false; if(!list) return;
     this.fontsLoaded=true; const mine=list.filter(f=>f.user), sys=list.filter(f=>!f.user);
     const opt=f=>`<option value="${esc(f.path)}">${esc(f.name)}</option>`;
-    $("#tfont").innerHTML='<option value="">Стандартний (Arial Bold)</option>'+(mine.length?'<optgroup label="Твої шрифти">'+mine.map(opt).join("")+'</optgroup>':"")+'<optgroup label="Шрифти Mac">'+sys.map(opt).join("")+'</optgroup>';
+    $("#tfont").innerHTML='<option value="">Стандартний (Arial Bold)</option>'+(mine.length?'<optgroup label="Твої шрифти">'+mine.map(opt).join("")+'</optgroup>':"")+'<optgroup label="Шрифти системи">'+sys.map(opt).join("")+'</optgroup>';
     $("#tfont").value=this.ts().font||"" },
   async importFont(){ const r=await this.api("import_font"); if(!r) return; if(r.error){ this.toast(r.error); return }
     await this.loadFonts(r.fonts); this.ts().font=r.path; $("#tfont").value=r.path; this.save(); this.textPreview(); this.toast("Шрифт додано") },
@@ -1181,8 +1181,8 @@ const SV = {
     $("#umt").textContent="Що нового у "+this.version; $("#ums").textContent="Оновлення встановлено";
     $("#umn").style.display="block"; $("#umn").textContent=t.replace(/^#+\s*/gm,"").replace(/\*\*/g,""); $("#umbar").style.display="none";
     $("#umrow").innerHTML='<button class="go" onclick="SV.modal(false)">Добре</button>'; this.modal(true) },
-  async openLog(){ const r=await this.api("open_log"); this.toast(r?"Журнал відкрито в TextEdit":"Не вдалося відкрити журнал") },
-  async copyErr(){ const ok=await this.api("copy_log"); this.toast(ok?"Журнал скопійовано — встав у чат з Claude (⌘V)":"Не вдалося скопіювати — натисни «Відкрити журнал»") },
+  async openLog(){ const r=await this.api("open_log"); this.toast(r?"Журнал відкрито":"Не вдалося відкрити журнал") },
+  async copyErr(){ const ok=await this.api("copy_log"); this.toast(ok?"Журнал скопійовано — встав у чат з Claude (⌘V / Ctrl+V)":"Не вдалося скопіювати — натисни «Відкрити журнал»") },
   async copyLog(){ return this.copyErr() },
 };
 

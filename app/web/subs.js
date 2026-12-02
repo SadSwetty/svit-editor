@@ -201,8 +201,8 @@ const SV = {
     $("#polgo").style.display = t && t.has_words && s.polish && s.source !== "lyrics" && !this.busy ? "" : "none";
     $("#reccancel").style.display = this.busy ? "" : "none";
     const dur = t ? t.duration : 0, ready = this.ready[s.whisper];
-    let m = dur ? `На цю доріжку ${mins(dur * (SPEED[s.whisper] || .25) + 15)} роботи Мака, безкоштовно. ` : "";
-    m += ready ? "Модель уже на Маці." : `Перший раз модель завантажиться (${MSIZE[s.whisper]}).`;
+    let m = dur ? `На цю доріжку ${mins(dur * (SPEED[s.whisper] || .25) + 15)} роботи комп'ютера, безкоштовно. ` : "";
+    m += ready ? "Модель уже на комп'ютері." : `Перший раз модель завантажиться (${MSIZE[s.whisper]}).`;
     $("#mnote").textContent = m;
     if(!this.hasKey) $("#polnote").textContent = "Потрібен ключ Claude — встав його у Svit Editor (шестерня вгорі).";
     this.lyrStat();

@@ -3,6 +3,7 @@ Svit Editor Installer — вікно інсталятора (pywebview).
 Запускається з launcher-а: python3 installer_ui.py <папка Resources>
 """
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -10,6 +11,10 @@ import time
 from pathlib import Path
 
 RES = Path(sys.argv[1]).resolve()
+IS_WIN = sys.platform == "win32"
+NO_WINDOW = 0x08000000 if IS_WIN else 0     # CREATE_NO_WINDOW
+RESOLVE_EXE = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Blackmagic Design" / "DaVinci Resolve" / \
+    "Resolve.exe"
 HOME = Path.home() / ".svit-editor"
 CONFIG = HOME / "config.json"
 # Версія DaVinci, під яку зроблено Svit Editor, і офіційна сторінка завантаження Blackmagic Design.
@@ -50,7 +55,19 @@ def has_key():
     return bool((load_cfg().get("api_key") or "").strip())
 
 
+def open_path(p):
+    try:
+        if IS_WIN:
+            os.startfile(str(p))   # noqa
+        else:
+            subprocess.run(["open", str(p)])
+    except Exception:
+        pass
+
+
 def davinci_installed():
+    if IS_WIN:
+        return RESOLVE_EXE.exists()
     for base in (Path("/Applications"), Path.home() / "Applications"):
         for name in ("DaVinci Resolve/DaVinci Resolve.app", "DaVinci Resolve Studio/DaVinci Resolve Studio.app",
                      "DaVinci Resolve.app", "DaVinci Resolve Studio.app"):
@@ -71,11 +88,13 @@ except Exception as e:
 
 def check_key(key):
     """Перевіряє ключ через Python програми (там уже стоїть бібліотека anthropic). (стан, текст)"""
-    py = HOME / "venv" / "bin" / "python3"
+    # на Windows вікно інсталятора вже працює на Python програми (готове середовище з anthropic)
+    py = Path(sys.executable) if IS_WIN else HOME / "venv" / "bin" / "python3"
     if not py.exists():
         return "skip", ""
     try:
-        r = subprocess.run([str(py), "-c", CHECK_KEY], input=key, capture_output=True, text=True, timeout=40)
+        r = subprocess.run([str(py), "-c", CHECK_KEY], input=key, capture_output=True, text=True, timeout=40,
+                           creationflags=NO_WINDOW)
         out = (r.stdout or r.stderr or "").strip().splitlines()[-1:] or [""]
         out = out[0]
     except Exception as e:
@@ -119,7 +138,10 @@ class Api:
         cfg["api_key"] = key
         HOME.mkdir(parents=True, exist_ok=True)
         CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
-        CONFIG.chmod(0o600)
+        try:
+            CONFIG.chmod(0o600)
+        except Exception:
+            pass
         if state == "net":
             return {"ok": True, "msg": "Ключ збережено. Перевірити його зараз не вдалось (немає зв'язку з Claude), "
                                        "програма перевірить при першому монтажі."}
@@ -131,14 +153,22 @@ class Api:
                 return
             threading.Thread(target=self._run, args=(a,), daemon=True).start()
         elif a == "davinci":
-            for name in ("DaVinci Resolve", "DaVinci Resolve Studio"):
-                if subprocess.run(["open", "-a", name]).returncode == 0:
-                    break
+            try:
+                if IS_WIN:
+                    if RESOLVE_EXE.exists():
+                        subprocess.Popen([str(RESOLVE_EXE)], creationflags=0x00000008)   # DETACHED_PROCESS
+                else:
+                    for name in ("DaVinci Resolve", "DaVinci Resolve Studio"):
+                        if subprocess.run(["open", "-a", name]).returncode == 0:
+                            break
+            except Exception:
+                pass
             threading.Timer(0.3, self._close).start()
         elif a in LINKS:
-            subprocess.run(["open", LINKS[a]])
+            import webbrowser
+            webbrowser.open(LINKS[a]) if IS_WIN else subprocess.run(["open", LINKS[a]])
         elif a == "log":
-            subprocess.run(["open", str(LOG)])
+            open_path(LOG)
         elif a == "quit":
             threading.Timer(0.1, self._close).start()
 
@@ -161,11 +191,15 @@ class Api:
         if PF.exists():
             PF.unlink()
         self._js("started", mode)
-        self.proc = subprocess.Popen(["/bin/bash", str(RES / "worker.sh"), mode, str(RES), str(PF)],
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if IS_WIN:
+            cmd = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
+                   "-File", str(RES / "worker.ps1"), mode, str(RES), str(PF)]
+        else:
+            cmd = ["/bin/bash", str(RES / "worker.sh"), mode, str(RES), str(PF)]
+        self.proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
         seen, result = 0, None
         while True:
-            lines = PF.read_text(encoding="utf-8").splitlines() if PF.exists() else []
+            lines = PF.read_text(encoding="utf-8-sig").splitlines() if PF.exists() else []
             last_p = None
             for ln in lines[seen:]:
                 f = ln.split("|")
@@ -180,7 +214,7 @@ class Api:
                 break
             if self.proc.poll() is not None:
                 time.sleep(0.4)
-                if PF.exists() and len(PF.read_text(encoding="utf-8").splitlines()) > seen:
+                if PF.exists() and len(PF.read_text(encoding="utf-8-sig").splitlines()) > seen:
                     continue
                 break
             time.sleep(0.25)
@@ -195,6 +229,8 @@ class Api:
 
 
 def polish():
+    if sys.platform != "darwin":
+        return
     try:
         from AppKit import NSApplication, NSImage, NSAppearance
         from PyObjCTools import AppHelper
@@ -216,6 +252,12 @@ def polish():
 
 
 def main():
+    if IS_WIN:
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SadSvit.SvitEditor.Installer")
+        except Exception:
+            pass
     try:
         from Foundation import NSBundle
         info = NSBundle.mainBundle().localizedInfoDictionary() or NSBundle.mainBundle().infoDictionary()
