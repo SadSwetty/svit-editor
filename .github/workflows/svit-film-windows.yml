@@ -1,0 +1,63 @@
+# Збирає OFX-плагін Svit Film для Windows (x64) на Linux: Zig робить DLL (.ofx), NSIS — інсталятор .exe.
+# На main — публікує Svit.Film.<версія>.Windows.Setup.exe у реліз svit-film-<версія> (поруч із Mac .pkg).
+# На гілках svit-film-win* — лише збирає (файл у Artifacts), без публікації.
+name: svit-film-windows
+on:
+  push:
+    branches: [main, "svit-film-win*"]
+    paths: ["plugins/svit-film/**", ".github/workflows/svit-film-windows.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Tools
+        run: |
+          pip install ziglang
+          sudo apt-get update -qq && sudo apt-get install -y -qq nsis llvm >/dev/null
+          makensis -VERSION
+      - name: Build
+        run: bash plugins/svit-film/ofx/build_win.sh
+      - name: Inspect
+        run: |
+          F=plugins/svit-film/ofx/build-win/SvitFilm.ofx.bundle/Contents/Win64/SvitFilm.ofx
+          file "$F"
+          OD=$(ls /usr/bin/llvm-objdump* | head -1)
+          echo "== DLL, від яких залежить плагін (мають бути лише системні Windows):"
+          "$OD" -p "$F" | grep "DLL Name" | tee /tmp/dlls.txt
+          echo "== експорт:"
+          "$OD" -p "$F" | grep -E "OfxGetPlugin|OfxGetNumberOfPlugins" | tee /tmp/exports.txt
+          grep -q OfxGetPlugin /tmp/exports.txt || { echo "::error::no OfxGetPlugin export"; exit 1; }
+          if grep -viE "kernel32|user32|advapi32|shell32|ole32|ntdll|msvcrt|ucrtbase|api-ms-win|ws2_32|bcrypt|shlwapi" /tmp/dlls.txt; then
+            echo "::error::plugin depends on a non-system DLL"; exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: svit-film-windows
+          path: plugins/svit-film/ofx/build-win/Svit.Film.*.Windows.Setup.exe
+      - name: Publish
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd plugins/svit-film/ofx
+          VER="$(tr -d '[:space:]' < VERSION)"
+          TAG="svit-film-$VER"
+          WIN="**Windows:** завантаж **Svit.Film.$VER.Windows.Setup.exe**, запусти і дозволь встановлення (Windows може показати «Невідомий видавець» → «Докладніше» → «Виконати все одно»). Потім перезапусти DaVinci: Effects → OpenFX → Svit → Svit Film."
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "$GITHUB_SHA" --latest=false \
+              --title "Svit Film $VER (плагін для DaVinci)" --notes "$WIN" || true
+          else
+            BODY="$(gh release view "$TAG" --json body -q .body)"
+            case "$BODY" in *Windows.Setup.exe*) ;; *) gh release edit "$TAG" --notes "$BODY
+
+          $WIN" ;; esac
+          fi
+          gh release upload "$TAG" "build-win/Svit.Film.$VER.Windows.Setup.exe" --clobber

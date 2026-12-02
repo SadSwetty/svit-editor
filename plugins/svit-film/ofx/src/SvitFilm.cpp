@@ -18,6 +18,14 @@
 #include <spawn.h>
 #include <sys/wait.h>
 extern char** environ;
+#else
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
 #endif
 
 #include "ofxCore.h"
@@ -50,6 +58,34 @@ const OfxPropertySuiteV1* gProp = nullptr;
 const OfxParameterSuiteV1* gParam = nullptr;
 
 void setHost(OfxHost* h) { gHost = h; }
+
+#if defined(_WIN32)
+// Windows: шляхи в UTF-8 усередині плагіна, на диск — через «широкі» функції (кирилиця в імені користувача)
+std::wstring widen(const std::string& s) {
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
+    if (n <= 1) return std::wstring();
+    std::wstring w((size_t)n - 1, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, &w[0], n);
+    return w;
+}
+std::string narrow(const wchar_t* w) {
+    int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
+    if (n <= 1) return std::string();
+    std::string s((size_t)n - 1, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w, -1, &s[0], n, nullptr, nullptr);
+    return s;
+}
+// %APPDATA%\Svit Film  або  %LOCALAPPDATA%\Svit Film (створюється за потреби)
+std::string winDir(const wchar_t* var) {
+    const wchar_t* v = _wgetenv(var);
+    if (!v || !*v) v = _wgetenv(L"TEMP");
+    if (!v) return std::string();
+    std::wstring d = std::wstring(v) + L"\\Svit Film";
+    CreateDirectoryW(d.c_str(), nullptr);
+    return narrow(d.c_str());
+}
+FILE* wopen(const std::string& path, const wchar_t* mode) { return _wfopen(widen(path).c_str(), mode); }
+#endif
 
 OfxStatus onLoad() {
     if (!gHost) return kOfxStatErrMissingHostFeature;
@@ -138,6 +174,9 @@ void defineChoice(OfxParamSetHandle ps, const char* name, const char* label, con
 
 // ---- Улюблені образи: ~/Library/Application Support/Svit Film/favorites.txt (назва образу в рядку)
 std::string favDir() {
+#if defined(_WIN32)
+    return winDir(L"APPDATA");                      // %APPDATA%\Svit Film
+#endif
     const char* home = std::getenv("HOME");
     std::string h = home ? home : "/tmp";
 #ifdef __APPLE__
@@ -148,6 +187,20 @@ std::string favDir() {
 }
 std::vector<std::string> readFavs() {
     std::vector<std::string> v;
+#if defined(_WIN32)
+    if (FILE* wf = wopen(favDir() + "\\favorites.txt", L"rb")) {
+        char buf[512];
+        while (std::fgets(buf, sizeof buf, wf)) {
+            std::string line(buf);
+            while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
+            if (line.empty()) continue;
+            for (auto& l : svitfilm::looks())
+                if (line == l.name) { v.push_back(line); break; }
+        }
+        std::fclose(wf);
+    }
+    return v;
+#endif
     std::ifstream f(favDir() + "/favorites.txt");
     std::string line;
     while (std::getline(f, line)) {
@@ -158,11 +211,20 @@ std::vector<std::string> readFavs() {
     return v;
 }
 void writeFavs(const std::vector<std::string>& v) {
+#if defined(_WIN32)
+    if (FILE* wf = wopen(favDir() + "\\favorites.txt", L"wb")) {
+        for (auto& n : v) std::fprintf(wf, "%s\n", n.c_str());
+        std::fclose(wf);
+    }
+    return;
+#endif
     std::string d = favDir();
+#if !defined(_WIN32)
     std::string parent = d.substr(0, d.rfind('/'));
     mkdir(parent.c_str(), 0755); mkdir(d.c_str(), 0755);
     std::ofstream f(d + "/favorites.txt");
     for (auto& n : v) f << n << "\n";
+#endif
 }
 static std::vector<std::string> gFavMenu;   // що показано в меню «★ Favourites» (знімок при завантаженні плагіна)
 
@@ -379,6 +441,25 @@ void launchUpdate() {
     if (posix_spawn(&pid, "/bin/sh", nullptr, nullptr, argv, environ) == 0) {
         int st; waitpid(pid, &st, 0);                      // sh одразу виходить, скрипт живе у фоні
     }
+#elif defined(_WIN32)
+    // ...\SvitFilm.ofx.bundle\Contents\Win64\SvitFilm.ofx → ...\Contents\Resources\update.ps1
+    HMODULE hm = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(&launchUpdate), &hm)) return;
+    std::vector<wchar_t> buf(4096);
+    DWORD n = GetModuleFileNameW(hm, buf.data(), (DWORD)buf.size());
+    if (!n || n >= buf.size()) return;
+    std::wstring bin(buf.data(), n);
+    std::wstring::size_type k = bin.rfind(L"\\Win64\\");
+    if (k == std::wstring::npos) return;
+    std::wstring script = bin.substr(0, k) + L"\\Resources\\update.ps1";
+    std::wstring cmd = L"powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script +
+                       L"\" " + widen(SVIT_VERSION);
+    STARTUPINFOW si; ZeroMemory(&si, sizeof si); si.cb = sizeof si;
+    PROCESS_INFORMATION pi; ZeroMemory(&pi, sizeof pi);
+    if (CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+        CloseHandle(pi.hThread); CloseHandle(pi.hProcess);   // DaVinci не чекає: скрипт живе сам
+    }
 #endif
 }
 
@@ -520,10 +601,19 @@ void perfLog(int w, int h, double ms, const svitfilm::Params& p, bool metal = fa
     ++n; sum += ms; mx = std::max(mx, ms);
     if (metal ? gpuMs < 0 : n < 24) return;   // Metal: пишемо на кадрах, де виміряно час відеокарти
     maxConc = std::max(maxConc, svitfilm::activeRenders().load() + 1);
+#if defined(_WIN32)
+    std::string ld = winDir(L"LOCALAPPDATA");             // %LOCALAPPDATA%\Svit Film\Svit Film.log
+    const char* home = ld.empty() ? nullptr : ld.c_str();
+#else
     const char* home = std::getenv("HOME");
+#endif
     if (home) {
+#if defined(_WIN32)
+        if (FILE* f = wopen(std::string(home) + "\\Svit Film.log", L"a")) {
+#else
         std::string path = std::string(home) + "/Library/Logs/Svit Film.log";
         if (FILE* f = std::fopen(path.c_str(), "a")) {
+#endif
             std::time_t tt = std::time(nullptr); char ts[32];
             std::strftime(ts, sizeof ts, "%Y-%m-%d %H:%M:%S", std::localtime(&tt));
             if (metal)

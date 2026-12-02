@@ -5,6 +5,15 @@ SVIT FILM 2 — емуляція плівки для DaVinci Resolve
 (Якщо macOS не відкриває: Системні параметри → Приватність і безпека → «Усе одно відкрити».)
 Потім у DaVinci: Preferences → System → Video Plugins → галочка біля SvitFilm → перезапуск.
 
+WINDOWS
+Завантаж Svit.Film.<версія>.Windows.Setup.exe з релізу, запусти і дозволь встановлення
+(якщо Windows пише «Невідомий видавець» → «Докладніше» → «Виконати все одно»).
+Плагін ставиться в C:\Program Files\Common Files\OFX\Plugins\SvitFilm.ofx.bundle.
+Перезапусти DaVinci → Effects → OpenFX → Svit → Svit Film.
+Улюблені: %APPDATA%\Svit Film\favorites.txt · Журнал: %LOCALAPPDATA%\Svit Film\Svit Film.log
+Видалити: Параметри → Програми → Svit Film (DaVinci Resolve).
+Поки що на Windows плагін рахує на процесорі; відеокарта (CUDA) буде наступним кроком.
+
 ДЕ ШУКАТИ
 Effects → OpenFX → Svit → Svit Film. На кліп (Edit) або на ноду (Color, краще остання).
 
