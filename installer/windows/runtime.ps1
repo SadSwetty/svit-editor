@@ -62,7 +62,7 @@ function Rt-Download($url, $out, [int]$from, [int]$to, $label) {
 # Rt-Install <від %> <до %> — ставить середовище з інсталятора або завантажує з GitHub. $true — готово.
 function Rt-Install([int]$from, [int]$to) {
     $want = Rt-Want
-    if (-not $want) { return $false }
+    if (-not $want) { LogW "середовище: немає $(Join-Path $RES 'payload\RUNTIME') — пакет неповний"; return $false }
     if (Rt-Ok) { P $to env 'Середовище вже на місці'; return $true }
     New-Item -ItemType Directory -Force -Path $RT_ROOT | Out-Null
     $dst = Join-Path $RT_ROOT $want

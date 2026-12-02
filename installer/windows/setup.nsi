@@ -1,5 +1,5 @@
 ; Svit Editor Setup.exe для Windows (NSIS). Збирається на Linux у build_win.sh:
-;   makensis -DVER=3.7.2 -DLABEL=1.7.2 -DSRC=<папка installer> -DICON=<.ico> -DOUT=<exe> setup.nsi
+;   makensis -DVER=3.7.2 -DLABEL=1.7.2 -DSRC=<папка installer> -DRTZIP=<svit-runtime-N-win64.zip> -DICON=<.ico> -DOUT=<exe> setup.nsi
 ; Це лише обгортка: розпаковує інсталятор у %LOCALAPPDATA%\SvitEditor\setup (з прогресом)
 ; і відкриває гарне вікно інсталятора (launcher.ps1 → installer_ui.py), як на Mac.
 ; Права адміністратора не потрібні: усе ставиться в папку користувача.
@@ -34,11 +34,13 @@ Section "Svit Editor"
   DetailPrint "Розпаковую інсталятор Svit Editor ${LABEL}"
   RMDir /r "${SETUP}"
   SetOutPath "${SETUP}\installer"
-  File /r /x runtime "${SRC}/*.*"
+  ; увесь інсталятор (без готового середовища — воно лежить окремо, у RTZIP).
+  ; Увага: не використовувати File /x runtime — NSIS не розрізняє регістр і викидає payload\RUNTIME
+  File /r "${SRC}/*.*"
   ; готове середовище вже стиснуте — не стискаємо вдруге (швидше розпаковується)
   SetCompress off
   SetOutPath "${SETUP}\installer\runtime"
-  File /nonfatal "${SRC}/runtime/*.zip"
+  File "${RTZIP}"
   SetCompress auto
   ; без вікна консолі
   ExecShell "" "powershell.exe" '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${SETUP}\installer\launcher.ps1"' SW_HIDE

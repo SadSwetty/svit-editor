@@ -52,10 +52,8 @@ echo "$OUT/Svit Editor $VER Windows.svpkg"
 # повний інсталятор: готове середовище всередині
 RTZ="${SVIT_RUNTIME_DIR:-dist-runtime}/svit-runtime-$RT-win64.zip"
 if [ -f "$RTZ" ]; then
-  mkdir -p "$S/runtime" && cp "$RTZ" "$S/runtime/"
-  makensis -V2 -INPUTCHARSET UTF8 -DVER="$VER" -DLABEL="$LABEL" -DSRC="$PWD/$S" -DICON="$PWD/$S/icon.ico" \
-    -DOUT="$PWD/$OUT/Svit Editor $VER Windows Setup.exe" installer/windows/setup.nsi
-  rm -rf "$S/runtime"
+  makensis -V2 -INPUTCHARSET UTF8 -DVER="$VER" -DLABEL="$LABEL" -DSRC="$PWD/$S" -DRTZIP="$(cd "$(dirname "$RTZ")" && pwd)/$(basename "$RTZ")" \
+    -DICON="$PWD/$S/icon.ico" -DOUT="$PWD/$OUT/Svit Editor $VER Windows Setup.exe" installer/windows/setup.nsi
   ls -la "$OUT/Svit Editor $VER Windows Setup.exe"
 else
   echo "УВАГА: немає готового середовища $RTZ — повний інсталятор не зібрано"
