@@ -1,3 +1,7 @@
+## Svit Editor 1.7.4
+
+• Windows / DaVinci 18: зуми, шумодав і переходи (Fusion) лягали лише на перші кілька шматків, на решті — «у композиції немає MediaIn/MediaOut». Тепер Svit чекає, поки DaVinci підготує композицію, а якщо так і не вийшло — прибирає порожню, щоб вона не навантажувала DaVinci.
+
 ## Svit Editor 1.7.3
 
 Svit Editor і Svit Subs тепер працюють на Windows

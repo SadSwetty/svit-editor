@@ -1255,7 +1255,32 @@ def apply_fusion(ti, ratio=None, fx=(), strength=0.5, label="", look=None, look_
             pass
         mi = list((comp.GetToolList(False, "MediaIn") or {}).values())
         mo = list((comp.GetToolList(False, "MediaOut") or {}).values())
+        # DaVinci 18 на Windows під навантаженням наповнює нову композицію не одразу —
+        # чекаємо до ~3 с і перечитуємо її з кліпу
+        tries = 0
+        while (not mi or not mo) and tries < 12:
+            tries += 1
+            time.sleep(0.25)
+            try:
+                names = ti.GetFusionCompNameList() or []
+                c2 = ti.GetFusionCompByName(names[-1]) if names else None
+                if c2:
+                    comp = c2
+            except Exception:
+                pass
+            mi = list((comp.GetToolList(False, "MediaIn") or {}).values())
+            mo = list((comp.GetToolList(False, "MediaOut") or {}).values())
+        if tries and mi and mo:
+            L("  композиція наповнилась після %.2f с очікування" % (tries * 0.25))
         if not mi or not mo:
+            # порожня композиція без MediaOut на кліпі — зайва (і важка для DaVinci): прибираємо її
+            try:
+                names = ti.GetFusionCompNameList() or []
+                if len(names) > 1:
+                    ti.DeleteFusionCompByName(names[-1])
+                    ti.LoadFusionCompByName(names[0])
+            except Exception:
+                pass
             return [], ["у композиції немає MediaIn/MediaOut"]
         comp.Lock()
         attrs = comp.GetAttrs() or {}
