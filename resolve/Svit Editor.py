@@ -363,12 +363,12 @@ class Session:
     def status(self, pct, msg):
         tmp = self.dir / ".status.tmp"
         tmp.write_text(json.dumps({"pct": pct, "msg": msg}, ensure_ascii=False), encoding="utf-8")
-        tmp.rename(self.dir / "status.json")
+        tmp.replace(self.dir / "status.json")
 
     def respond(self, cid, data):
         tmp = self.dir / "resp" / (".%s.tmp" % cid)
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        tmp.rename(self.dir / "resp" / ("%s.json" % cid))
+        tmp.replace(self.dir / "resp" / ("%s.json" % cid))
 
 
 # ------------------------------------------------------------------ монтаж

@@ -137,7 +137,7 @@ class Bridge:
         tmp = self.dir / "cmd" / f".{cid}.tmp"
         tmp.write_text(json.dumps({"id": cid, "cmd": cmd, "data": payload}, ensure_ascii=False),
                        encoding="utf-8")
-        tmp.rename(self.dir / "cmd" / f"{cid}.json")
+        tmp.replace(self.dir / "cmd" / f"{cid}.json")
         if timeout == 0:
             return None
         resp = self.dir / "resp" / f"{cid}.json"
@@ -219,7 +219,7 @@ def friendly_error(e):
 class Api:
     def __init__(self, bridge):
         self.bridge = bridge
-        self.window = None
+        self._window = None
         self.cancel_event = threading.Event()
         self._style_lock = threading.Lock()
         self._style_gen = 0
@@ -311,7 +311,7 @@ class Api:
 
     def pick_screenshots(self):
         import webview
-        files = self.window.create_file_dialog(
+        files = self._window.create_file_dialog(
             webview.OPEN_DIALOG, allow_multiple=True,
             file_types=("Зображення (*.png;*.jpg;*.jpeg;*.webp)", "Усі файли (*.*)"))
         out = []
@@ -355,7 +355,7 @@ class Api:
         try:
             files = (e.get("dataTransfer") or {}).get("files") or []
             try:
-                target = self.window.evaluate_js("SV.takeDropTarget()") or "material"
+                target = self._window.evaluate_js("SV.takeDropTarget()") or "material"
             except Exception:
                 target = "material"
             paths, audio = [], []
@@ -378,7 +378,7 @@ class Api:
             if audio:
                 # перший трек — основний (якщо його ще немає), решта — у саундтрек
                 try:
-                    has = bool(self.window.evaluate_js("SV.hasMusic()"))
+                    has = bool(self._window.evaluate_js("SV.hasMusic()"))
                 except Exception:
                     has = False
                 if not has:
@@ -446,7 +446,7 @@ class Api:
 
     def pick_ref_videos(self):
         import webview
-        files = self.window.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=True,
+        files = self._window.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=True,
                                                file_types=("Відео (*.mp4;*.mov;*.m4v;*.webm;*.mkv)", "Усі файли (*.*)"))
         return [c for c in (self.add_ref_path(f) for f in (files or [])) if c]
 
@@ -460,7 +460,7 @@ class Api:
     # ---- музика
     def pick_music(self):
         import webview
-        files = self.window.create_file_dialog(
+        files = self._window.create_file_dialog(
             webview.OPEN_DIALOG, allow_multiple=False,
             file_types=("Аудіо (" + ";".join("*" + e for e in sorted(music.AUDIO_EXT)) + ")", "Усі файли (*.*)"))
         self.silence()
@@ -479,7 +479,7 @@ class Api:
 
     def import_font(self):
         import webview
-        files = self.window.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=False,
+        files = self._window.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=False,
                                                file_types=("Шрифти (*.ttf;*.otf;*.ttc)", "Усі файли (*.*)"))
         if not files:
             return None
@@ -526,7 +526,7 @@ class Api:
     def pick_music_more(self):
         """Додати ще треки до саундтреку (можна кілька файлів одразу)."""
         import webview
-        files = self.window.create_file_dialog(
+        files = self._window.create_file_dialog(
             webview.OPEN_DIALOG, allow_multiple=True,
             file_types=("Аудіо (" + ";".join("*" + e for e in sorted(music.AUDIO_EXT)) + ")", "Усі файли (*.*)"))
         self.silence()
@@ -578,7 +578,7 @@ class Api:
 
     def set_on_top(self, on):
         try:
-            self.window.on_top = bool(on)
+            self._window.on_top = bool(on)
         except Exception:
             pass
         cfg = engine.load_cfg()
@@ -732,7 +732,7 @@ class Api:
         self.restart_requested = True
         hard_exit(1.5, RESTART_CODE)
         try:
-            self.window.destroy()
+            self._window.destroy()
         except Exception:
             pass
 
@@ -747,7 +747,7 @@ class Api:
             pass
         hard_exit(0.6)
         try:
-            self.window.destroy()
+            self._window.destroy()
         except Exception:
             pass
 
@@ -765,7 +765,7 @@ class Api:
 
     def _js(self, fn, *args):
         try:
-            self.window.evaluate_js(f"SV.{fn}(" + ",".join(json.dumps(a, ensure_ascii=False) for a in args) + ")")
+            self._window.evaluate_js(f"SV.{fn}(" + ",".join(json.dumps(a, ensure_ascii=False) for a in args) + ")")
         except Exception:
             pass
 
@@ -1287,7 +1287,7 @@ def main():
                                 width=780, height=920, min_size=(640, 640),
                                 background_color="#111114", text_select=True,
                                 on_top=bool(engine.load_cfg().get("on_top", True)))
-    api.window = win
+    api._window = win
     try:
         win._svit_url = ui_url
     except Exception:

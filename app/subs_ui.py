@@ -39,7 +39,7 @@ DEFAULTS = {"format": "9:16", "fps": 30, "mode": "svit", "density": "line", "lan
 class Api:
     def __init__(self, bridge):
         self.bridge = bridge
-        self.window = None
+        self._window = None
         self.root = None
         self.cancel_event = threading.Event()
         self.busy = False
@@ -51,7 +51,7 @@ class Api:
     # ---- службове
     def _js(self, fn, *args):
         try:
-            self.window.evaluate_js("SV.%s(%s)" % (fn, ",".join(json.dumps(a, ensure_ascii=False) for a in args)))
+            self._window.evaluate_js("SV.%s(%s)" % (fn, ",".join(json.dumps(a, ensure_ascii=False) for a in args)))
         except Exception:
             pass
 
@@ -103,7 +103,7 @@ class Api:
 
     def import_font(self):
         import webview
-        files = self.window.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=False,
+        files = self._window.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=False,
                                                file_types=("Шрифти (*.ttf;*.otf;*.ttc)", "Усі файли (*.*)"))
         if not files:
             return None
@@ -116,7 +116,7 @@ class Api:
     def pick_files(self):
         import webview
         exts = ";".join("*" + e for e in sorted(MEDIA_EXT))
-        files = self.window.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=True,
+        files = self._window.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=True,
                                                file_types=("Звук і відео (%s)" % exts, "Усі файли (*.*)"))
         if files:
             self._add_async(list(files))
@@ -546,7 +546,7 @@ class Api:
 
     def quit(self):
         try:
-            self.window.destroy()
+            self._window.destroy()
         except Exception:
             pass
 
@@ -575,7 +575,7 @@ def main():
     win = webview.create_window("Svit Subs", url=str(root / "subs.html"), js_api=api, width=1060, height=920,
                                 min_size=(760, 640), background_color="#ECEAE3", text_select=True,
                                 on_top=False)
-    api.window = win
+    api._window = win
 
     def on_closed():
         svlog.log("Svit Subs: вікно закрито")

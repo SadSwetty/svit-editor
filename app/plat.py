@@ -12,6 +12,9 @@ IS_WIN = sys.platform == "win32"
 IS_MAC = sys.platform == "darwin"
 NO_WINDOW = 0x08000000 if IS_WIN else 0      # CREATE_NO_WINDOW: без чорного вікна консолі на Windows
 # файли, які програма ніколи не запускає — лише показує в папці
+if IS_WIN:
+    # кеш моделей на Windows без symlinks працює (трохи більше місця) — не засмічуємо журнал попередженням
+    os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 EXECUTABLE = {".app", ".command", ".sh", ".py", ".pkg", ".tool", ".exe", ".bat", ".cmd", ".ps1", ".msi", ".lnk",
               ".vbs", ".js"}
 
