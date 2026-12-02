@@ -39,6 +39,9 @@ extern char** environ;
 #if defined(__APPLE__) || defined(SVIT_METAL_CHECK)
 #include "metal_backend.h"
 #endif
+#if defined(_WIN32) || defined(SVIT_CUDA_CHECK)
+#include "cuda_backend.h"
+#endif
 
 #ifndef SVIT_VERSION
 #define SVIT_VERSION "dev"
@@ -117,6 +120,13 @@ OfxStatus describe(OfxImageEffectHandle effect) {
     // відеокарта Мака: оголошуємо Metal, лише якщо ядра справді скомпілювалися на цьому Маку
     if (std::getenv("SVIT_FILM_NO_METAL") == nullptr && svitmetal::available())
         gProp->propSetString(p, kOfxImageEffectPropMetalRenderSupported, 0, "true");
+#if defined(_WIN32) || defined(SVIT_CUDA_CHECK)
+    // відеокарта NVIDIA (Windows): оголошуємо CUDA, лише якщо драйвер справді скомпілював наші ядра
+    if (std::getenv("SVIT_FILM_NO_CUDA") == nullptr && svitcuda::available()) {
+        gProp->propSetString(p, kOfxImageEffectPropCudaRenderSupported, 0, "true");
+        gProp->propSetString(p, kOfxImageEffectPropCudaStreamSupported, 0, "true");
+    }
+#endif
 #endif
     return kOfxStatOK;
 }
@@ -722,6 +732,30 @@ OfxStatus render(OfxImageEffectHandle inst, OfxPropertySetHandle inArgs) {
         double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         if (!ok) { svitmetal::log("render failed (see errors above)"); return kOfxStatFailed; }
         perfLog(w, h, measure ? ms - gpuMs : ms, p, true, measure ? gpuMs : -1);
+        return kOfxStatOK;
+    }
+#endif
+
+#if defined(_WIN32) || defined(SVIT_CUDA_CHECK)
+    int cudaOn = 0;
+    gProp->propGetInt(inArgs, kOfxImageEffectPropCudaEnabled, 0, &cudaOn);
+    if (cudaOn) {
+        // DaVinci передав кадри в пам'яті відеокарти NVIDIA: усе рахується там (CUDA)
+        void* stream = nullptr;
+        gProp->propGetPointer(inArgs, kOfxImageEffectPropCudaStream, 0, &stream);
+        static std::atomic<int> cudaFrameNo{0};
+        bool measure = (++cudaFrameNo % 24) == 0;
+        auto t0 = std::chrono::steady_clock::now();
+        svitfilm::FramePlan fp = svitfilm::buildPlan(p, w, h);
+        double gpuMs = -1;
+        bool ok = svitcuda::render(stream, src.data, dst.data, std::move(fp), src.rowBytes / 4, dst.rowBytes / 4,
+                                   dst.b.x1 - src.b.x1, dst.b.y1 - src.b.y1, src.b.x2 - src.b.x1, src.b.y2 - src.b.y1,
+                                   measure, &gpuMs);
+        double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        if (!ok) return kOfxStatFailed;
+        if (measure) svitcuda::log("frame " + std::to_string(w) + "x" + std::to_string(h) + " " +
+                                   std::to_string((int)(gpuMs + 0.5)) + " ms (GPU), total " +
+                                   std::to_string((int)(ms + 0.5)) + " ms");
         return kOfxStatOK;
     }
 #endif

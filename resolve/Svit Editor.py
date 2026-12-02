@@ -386,6 +386,18 @@ def frame_math(resolution, out_w, out_h, zoom, pan_x, pan_y):
     return round(total, 3), round(-pan_x * max_x, 1), round(pan_y * max_y, 1)
 
 
+def frame_math_rot(resolution, out_w, out_h, zoom):
+    """Зум для кліпу, повернутого на ±90° на сторінці Edit. DaVinci спершу вписує НЕповернуте джерело
+    в кадр (Scale to fit), а поворот робить після — тож заповнювати кадр треба за поверненими розмірами."""
+    try:
+        sw, sh = [int(x) for x in resolution.lower().split("x")]
+    except Exception:
+        return zoom
+    fit = min(out_w / float(sw), out_h / float(sh))
+    rw, rh = sh * fit, sw * fit          # розмір вписаної картинки після повороту
+    return round(max(out_w / rw, out_h / rh) * zoom, 3)
+
+
 def product_name():
     try:
         return str(get_resolve().GetProductName() or "DaVinci Resolve")
@@ -1552,11 +1564,19 @@ def append_video(mp, tl, video, by_id, size, sess=None, at=None, fx_strength=0.5
         L("  УВАГА: DaVinci додав менше шматків, ніж у плані")
     rotated = []
     for ti, (src, sg) in zip(vi, metas):
-        rot = 180 if sg.get("rot") in (180, -180) else None   # лише догори дриґом
+        r0 = sg.get("rot")
+        rot = 180 if r0 in (180, -180) else (r0 if r0 in (90, -90) else None)   # кут за годинниковою
         if rot:
-            # відео знято догори дриґом / на боці — повертаємо кліп (кут у DaVinci — проти годинникової)
+            # відео знято догори дриґом / камеру тримали боком — повертаємо кліп (кут у DaVinci — проти годинникової)
             ok_r = ti.SetProperty("RotationAngle", float(-rot if rot in (90, -90) else rot))
             rotated.append("%s %s°%s" % (src.get("name", "?"), rot, "" if ok_r else " (не вдалось)"))
+        if rot in (90, -90) and size:
+            # на боці: зум рахуємо за поверненими розмірами; зсув кадру (pan) вимикаємо — він задуманий
+            # у неповернутих координатах і поїхав би не в той бік
+            z = frame_math_rot(src["resolution"], size[0], size[1], sg["zoom"])
+            ti.SetProperty("ZoomX", z)
+            ti.SetProperty("ZoomY", z)
+            continue
         if not size:
             if sg["zoom"] != 1.0:
                 ti.SetProperty("ZoomX", sg["zoom"])

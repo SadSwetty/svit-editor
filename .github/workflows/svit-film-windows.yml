@@ -1,4 +1,5 @@
-# Збирає OFX-плагін Svit Film для Windows (x64) на Linux: Zig робить DLL (.ofx), NSIS — інсталятор .exe.
+# Збирає OFX-плагін Svit Film для Windows (x64) на Linux: Zig робить DLL (.ofx), clang — CUDA-ядра (PTX),
+# NSIS — інсталятор .exe.
 # На main — публікує Svit.Film.<версія>.Windows.Setup.exe у реліз svit-film-<версія> (поруч із Mac .pkg).
 # На гілках svit-film-win* — лише збирає (файл у Artifacts), без публікації.
 name: svit-film-windows
@@ -21,10 +22,17 @@ jobs:
       - name: Tools
         run: |
           pip install ziglang
-          sudo apt-get update -qq && sudo apt-get install -y -qq nsis llvm >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq nsis llvm clang >/dev/null
+          clang++ --print-targets | grep -q nvptx64
           makensis -VERSION
       - name: Build
         run: bash plugins/svit-film/ofx/build_win.sh
+      - name: CUDA test (mock driver runs the same kernels on the CPU)
+        run: |
+          cd plugins/svit-film/ofx
+          g++ -std=c++17 -O2 -Wno-attributes -Isrc test/cuda_mock_test.cpp -o /tmp/cuda_mock_test -lpthread -ldl
+          /tmp/cuda_mock_test | tail -3
+          g++ -std=c++17 -fsyntax-only -DSVIT_CUDA_CHECK -DSVIT_VERSION='"ci"' -Iopenfx/include -Isrc src/SvitFilm.cpp
       - name: Inspect
         run: |
           F=plugins/svit-film/ofx/build-win/SvitFilm.ofx.bundle/Contents/Win64/SvitFilm.ofx

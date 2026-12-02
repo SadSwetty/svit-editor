@@ -1,5 +1,5 @@
 // Svit Film — спільний код пікселя для Metal і для перевірки на процесорі.
-// Цей файл компілюється і як Metal Shading Language (на Маку, під час роботи плагіна), і як C++
+// Цей файл компілюється як Metal Shading Language (Мак), як CUDA (Windows, NVIDIA) і як C++
 // (у тестах на Linux), тому тут лише прості типи: float, int, uint, масиви, жодних std:: і double.
 #ifndef SVIT_GPU_SHARED_H
 #define SVIT_GPU_SHARED_H
@@ -23,6 +23,26 @@ inline float f_ceil(float x) { return ceil(x); }
 inline float f_sin(float x) { return sin(x); }
 inline float f_cos(float x) { return cos(x); }
 inline float f_abs(float x) { return fabs(x); }
+#elif defined(SVIT_CUDA_DEVICE)
+// CUDA (NVIDIA, Windows): компілюється clang'ом у PTX без CUDA SDK (gen_cuda_src.py → cuda_ptx.inc).
+// Математика — вбудовані інструкції PTX; перед кожною функцією генератор дописує __device__.
+typedef unsigned int uint;
+#define DEVC const
+#define DEVW
+#define CONSTP const
+#define THR
+inline float f_exp2(float x) { return __nvvm_ex2_approx_f(x); }
+inline float f_log2(float x) { return __nvvm_lg2_approx_f(x); }
+inline float f_log10(float x) { return __nvvm_lg2_approx_f(x) * 0.30102999566f; }
+inline float f_pow(float x, float e) { return __nvvm_ex2_approx_f(e * __nvvm_lg2_approx_f(x)); }
+inline float f_sqrt(float x) { return __nvvm_sqrt_rn_f(x); }
+inline float f_floor(float x) { return __nvvm_floor_f(x); }
+inline float f_exp(float x) { return __nvvm_ex2_approx_f(x * 1.44269504089f); }
+inline bool f_finite(float x) { return __builtin_isfinite(x); }
+inline float f_ceil(float x) { return __nvvm_ceil_f(x); }
+inline float f_sin(float x) { return __nvvm_sin_approx_f(x); }
+inline float f_cos(float x) { return __nvvm_cos_approx_f(x); }
+inline float f_abs(float x) { return __nvvm_fabs_f(x); }
 #else
 #include <cmath>
 #include <cstdint>

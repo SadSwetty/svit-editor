@@ -1,12 +1,13 @@
 #!/bin/bash
 # Збирає Svit Film для Windows (x64) на Linux: компілятор Zig робить Windows-DLL (.ofx),
 # makensis (NSIS) — звичайний інсталятор Svit.Film.<версія>.Windows.Setup.exe.
-# Поки що лише процесорна версія (CPU); відеокарта (CUDA) — наступним кроком.
+# Відеокарта NVIDIA — CUDA: ядра компілюються clang'ом у PTX (gen_cuda_src.py), без CUDA SDK.
 set -euo pipefail
 cd "$(dirname "$0")"
 VER="$(tr -d '[:space:]' < VERSION)"
 ZIG="${ZIG:-python3 -m ziglang}"
 python3 gen_metal_src.py
+python3 gen_cuda_src.py "${CLANG:-clang++}"
 [ -d openfx/include ] || git clone -q --depth 1 https://github.com/AcademySoftwareFoundation/openfx openfx
 B="build-win/SvitFilm.ofx.bundle"
 rm -rf build-win && mkdir -p "$B/Contents/Win64" "$B/Contents/Resources" build-win/obj
