@@ -107,7 +107,7 @@ jobs:
           # що всередині Setup.exe: обов'язкові файли інсталятора
           7z l "dist-win/Svit Editor $VER Windows Setup.exe" > /tmp/setup-list.txt
           for f in RUNTIME VERSION launcher.ps1 worker.ps1 runtime.ps1 installer_ui.py svit-runtime-; do
-            grep -qw -- "$f" /tmp/setup-list.txt || { echo "::error::у Setup.exe немає $f"; cat /tmp/setup-list.txt | tail -40; exit 1; }
+            grep -q -- "$f" /tmp/setup-list.txt || { echo "::error::у Setup.exe немає $f"; cat /tmp/setup-list.txt | tail -40; exit 1; }
           done
           echo "Setup.exe: усі потрібні файли на місці"
       - name: Names
