@@ -17,3 +17,4 @@ app/web/cache/
 plugins/svit-film/ofx/build-win/
 dist-win/
 plugins/svit-film/ofx/src/cuda_ptx.inc
+plugins/svit-film/ofx/src/cuda_kernels.ptx

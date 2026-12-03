@@ -27,6 +27,15 @@ jobs:
           makensis -VERSION
       - name: Build
         run: bash plugins/svit-film/ofx/build_win.sh
+      - name: CUDA PTX check with NVIDIA ptxas (same compiler as the driver)
+        run: |
+          pip install -q nvidia-cuda-nvcc-cu12
+          PTXAS="$(python -c "import nvidia.cuda_nvcc, os; print(os.path.join(list(nvidia.cuda_nvcc.__path__)[0], 'bin', 'ptxas'))")"
+          "$PTXAS" --version | tail -1
+          for arch in sm_61 sm_75 sm_86 sm_89; do
+            "$PTXAS" --gpu-name $arch -O3 plugins/svit-film/ofx/src/cuda_kernels.ptx -o /tmp/k_$arch.cubin
+            echo "ptxas $arch: OK ($(stat -c %s /tmp/k_$arch.cubin) bytes)"
+          done
       - name: CUDA test (mock driver runs the same kernels on the CPU)
         run: |
           cd plugins/svit-film/ofx
