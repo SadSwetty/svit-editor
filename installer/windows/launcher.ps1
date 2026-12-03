@@ -58,8 +58,8 @@ if (-not (Rt-Ok)) {
 Notify-Close
 
 $want = Rt-Want
-$pyw = Join-Path (Rt-Dir $want) 'pythonw.exe'
-if (-not (Test-Path $pyw)) { $pyw = Rt-Py $want }
+$pyw = Join-Path (Rt-Dir (Rt-Current)) 'pythonw.exe'
+if (-not (Test-Path $pyw)) { $pyw = Rt-Py (Rt-Current) }
 $o = Join-Path $DIR 'installer-ui.log'
 try {
     $arg = '"' + (Join-Path $RES 'installer_ui.py') + '" "' + $RES + '"'
