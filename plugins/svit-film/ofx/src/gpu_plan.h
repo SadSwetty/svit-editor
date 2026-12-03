@@ -65,7 +65,7 @@ inline FramePlan buildPlan(const Params& P, int w, int h) {
     k.leakOn = P.leak > 0; k.leakPos = leakPos; k.leakPos1 = leakPos1; k.leakAmt = (float)P.leak; k.roll = roll;
     k.leakS = (float)smoothstepD(0.65, 1.0, rollF - std::floor(rollF));
     k.leakT = (float)P.frame * (float)P.leakSpeed * 0.03f;
-    k.wb[0] = std::exp2((float)P.temp * 0.30f); k.wb[1] = std::exp2(-(float)P.tint * 0.20f); k.wb[2] = std::exp2(-(float)P.temp * 0.30f);
+    k.wb[0] = std::exp2((float)P.temp * 0.55f); k.wb[1] = std::exp2(-(float)P.tint * 0.45f); k.wb[2] = std::exp2(-(float)P.temp * 0.55f);
     const uint32_t seed = P.freezeGrain ? 1u : (uint32_t)(int64_t)std::floor(P.frame) * 2654435761u + 7u;
     k.seed = seed;
     const float sc = w / 1920.0f;

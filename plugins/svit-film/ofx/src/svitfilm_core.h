@@ -572,7 +572,7 @@ inline Film makeFilm(const StockDef& sd, const Params& P, bool creative) {
     float pp = creative ? (float)P.pushPull : 0.0f;
     float cb = (creative && P.devOn) ? (float)P.contrastBoost / 100.0f : 0.0f;
     for (int c = 0; c < 3; ++c) {
-        f.g[c] = sd.gamma[c] * (1.0f + 0.12f * pp) * (1.0f + 0.5f * cb);   // push/pull і контраст проявлення
+        f.g[c] = sd.gamma[c] * (1.0f + 0.16f * pp) * (1.0f + (cb > 0 ? 1.1f : 0.5f) * cb);   // push/pull і контраст проявлення
         f.dmin[c] = sd.dmin[c] + 0.03f * std::max(pp, 0.0f);              // більше вуалі при пуші
         f.toe[c] = sd.toe; f.sh[c] = sd.shoulder;
         if (sd.cls == CL_REV) {   // діапазон оборотної плівки задають Dmax−Dmin і нахил
@@ -595,8 +595,12 @@ inline Film makeFilm(const StockDef& sd, const Params& P, bool creative) {
         }
         if (sd.cls == CL_REV) for (int c = 0; c < 3; ++c) f.sh[c] = f.toe[c] + (sd.dmax - f.dmin[c]) / f.g[c];
     }
-    f.colorSep = sd.colorSep * ((creative && P.devOn) ? (float)P.colorSep / 100.0f : 1.0f);
-    f.colorBoost = (creative && P.devOn) ? (float)P.colorBoost / 100.0f : 0.0f;
+    if (creative && P.devOn) {   // 3.13: 0 = без сепарації, 100 = як у плівки, 200 = утричі сильніше + абсолютна добавка
+        float cs = (float)P.colorSep / 100.0f;
+        f.colorSep = cs <= 1.0f ? sd.colorSep * cs : sd.colorSep * (1.0f + 2.0f * (cs - 1.0f)) + 1.2f * (cs - 1.0f);
+    } else f.colorSep = sd.colorSep;
+    // 3.13: Color Boost «+» був удвічі слабший за «−»
+    f.colorBoost = (creative && P.devOn) ? (float)P.colorBoost / 100.0f * (P.colorBoost > 0 ? 2.5f : 1.0f) : 0.0f;
     f.gammaCorr = (creative && P.devOn) ? (float)P.gammaCorr / 100.0f : 0.0f;
     return f;
 }
@@ -740,7 +744,7 @@ inline System makeSystem(const StockDef& sd, const PrintDef& pd, int printMode, 
         s.lightShift[1] = pe + (float)P.lightG * 0.025f;
         s.lightShift[2] = pe + (float)P.lightB * 0.025f;
         if (s.mode != 0) for (int c = 0; c < 3; ++c) s.off[c] -= s.lightShift[c] * 2.0f;   // скан/слайд: експозиція скану
-        s.colorDensity = P.compOn ? (float)P.colorDensity / 100.0f : 0.0f;
+        s.colorDensity = P.compOn ? (float)P.colorDensity / 100.0f * 2.2f : 0.0f;   // 3.13: сильніше
         s.cross = (float)P.cross / 100.0f;
     }
     s.expand = creative ? P.expandOn : true;
@@ -758,12 +762,17 @@ inline System makeSystem(const StockDef& sd, const PrintDef& pd, int printMode, 
 
 // log-експозиція: творчі криві до проявлення (blacks / whites / компресія)
 inline float shapeX(float x, const Params& P) {
-    if (P.blacks != 0) x += 0.5f * (float)P.blacks / (1.0f + std::exp((x + 0.7f) / 0.22f));
-    if (P.whites != 0) x += 0.5f * (float)P.whites / (1.0f + std::exp(-(x - 0.5f) / 0.30f));
+    if (P.blacks != 0) x += 0.8f * (float)P.blacks / (1.0f + std::exp((x + 0.7f) / 0.22f));
+    if (P.whites != 0) x += 0.8f * (float)P.whites / (1.0f + std::exp(-(x - 0.5f) / 0.30f));
     if (P.compOn && P.impact > 0) {
-        float knee = -0.3f + 2.4f * (float)P.compWhite / 100.0f, range = 0.15f + 1.5f * (float)P.tonalRange / 100.0f;
-        float imp = (float)P.impact / 100.0f * 2.0f;
-        if (x > knee) { float d = x - knee; x = knee + d / (1.0f + imp * d / range); }
+        // 3.13: поріг тепер у реальних світлих (100 ≈ верхні світлі, ~0.75 на дисплеї; 0 ≈ середній сірий);
+        // раніше 100 означало +2 стопи над білим, і Impact / Tonal Range на звичайному кадрі нічого не робили
+        float knee = -0.8f + 1.0f * (float)P.compWhite / 100.0f, range = 0.04f + 2.4f * (float)P.tonalRange / 100.0f;
+        // Impact 0…100 — лінійне змішування світлих над порогом із сильно стиснутими: ефект росте рівномірно
+        // по всьому ходу повзунка (раніше крива впиралась у плече самої плівки вже після ~30%).
+        // Tonal Range — наскільки м'яко (широко) стискається: менше = жорсткіше «плече».
+        float a = std::clamp((float)P.impact / 100.0f, 0.0f, 1.0f);
+        if (x > knee) { float d = x - knee, hard = d / (1.0f + 8.0f * d / range); x = knee + d + a * (hard - d); }
     }
     return x;
 }
@@ -1058,7 +1067,7 @@ inline void renderFull(const float* src, std::ptrdiff_t srcRowFloats, float* dst
     int leakPos = std::clamp(P.leakPos, 0, 4), leakPos1 = leakPos;
     if (leakPos == 4) { leakPos = (int)(hash3(roll, 5, 11) % 4u); leakPos1 = (int)(hash3(roll + 1u, 5, 11) % 4u); }
     const float leakT = (float)P.frame * (float)P.leakSpeed * 0.03f;
-    const float wb[3] = {std::exp2((float)P.temp * 0.30f), std::exp2(-(float)P.tint * 0.20f), std::exp2(-(float)P.temp * 0.30f)};
+    const float wb[3] = {std::exp2((float)P.temp * 0.55f), std::exp2(-(float)P.tint * 0.45f), std::exp2(-(float)P.temp * 0.55f)};
     const uint32_t seed = P.freezeGrain ? 1u : (uint32_t)(int64_t)std::floor(P.frame) * 2654435761u + 7u;
     const float sc = w / 1920.0f;
     const int dx = (int)std::lround(((hash3(seed, 1, 3) >> 8) / 16777216.0f - 0.5f) * 2.0f * P.weave * 3.0f * sc);
