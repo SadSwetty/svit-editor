@@ -690,14 +690,19 @@ class Api:
                                  f"Завантажую оновлення · {got // 1048576} з {max(1, total // 1048576)} МБ")
             self._js("updProgress", 0.62, "Розпаковую")
             with zipfile.ZipFile(zpath) as z:
-                z.extractall(upd)
+                if plat.IS_WIN:
+                    # .ps1 не розпаковуємо: Windows Defender іноді помилково блокує скрипти інсталятора,
+                    # а для оновлення вони не потрібні — його ставить winupdate.py (чистий Python)
+                    z.extractall(upd, [n for n in z.namelist() if not n.lower().endswith(".ps1")])
+                else:
+                    z.extractall(upd)
             pf = upd / "progress.txt"
             if plat.IS_WIN:
-                w = next(upd.rglob("worker.ps1"), None)
+                w = next(upd.rglob("payload/app/winupdate.py"), None)
                 if not w:
                     raise RuntimeError("Файл оновлення пошкоджений.")
-                cmd = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
-                       "-File", str(w), "install", str(w.parent), str(pf)]
+                res = w.parent.parent.parent              # …/installer (у ній payload)
+                cmd = [sys.executable, str(w), str(res), str(pf)]
             else:
                 res = next(upd.glob("*.app/Contents/Resources"), None)
                 if not res or not (res / "worker.sh").exists():

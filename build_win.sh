@@ -45,8 +45,20 @@ for p in Path(sys.argv[1]).glob("*.ps1"):
     p.write_bytes(b"\xef\xbb\xbf" + t.encode("utf-8"))
 PY
 
-# легкий пакет оновлення: zip з папкою installer (програма шукає в ньому worker.ps1)
-(cd "$OUT" && zip -qr -9 "Svit Editor $VER Windows.svpkg" installer)
+# легкий пакет оновлення: лише payload (файли програми) і маленький worker.ps1 для версій до 1.7.14,
+# який передає роботу winupdate.py. Великих .ps1 тут немає: Windows Defender іноді помилково блокує їх
+# під час розпакування оновлення. Нові версії .ps1 з пакета взагалі не розпаковують.
+U="$OUT/svpkg/installer"
+rm -rf "$OUT/svpkg" && mkdir -p "$U"
+cp -R "$S/payload" "$U/payload"
+python3 - "$U/worker.ps1" <<'PY'
+import sys
+from pathlib import Path
+t = Path("installer/windows/update-worker.ps1").read_text(encoding="utf-8").replace("\r\n", "\n").replace("\n", "\r\n")
+Path(sys.argv[1]).write_bytes(b"\xef\xbb\xbf" + t.encode("utf-8"))
+PY
+(cd "$OUT/svpkg" && zip -qr -9 "../Svit Editor $VER Windows.svpkg" installer)
+rm -rf "$OUT/svpkg"
 echo "$OUT/Svit Editor $VER Windows.svpkg"
 
 # повний інсталятор: готове середовище всередині
