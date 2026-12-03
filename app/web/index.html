@@ -878,7 +878,7 @@ const SV = {
     $("#matbig").textContent = list.length + " " + plural(list.length,"відео","відео","відео");
     const longest=Math.max(...list.map(x=>x.duration||0));
     const trimmed=list.filter(x=>x.trimmed).length;
-    $("#matsub").innerHTML = 'разом <b class="mtot">' + clock(tot) + '</b> · ' + dur(tot) + (list.length>1 ? ' · найдовше ' + clock(longest) : '') + (trimmed ? ' · обрізаних ' + trimmed : '');
+    $("#matsub").innerHTML = 'разом <b class="mtot">' + clock(tot) + '</b> · ' + dur(tot) + (list.length>1 ? ' · найдовше ' + clock(longest) : '') + (trimmed ? ' · обрізаних ' + trimmed : '') + (this.st.source_mode==="timeline" && all[0].tl ? ' · таймлайн «' + esc(all[0].tl) + '»' : '');
     $("#clearbtn").style.display = this.st.source_mode==="dropped" ? "inline-block" : "none";
     const show=this.namesAll ? list : list.slice(0,6), rest=list.slice(6), restDur=rest.reduce((a,b)=>a+(b.duration||0),0);
     $("#names").innerHTML = show.map(x=>`<span title="${esc(x.name)}${x.trimmed?' — лише обрізана частина':''}">${esc(x.name)} <i>${clock(x.duration||0)}${x.trimmed?' обр.':''}</i></span>`).join("")

@@ -62,7 +62,7 @@ try:
     BRIDGE_VERSION = (HOME / "VERSION").read_text().strip()
 except Exception:
     BRIDGE_VERSION = "?"
-BRIDGE_REV = 30      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
+BRIDGE_REV = 31      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
 SCRIPT_PATH = SCRIPTS_DIR / "Svit Editor.py"
 LOG_PATH = LOG_DIR / ("davinci_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
 SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "4:3": (1440, 1080),
@@ -195,6 +195,11 @@ def timeline_window(ti, info, tl_fps):
     Пробуємо кілька способів API (залежать від версії DaVinci) і беремо перший правдоподібний."""
     fps = info["fps"] or 25.0
     full = info["duration"]
+    # найточніше — кадри початку й кінця в самому файлі (DaVinci 18.5+): не залежить від fps таймлайну і швидкості
+    sf0, ef0 = _num(_try(ti, "GetSourceStartFrame")), _num(_try(ti, "GetSourceEndFrame"))
+    if sf0 is not None and ef0 is not None and ef0 > sf0 and sf0 >= 0 and sf0 / fps < full:
+        st0 = sf0 / fps
+        return st0, max(0.1, min((ef0 - sf0 + 1) / fps, full - st0))
     length = None
     d = _num(_try(ti, "GetDuration"))
     if d:
@@ -218,6 +223,10 @@ def timeline_window(ti, info, tl_fps):
     for c in cands:
         if c is not None and c >= -0.01 and c + length <= full + 0.15:
             return max(0.0, c), min(length, full - max(0.0, c))
+    # жоден спосіб не зійшовся точно (інший fps, змінена швидкість) — краще приблизна обрізка, ніж увесь файл
+    for c in cands:
+        if c is not None and -0.01 <= c < full - 0.2:
+            return max(0.0, c), max(0.2, min(length, full - max(0.0, c)))
     return None
 
 
@@ -290,12 +299,22 @@ class Session:
             # з таймлайну: кожен кліп — лише та частина файлу, що лишилась після обрізки
             tl = project.GetCurrentTimeline()
             out, seen = [], set()
+            if tl and is_svit_timeline(tl) and SRC_TL[0] is not None:
+                # після монтажу DaVinci відкриває новий таймлайн Svit — матеріал беремо з таймлайну автора
+                try:
+                    SRC_TL[0].GetName()
+                    tl = SRC_TL[0]
+                except Exception:
+                    SRC_TL[0] = None
+            elif tl and not is_svit_timeline(tl):
+                SRC_TL[0] = tl
             if tl:
                 tfps = timeline_fps(tl)
                 tis = []
                 for idx in range(1, (tl.GetTrackCount("video") or 1) + 1):
                     tis += tl.GetItemListInTrack("video", idx) or []
                 tis.sort(key=lambda t: (_num(_try(t, "GetStart")) or 0))
+                nowin = []
                 for ti in tis:
                     if _try(ti, "GetClipEnabled") is False:      # вимкнений кліп (клавіша D) — не брати
                         continue
@@ -304,13 +323,21 @@ class Session:
                     if not info:
                         continue
                     win = timeline_window(ti, info, tfps)
+                    if win is None:
+                        nowin.append(info["name"])
                     key = (info["uid"], round(win[0], 2) if win else None, round(win[1], 2) if win else None)
                     if key in seen:
                         continue
                     seen.add(key)
                     info = with_window(info, win, "@%d" % int(round((win or (0,))[0] * 1000)))
+                    info["tl"] = tl.GetName()
                     self.items[info["uid"]] = mpi
                     out.append(info)
+                key = (tl.GetName(), tuple(nowin))
+                if nowin and LAST_NOWIN[0] != key:
+                    LAST_NOWIN[0] = key
+                    L("З таймлайну «%s»: не вдалося визначити обрізку для %d кліпів — беру файл цілком: %s"
+                      % (tl.GetName(), len(nowin), ", ".join(nowin[:8])))
             return out
         out = []
         for it in items:
@@ -2789,6 +2816,26 @@ def _adjust_fx(sess, ti, track, look, look_strength, overlay, fx_strength, speed
 
 
 SRC_FOLDER = [None]       # папка Media Pool, з якої востаннє брали матеріал
+SRC_TL = [None]           # таймлайн автора, з якого востаннє брали матеріал («З таймлайну»)
+LAST_NOWIN = [None]
+SVIT_TLS = set()          # таймлайни, які створив Svit (у цьому запуску)
+
+
+def is_svit_timeline(tl):
+    """Таймлайн зробив Svit: створений у цьому запуску або записаний у builds.json, або «Svit монтаж …»."""
+    try:
+        name = tl.GetName() or ""
+    except Exception:
+        return False
+    if name in SVIT_TLS or name.startswith("Svit монтаж") or name.startswith("Svit Subs"):
+        return True
+    try:
+        for b in json.loads((HOME / "builds.json").read_text(encoding="utf-8")):
+            if name in (b.get("timelines") or []):
+                return True
+    except Exception:
+        pass
+    return False
 
 
 def build(sess, data):
@@ -2860,6 +2907,8 @@ def build(sess, data):
     ranges = []
     if data.get("layout") == "one":
         tl = mp.CreateEmptyTimeline("Svit монтаж %s%s" % (stamp, vtag))
+        if tl:
+            SVIT_TLS.add(tl.GetName())
         if not tl:
             raise RuntimeError("DaVinci не зміг створити таймлайн.")
         project.SetCurrentTimeline(tl)
@@ -2889,6 +2938,7 @@ def build(sess, data):
             tl = mp.CreateEmptyTimeline(name)
             if not tl:
                 continue
+            SVIT_TLS.add(tl.GetName())
             project.SetCurrentTimeline(tl)
             setup_timeline(tl, size, fps)
             a, b = append_video(mp, tl, v, by_id, size, sess, at=tl.GetStartFrame(), fx_strength=fxs, stats=stats,

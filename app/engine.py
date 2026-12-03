@@ -1676,6 +1676,190 @@ def lyric_lines(text):
     return out
 
 
+def _wsim(x, y, cache={}):
+    """Схожість двох слів 0…1 (Whisper часто чує слово трохи інакше)."""
+    if not x or not y:
+        return 0.0
+    if x == y:
+        return 1.0
+    k = (x, y)
+    v = cache.get(k)
+    if v is None:
+        import difflib
+        v = difflib.SequenceMatcher(None, x, y).ratio()
+        if len(cache) < 200000:
+            cache[k] = v
+    return v
+
+
+def _place_line(ws, b, j):
+    """Найкраще прикладання рядка (слова ws) до почутих слів, починаючи з b[j].
+    Повертає (бал, кількість збігів, перший і останній індекс почутого слова, пари (k, t)) або None."""
+    n = len(ws)
+    win = b[j: j + n + 4]
+    m = len(win)
+    if not n or not m:
+        return None
+    NEG = -1e9
+    GAP_L, GAP_H = -0.35, -0.45
+    # D[k][t]: рядок до k-го слова, почуте до t-го; почуте слово j — обов'язково перше збіжне
+    D = [[NEG] * (m + 1) for _ in range(n + 1)]
+    P = [[None] * (m + 1) for _ in range(n + 1)]
+    D[0][0] = 0.0
+    for k in range(1, n + 1):                # пропущені слова на початку рядка (Whisper їх не почув)
+        D[k][0] = D[k - 1][0] + GAP_L
+        P[k][0] = "L"
+    for k in range(n + 1):
+        for t in range(1, m + 1):
+            best, how = NEG, None
+            if k and D[k - 1][t - 1] > NEG:
+                sm = _wsim(ws[k - 1], win[t - 1])
+                if sm >= 0.6 and D[k - 1][t - 1] + sm > best:
+                    best, how = D[k - 1][t - 1] + sm, "M"
+            if k and D[k - 1][t] > NEG and D[k - 1][t] + GAP_L > best:
+                best, how = D[k - 1][t] + GAP_L, "L"
+            if t > 1 and D[k][t - 1] > NEG and D[k][t - 1] + GAP_H > best:   # зайве почуте слово всередині
+                best, how = D[k][t - 1] + GAP_H, "H"
+            D[k][t], P[k][t] = best, how
+    tb = max(range(1, m + 1), key=lambda t: D[n][t])
+    if D[n][tb] <= 0:
+        return None
+    pairs, k, t = [], n, tb
+    while k > 0 or t > 0:
+        how = P[k][t]
+        if how == "M":
+            pairs.append((k - 1, j + t - 1))
+            k, t = k - 1, t - 1
+        elif how == "L":
+            k -= 1
+        elif how == "H":
+            t -= 1
+        else:
+            break
+    pairs.reverse()
+    if not pairs or pairs[0][1] != j:
+        return None
+    good = sum(1 for kk, tt in pairs if _wsim(ws[kk], b[tt]) >= 0.8)
+    need = 1 if n <= 2 else max(2, int(n * 0.4 + 0.5))
+    if len(pairs) < need or (n <= 2 and not good):
+        return None
+    return D[n][tb], len(pairs), pairs[0][1], pairs[-1][1], pairs
+
+
+def align_lyrics_segment(lines, heard, span_start, span_end):
+    """Прив'язує рядки тексту до слів, які розпізнав Whisper у вибраному шматку треку (час — у секундах треку).
+    Рядок за рядком шукаємо, де саме його проспівано (з урахуванням порядку): так рядки, яких немає у
+    вибраному шматку, не потрапляють на екран, а повтори приспіву стають кожен на своє місце.
+    Нерозпізнані рядки між знайденими розставляємо в паузі між ними.
+    Повертає ([{start,end,text}], частка впізнаних слів)."""
+    L = [[w for w in (_norm_word(x) for x in ln.split()) if w] for ln in lines]
+    b = [_norm_word(h["word"]) for h in heard]
+    N, M = len(lines), len(b)
+    if not N or not M:
+        return [], 0.0
+    place = {}
+    for i in range(N):
+        for j in range(M):
+            if L[i] and _wsim(L[i][0], b[j]) >= 0.6 or (L[i] and any(_wsim(w, b[j]) >= 0.6 for w in L[i][:3])):
+                pl = _place_line(L[i], b, j)
+                if pl:
+                    place[(i, j)] = pl
+    # F[i][j] — найкращий бал для рядків i… і почутих слів j… (рядок можна пропустити, слово — теж)
+    F = [[0.0] * (M + 1) for _ in range(N + 1)]
+    C = [[None] * (M + 1) for _ in range(N + 1)]
+    for i in range(N - 1, -1, -1):
+        for j in range(M - 1, -1, -1):
+            best, ch = F[i + 1][j], ("skip_line",)
+            if F[i][j + 1] > best:
+                best, ch = F[i][j + 1], ("skip_word",)
+            pl = place.get((i, j))
+            if pl and pl[0] + F[i + 1][pl[3] + 1] > best:
+                best, ch = pl[0] + F[i + 1][pl[3] + 1], ("place",)
+            F[i][j], C[i][j] = best, ch
+        F[i][M], C[i][M] = F[i + 1][M], ("skip_line",)
+    placed = {}
+    i, j = 0, 0
+    while i < N and j <= M:
+        ch = C[i][j]
+        if not ch or ch[0] == "skip_line":
+            i += 1
+        elif ch[0] == "skip_word":
+            j += 1
+        else:
+            pl = place[(i, j)]
+            placed[i] = pl
+            i, j = i + 1, pl[3] + 1
+    if not placed:
+        return [], 0.0
+    rate = 0.32                              # с на слово, яке Whisper не почув
+    times = {}
+    used_hi = -1
+    used = set()
+    keys_prev_end = None
+    for i in sorted(placed):
+        sc, cnt, j0, j1, pairs = placed[i]
+        used.update(range(j0, j1 + 1))
+        k0, k1 = pairs[0][0], pairs[-1][0]
+        r_ = rate
+        if k1 > k0:                           # темп саме цього рядка — з його впізнаних слів
+            r_ = max(0.2, min(0.8, (heard[j1]["start"] - heard[j0]["start"]) / float(k1 - k0)))
+        st = heard[j0]["start"] - k0 * r_
+        if keys_prev_end is not None:
+            st = max(st, keys_prev_end)
+        en = heard[j1]["end"] + (len(L[i]) - 1 - k1) * r_
+        keys_prev_end = heard[j1]["end"]
+        times[i] = [st, en]
+        used_hi = max(used_hi, j1)
+    keys = sorted(times)
+    for a_, b_ in zip(keys, keys[1:]):       # не налазити один на одного
+        if times[a_][1] > times[b_][0]:
+            times[a_][1] = max(times[a_][0] + 0.3, times[b_][0])
+    # нерозпізнані рядки між знайденими — у паузі між ними, якщо вона достатня
+    for a_, b_ in zip(keys, keys[1:]):
+        run = list(range(a_ + 1, b_))
+        if not run:
+            continue
+        t0, t1 = times[a_][1], times[b_][0]
+        if t1 - t0 < 0.45 * len(run):
+            continue
+        # почуті, але не впізнані слова в паузі показують, коли рядок справді звучить
+        gw = [h for jj, h in enumerate(heard) if jj not in used and h["start"] >= t0 - 0.05 and h["end"] <= t1 + 0.05]
+        if gw:
+            t0 = max(t0, gw[0]["start"])
+            t1 = min(t1, max(gw[-1]["end"] + 0.6, t0 + 0.45 * len(run)))
+        w = [max(1, len(L[k])) for k in run]
+        tot, acc = float(sum(w)), 0.0
+        for k, ww in zip(run, w):
+            s0 = t0 + (t1 - t0) * acc / tot
+            acc += ww
+            times[k] = [s0, t0 + (t1 - t0) * acc / tot]
+    # рядок одразу перед першим / після останнього знайденого — лише якщо там справді щось проспівано
+    first, last = keys[0], keys[-1]
+    first_j = placed[first][2]
+    if first > 0 and L[first - 1]:
+        before = [h for h in heard[:first_j] if h["end"] <= times[first][0] + 0.05
+                  and h["start"] >= times[first][0] - 6.0]
+        if len(before) >= max(2, int(0.4 * len(L[first - 1]) + 0.5)):
+            take = before[-min(len(before), len(L[first - 1])):]
+            times[first - 1] = [take[0]["start"], min(take[-1]["end"], times[first][0])]
+    if last + 1 < N and L[last + 1]:
+        after = [h for h in heard[used_hi + 1:] if h["start"] >= times[last][1] - 0.05
+                 and h["end"] <= times[last][1] + 6.0]
+        if len(after) >= max(2, int(0.4 * len(L[last + 1]) + 0.5)):
+            take = after[:min(len(after), len(L[last + 1]))]
+            times[last + 1] = [max(take[0]["start"], times[last][1]), take[-1]["end"]]
+    res = [{"start": max(span_start - 3.0, times[i][0]), "end": times[i][1], "text": lines[i]}
+           for i in sorted(times) if times[i][1] > times[i][0]]
+    for k in range(len(res) - 1):            # рядок висить до наступного (але не довше +1.2 с після слів)
+        res[k]["end"] = min(max(res[k]["end"], res[k]["start"] + 0.6), res[k + 1]["start"], res[k]["end"] + 1.2) \
+            if res[k + 1]["start"] > res[k]["start"] else res[k]["end"]
+    if res:
+        res[-1]["end"] = max(res[-1]["end"], res[-1]["start"] + 0.8)
+    words_placed = sum(len(L[i]) for i in placed) or 1
+    ratio = sum(placed[i][1] for i in placed) / float(words_placed)
+    return res, ratio
+
+
 def align_lyrics(lines, heard, span_start, span_end):
     """Прив'язує рядки тексту до слів, які розпізнав Whisper у треку (час — у секундах треку).
     Збіги слів дають «якорі», решту слів розставляємо між якорями пропорційно довжині.
@@ -2083,12 +2267,17 @@ class Job:
                     ensure_model(s.get("whisper_model", "medium"),
                                  lambda f, m: self.report("sound", 0.96, m), self.check)
                     heard = transcribe_song(mu["path"], mu.get("start", 0), mu.get("end", 30),
-                                            s.get("whisper_model", "medium"), s.get("language"), " ".join(lines),
+                                            s.get("whisper_model", "medium"), s.get("language"),
+                                            " ".join(dict.fromkeys(lines)),
                                             self.check)
-                    timing, ratio = align_lyrics(lines, heard, float(mu.get("start", 0)), float(mu.get("end", 30)))
+                    timing, ratio = align_lyrics_segment(lines, heard, float(mu.get("start", 0)),
+                                                         float(mu.get("end", 30)))
                     job["lyrics_timing"] = timing
                     job["lyrics_ratio"] = round(ratio, 2)
-                    _log(f"Слова пісні: рядків {len(lines)}, почуто слів {len(heard)}, впізнано {ratio:.0%}")
+                    ms0 = float(mu.get("start", 0))
+                    _log(f"Слова пісні: рядків у тексті {len(lines)}, почуто слів {len(heard)}, у вибраному шматку "
+                         f"знайдено рядків {len(timing)}, точність слів {ratio:.0%}: "
+                         + "; ".join(f"{ln['start'] - ms0:.1f}–{ln['end'] - ms0:.1f} с «{ln['text']}»" for ln in timing)[:1500])
                 except Exception as e:
                     _log(f"Слова пісні: не вдалося прив'язати: {e!r}")
             (self.out / "job.json").write_text(json.dumps(job, ensure_ascii=False, indent=2), encoding="utf-8")
