@@ -26,6 +26,10 @@ def decode_mono(path, sr=SR):
             raise RuntimeError("У файлі немає звуку.")
         res = av.AudioResampler(format="s16", layout="mono", rate=sr)
         chunks = []
+        try:
+            c.streams.audio[0].thread_type = "AUTO"
+        except Exception:
+            pass
         for frame in c.decode(c.streams.audio[0]):
             for f in res.resample(frame):
                 chunks.append(f.to_ndarray().ravel())
@@ -158,27 +162,36 @@ def music_text(m):
             f"Удари — секунди від початку фрагмента : енергія 0–9; «|» — початок такту:\n" + "\n".join(lines))
 
 
+_PREV_CACHE = {}
+PREV_SR = 22050
+
+
+def _decoded(path, sr=PREV_SR):
+    """Трек у моно, декодований один раз: з нього і хвиля, і шматки для прослуховування.
+    Раніше трек декодувався двічі (для хвилі й для звуку) — вставлення пісні помітно гальмувало вікно."""
+    key = (str(path), sr)
+    if _PREV_CACHE.get("key") != key:
+        y = decode_mono(path, sr=sr)
+        _PREV_CACHE.clear()
+        _PREV_CACHE.update(key=key, y=y)
+    return _PREV_CACHE["y"]
+
+
 def overview(path, bins=700):
     """Тривалість і хвиля (піки) для повзунка у вікні."""
-    y = decode_mono(path, sr=8000)
-    dur = len(y) / 8000
+    y = _decoded(path)
+    dur = len(y) / PREV_SR
     n = max(1, len(y) // bins)
-    peaks = [round(float(np.abs(y[i:i + n]).max()), 3) if len(y[i:i + n]) else 0.0
-             for i in range(0, n * bins, n)][:bins]
-    top = max(peaks) or 1.0
-    return {"duration": round(dur, 2), "peaks": [round(p / top, 3) for p in peaks]}
+    m = min(bins, len(y) // n)
+    pk = np.abs(y[:n * m]).reshape(m, n).max(axis=1) if m else np.zeros(1, dtype=np.float32)
+    top = float(pk.max()) or 1.0
+    peaks = [round(float(v) / top, 3) for v in pk]
+    return {"duration": round(dur, 2), "peaks": peaks}
 
 
-_PREV_CACHE = {}
-
-
-def preview_wav(path, start, end, sr=22050):
+def preview_wav(path, start, end, sr=PREV_SR):
     """Шматок пісні як data:audio/wav для прослуховування у вікні."""
-    key = (str(path), sr)
-    if _PREV_CACHE.get("key") != key:          # трек декодуємо один раз — далі шматки вирізаються миттєво
-        _PREV_CACHE.clear()
-        _PREV_CACHE.update(key=key, y=decode_mono(path, sr=sr))
-    y = _PREV_CACHE["y"]
+    y = _decoded(path, sr)
     seg = y[int(max(0, start) * sr):int(max(start + 0.5, end) * sr)]
     seg = np.clip(seg, -1, 1)
     buf = io.BytesIO()

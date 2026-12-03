@@ -121,7 +121,7 @@
         <div class="mempty" id="mempty"><span>Перетягни аудіофайл у вікно або</span><button class="btn" onclick="SV.pickMusic()">Вибрати трек</button></div>
         <div id="mfull" style="display:none">
           <div class="mhead"><b id="mname">—</b><span class="mono" id="mdur"></span><span class="sp"></span>
-            <span class="transport"><button class="tbtn" id="mstop" onclick="SV.stopMusic()" title="Стоп"><i class="ic-stop"></i></button><button class="tbtn" id="mplay" onclick="SV.playMusic()" title="Грати / пауза (пробіл)"><i class="ic-play"></i></button></span><button class="btn" onclick="SV.pickMusic()">Інший трек</button></div>
+            <span class="transport"><button class="tbtn" id="mstop" onclick="SV.stopMusic()" title="Стоп"><i class="ic-stop"></i></button><button class="tbtn" id="mplay" onclick="SV.playMusic()" title="Грати / пауза (пробіл)"><i class="ic-play"></i></button></span><span class="mvol" title="Гучність прослуховування (лише у вікні Svit, на монтаж не впливає)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path id="mvolw1" d="M16.5 9.5a3.5 3.5 0 0 1 0 5"/><path id="mvolw2" d="M19 7a7 7 0 0 1 0 10"/></svg><input type="range" id="mvol" min="0" max="100" step="1"></span><button class="btn" onclick="SV.pickMusic()">Інший трек</button></div>
           <div class="wave" id="wave"><canvas id="wavec"></canvas><div class="mhead" id="mhead" onpointerdown="SV.headDrag(event)"></div></div>
           <div class="mhint">Пробіл — грати / пауза · синю лінію можна тягати</div>
           <div class="mrange"><span id="mrange">—</span><span class="mono" id="mrangehint">тягни ручки — вибери шматок пісні</span></div>
@@ -509,7 +509,7 @@ const STEPS = [["listen","Слухаю слова"],["sound","Шукаю най�
 const DEFAULT_ST = {prompt:"",source_mode:"selected",num:"",len:0,format:"9:16",layout:"one",subtitles:true,
       auto_render:false,transcribe:true,frames:true,language:"",whisper_model:"medium",model:"claude-sonnet-5-5",
       fps:"30",pace:"normal",zoom_crop:true,zoom_dynamic:true,zoom_strength:35,adv_open:false,adv_tab:"frame",
-      music_on:false,music:null,fx_on:true,fx_allowed:["shake","flash","blur_in","glow"],fx_strength:50,abstract:25,look:"none",look_strength:60,tr_on:true,tr_allowed:["zoom","whip","dip","glitch"],ov_blur:false,ov_blur_strength:30,ov_hal:false,ov_hal_strength:40,tr_speed:60,auto_tone:true,auto_tone_strength:70,lyrics:"",lyrics_upper:false,text_mode:"svit",text_style:{font:"",size:50,color:"#FFFFFF",outline:0,shadow:40,glow:0,halation:0,pos:"bottom",anim:"fade",anim_strength:50,anim_smooth:50,rap:0,accent:"#E0352B"},dur_mode:"auto",dur_custom:20,song_sync:true,beta_updates:false,cinematic:false,cinematic_level:60,take_sync:true,match_exposure:false,adjust_fx:false,story_on:false,story_arc:"auto",story_idea:"",story_weight:70,story_whole:true,story_voice:true,music_more:[],music_multi:false,music_all:true,music_detect:true,res:"hd",upscale:false,denoise:""};
+      music_on:false,music:null,fx_on:true,fx_allowed:["shake","flash","blur_in","glow"],fx_strength:50,abstract:25,look:"none",look_strength:60,tr_on:true,tr_allowed:["zoom","whip","dip","glitch"],ov_blur:false,ov_blur_strength:30,ov_hal:false,ov_hal_strength:40,tr_speed:60,auto_tone:true,auto_tone_strength:70,lyrics:"",lyrics_upper:false,text_mode:"svit",text_style:{font:"",size:50,color:"#FFFFFF",outline:0,shadow:40,glow:0,halation:0,pos:"bottom",anim:"fade",anim_strength:50,anim_smooth:50,rap:0,accent:"#E0352B"},dur_mode:"auto",dur_custom:20,song_sync:true,beta_updates:false,cinematic:false,cinematic_level:60,take_sync:true,match_exposure:false,adjust_fx:false,story_on:false,story_arc:"auto",story_idea:"",story_weight:70,story_whole:true,story_voice:true,music_more:[],music_multi:false,music_all:true,music_detect:true,res:"hd",upscale:false,denoise:"",music_vol:80};
 // що лишається після «Скинути налаштування»: це не налаштування монтажу
 const KEEP_ON_RESET = ["prompt","ui_lang","welcome_hide","beta_updates","source_mode"];
 
@@ -569,6 +569,8 @@ const SV = {
 
   bind(){
     $("#prompt").addEventListener("input",e=>{this.st.prompt=e.target.value; this.save()});
+    $("#mvol").addEventListener("input",e=>{ this.st.music_vol=+e.target.value; this.applyVol() });
+    $("#mvol").addEventListener("change",()=>this.save());
     $("#lipq").addEventListener("input",()=>this.lipRender());
     $$("#tmode button").forEach(b=>b.onclick=()=>{ this.st.text_mode=b.dataset.v; this.paint(); this.save() });
     $$("#tanim button").forEach(b=>b.onclick=()=>{ this.ts().anim=b.dataset.v; this.textPaint(); this.save(); this.textAnimPlay() });
@@ -760,7 +762,7 @@ const SV = {
     if(!this.range){ this.range=RangeUI($("#wave"),{max:m.duration,a:m.start,b:m.end,minSpan:3,
       onChange:(a,b,fin)=>{ this.st.music.start=+a.toFixed(2); this.st.music.end=+b.toFixed(2); this.musicLabel(); if(fin){ this.save(); this.musicReset() } }}) }
     else this.range.set(m.start,m.end,m.duration);
-    this.musicLabel(); requestAnimationFrame(()=>{ this.drawWave(); this.drawHead() }); this.musicPrep();
+    this.musicLabel(); this.applyVol(); requestAnimationFrame(()=>{ this.drawWave(); this.drawHead() }); this.musicPrep();
   },
   musicLabel(){ const m=this.st.music; $("#mrange").textContent=tfmt(m.start)+" – "+tfmt(m.end)+" · "+Math.round(m.end-m.start)+" с" },
   drawWave(){
@@ -784,7 +786,7 @@ const SV = {
       const au=new Audio(url); au.preload="auto"; try{ au.load() }catch(e){}
       au.onended=()=>{ au.currentTime=0; this.musicBtn(); this.drawHead() };
       au.onplay=au.onpause=()=>this.musicBtn();
-      if(this.audio){ this.audio.pause() } this.audio=au; this.audioFrom=m.start;
+      if(this.audio){ this.audio.pause() } this.audio=au; this.audioFrom=m.start; this.applyVol();
       if(this.pendingSeek!=null){ au.currentTime=this.pendingSeek; this.pendingSeek=null }
       this.drawHead(); return au });
     return this.prepP },
@@ -798,6 +800,12 @@ const SV = {
     this.musicBtn() },
   stopMusic(){ document.querySelectorAll("audio,video").forEach(m=>{ try{ m.pause() }catch(e){} }); this.api("silence");
     if(this.audio){ this.audio.pause(); this.audio.currentTime=0 } this.pendingSeek=null; this.musicBtn(); this.drawHead() },
+  // гучність прослуховування: квадратична крива — рівномірніше на слух, ніж лінійна
+  applyVol(){
+    const v=Math.max(0,Math.min(100,+(this.st.music_vol??80)));
+    if(this.audio) this.audio.volume=(v/100)*(v/100);
+    const r=$("#mvol"); if(r){ if(document.activeElement!==r) r.value=v; r.style.setProperty("--p",v+"%") }
+    const w1=$("#mvolw1"), w2=$("#mvolw2"); if(w1){ w1.style.opacity=v>0?1:0; w2.style.opacity=v>50?1:0 } },
   musicBtn(){ const b=$("#mplay"); if(!b) return; const on=this.audio && !this.audio.paused;
     b.classList.toggle("on",!!on); b.querySelector("i").className = on ? "ic-pause" : "ic-play" },
   headLoop(){ cancelAnimationFrame(this.headRaf); const f=()=>{ this.drawHead(); if(this.audio&&!this.audio.paused) this.headRaf=requestAnimationFrame(f) }; f() },

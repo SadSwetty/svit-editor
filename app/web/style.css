@@ -626,3 +626,11 @@ textarea.storyidea{min-height:64px}
 .resetbtn:hover{background:var(--ink);color:var(--paper3)}
 .resetbtn.arm{background:#E0352B;border-color:#E0352B;color:#fff}
 .resetbtn.done{background:#E2F55C}
+
+/* гучність прослуховування треку — у стилі інших повзунків, але менша */
+.mvol{display:inline-flex;align-items:center;gap:6px;margin:0 6px 0 2px;color:var(--ink)}
+.mvol svg path{transition:opacity .15s}
+.mvol input#mvol{width:90px;height:18px;margin:0;padding:0;border:0;border-radius:0;box-shadow:none;background-color:transparent;
+  background:linear-gradient(var(--ink),var(--ink)) left center/var(--p,80%) 4px no-repeat,
+             linear-gradient(var(--ink),var(--ink)) center/100% 1.5px no-repeat}
+.mvol input#mvol::-webkit-slider-thumb{width:10px;height:16px;box-shadow:1.5px 1.5px 0 var(--ink);background-size:100% 1.5px}

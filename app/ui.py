@@ -376,18 +376,8 @@ class Api:
                 elif pp.suffix.lower() in self.VIDEO_EXT:
                     paths.append(str(pp))
             if audio:
-                # перший трек — основний (якщо його ще немає), решта — у саундтрек
-                try:
-                    has = bool(self._window.evaluate_js("SV.hasMusic()"))
-                except Exception:
-                    has = False
-                if not has:
-                    first = audio.pop(0)
-                    self._js("musicLoading", Path(first).name)
-                    self._js("musicSet", self.set_music(first))
-                more = [r for r in (self.track_info(p) for p in audio) if r]
-                if more:
-                    self._js("musicMore", more)
+                # треки читаємо у фоні: обробник перетягування має повернутись одразу, інакше вікно завмирає
+                threading.Thread(target=self._drop_audio, args=(audio,), daemon=True).start()
             if not paths:
                 return
             self._js("droppedStart", len(paths))
@@ -395,6 +385,23 @@ class Api:
             self._js("dropped", (r or {}).get("sources", []))
         except Exception as ex:
             self._js("droppedFail", friendly_error(ex))
+
+    def _drop_audio(self, audio):
+        try:
+            # перший трек — основний (якщо його ще немає), решта — у саундтрек
+            try:
+                has = bool(self._window.evaluate_js("SV.hasMusic()"))
+            except Exception:
+                has = False
+            if not has:
+                first = audio.pop(0)
+                self._js("musicLoading", Path(first).name)
+                self._js("musicSet", self.set_music(first))
+            more = [r for r in (self.track_info(p) for p in audio) if r]
+            if more:
+                self._js("musicMore", more)
+        except Exception as ex:
+            svlog.log("Перетягнутий трек: " + repr(ex))
 
     # ---- референси
     def _refs(self):
