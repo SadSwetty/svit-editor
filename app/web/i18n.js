@@ -113,6 +113,10 @@
     "Не вдалося відтворити": "Couldn't play",
     // розширені
     "Розширені налаштування": "Advanced settings",
+    "↺ Скинути налаштування": "↺ Reset settings",
+    "Точно скинути?": "Reset for sure?",
+    "✓ Скинуто": "✓ Reset done",
+    "Повернути всі налаштування монтажу до початкових. Текст завдання лишиться.": "Restore all edit settings to defaults. Your task text stays.",
     "Кадр": "Frame", "Динаміка": "Pace", "Зуми": "Zoom", "Ефекти": "Effects", "Колір": "Color",
     "Результат": "Output", "Аналіз": "Analysis",
     "Сюжет": "Story", "Сторітелінг за змістом": "Story from speech",

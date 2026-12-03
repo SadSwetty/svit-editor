@@ -619,3 +619,10 @@ textarea.storyidea{min-height:64px}
 #srcprof{flex:1;flex-wrap:wrap}
 #srcprof button i{font-style:normal;opacity:.55;margin-left:3px}
 #srcprof button.empty{opacity:.35}
+
+/* кнопка «Скинути налаштування» в заголовку першого блоку */
+.resetbtn{font:10.5px var(--mono);letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;border:1.5px solid var(--ink);
+  background:var(--paper3);color:var(--ink);cursor:pointer;white-space:nowrap}
+.resetbtn:hover{background:var(--ink);color:var(--paper3)}
+.resetbtn.arm{background:#E0352B;border-color:#E0352B;color:#fff}
+.resetbtn.done{background:#E2F55C}
