@@ -297,6 +297,8 @@ class Session:
                     tis += tl.GetItemListInTrack("video", idx) or []
                 tis.sort(key=lambda t: (_num(_try(t, "GetStart")) or 0))
                 for ti in tis:
+                    if _try(ti, "GetClipEnabled") is False:      # вимкнений кліп (клавіша D) — не брати
+                        continue
                     mpi = _try(ti, "GetMediaPoolItem")
                     info = clip_info(mpi) if mpi else None
                     if not info:

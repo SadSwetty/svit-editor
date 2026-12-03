@@ -855,6 +855,8 @@ def story_input(job, data, max_chars=140000):
         body.append(f"\n===== ДЖЕРЕЛО {src['id']}: «{src['name']}», {hms(src['duration'])} =====")
         if segs:
             body += [f"[{x['start']:.1f}–{x['end']:.1f}] {x['text']}" for x in segs]
+            if s.get("cut_bad", True):
+                body += retake_text(segs)
         else:
             body.append("(мови немає — лише картинка, годиться для перебивок)")
     txt = "\n".join(head + body)
@@ -974,6 +976,59 @@ def snap_phrase(st, en, spans, sdur, slack=1.2, end_slack=10.0):
     return st, en
 
 
+# ---- невдалі дублі: підказки з розшифровки (самі рішення — за Claude, він ще й бачить кадри)
+RETAKE_CUES = ("ще раз", "ще разок", "заново", "спочатку давай", "стоп", "дубль", "давай ще", "не те",
+               "перезапиш", "запиши ще", "one more time", "let me start", "start over", "take two", "redo")
+BAD_TAKES_RULES = """НЕВДАЛІ ДУБЛІ Й НЕЦІКАВЕ (увімкнено — прибирай суворо):
+- якщо фразу сказано кілька разів (фальстарт, перезапис) — бери ЛИШЕ останній повний і чистий варіант, попередні не бери;
+- не бери: обірвані речення, запинки й «ееее», «ще раз», «стоп», «пишемо?», сміх після помилки, технічні розмови;
+- не бери кадри, де людина дивиться в телефон чи копирсається в ньому, поправляє камеру, відходить або виходить з кадру,
+  чекає мовчки; камера дивиться в підлогу чи небо, трясеться при ввімкненні, розфокус, закритий об'єктив, рука в кадрі;
+- перші й останні 1–2 секунди запису зазвичай — увімкнення/вимкнення камери: не бери їх, якщо там нічого важливого;
+- довгі порожні паузи без дії — пропускай; але природні реакції, емоції й живі моменти лишай — нецікаве ≠ тихе."""
+
+
+def retake_hints(segs, window=150.0):
+    """Ймовірні невдалі дублі в одному джерелі: фраза повторюється далі (майже ті самі слова) або містить
+    «ще раз», «стоп»… Повертає [(start, end, чому)]."""
+    import difflib
+    import re
+    norm = lambda t: re.sub(r"[^\w\s']", " ", (t or "").lower()).split()
+    toks = [norm(x.get("text")) for x in segs]
+    out = []
+    for i, x in enumerate(segs):
+        why = None
+        low = " " + " ".join(toks[i]) + " "
+        cue = next((c for c in RETAKE_CUES if " " + c + " " in low or low.strip().startswith(c)), None)
+        if cue:
+            why = "у фразі «%s» — схоже на технічну репліку/перезапис" % cue
+        if len(toks[i]) >= 3:
+            a = " ".join(toks[i])
+            for j in range(i + 1, len(segs)):
+                if segs[j]["start"] - x["end"] > window:
+                    break
+                if len(toks[j]) < 3:
+                    continue
+                b = " ".join(toks[j])
+                # той самий початок фрази або майже той самий текст — перший варіант, імовірно, невдалий
+                head = min(len(toks[i]), len(toks[j]), 5)
+                same_head = toks[i][:head] == toks[j][:head] and head >= 3
+                if same_head or difflib.SequenceMatcher(None, a, b).ratio() >= 0.72:
+                    why = "фразу повторено далі о %.1f с — це, мабуть, невдалий дубль" % segs[j]["start"]
+                    break
+        if why:
+            out.append((float(x["start"]), float(x["end"]), why))
+    return out
+
+
+def retake_text(segs):
+    h = retake_hints(segs or [])
+    if not h:
+        return []
+    return (["Ймовірні невдалі дублі (підказка Svit за текстом — перевір по кадрах, але зазвичай не бери їх):"]
+            + ["[%.1f–%.1f] %s" % hh for hh in h[:60]])
+
+
 def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_videos=None):
     s = job["settings"]
     head = [
@@ -993,9 +1048,10 @@ def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_video
         f"- ефекти: {fx_text(s)}",
         f"- переходи: {tr_text(s)}",
         f"- вінтаж / фактура (look): {look_text(s)}",
-        "",
-        "МАТЕРІАЛ:",
     ]
+    if s.get("cut_bad", True):
+        head += ["", BAD_TAKES_RULES]
+    head += ["", "МАТЕРІАЛ:"]
     for src in job["sources"]:
         head.append(f"- джерело {src['id']}: «{src['name']}», {hms(src['duration'])}")
     content = [{"type": "text", "text": "\n".join(head)}]
@@ -1006,6 +1062,8 @@ def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_video
         if segs:
             parts.append("Текст:")
             parts += [f"[{x['start']:.1f}–{x['end']:.1f}] {x['text']}" for x in segs]
+            if s.get("cut_bad", True):
+                parts += retake_text(d["segs"])
         elif s.get("transcribe"):
             parts.append("Текст: слів не знайдено.")
         if d["energy"]:

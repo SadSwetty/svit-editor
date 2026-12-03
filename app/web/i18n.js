@@ -113,6 +113,9 @@
     "Не вдалося відтворити": "Couldn't play",
     // розширені
     "Розширені налаштування": "Advanced settings",
+    "Прибирати невдалі дублі": "Cut failed takes",
+    "Фальстарти й повтори фраз, «ще раз», телефон у руках, камера в підлогу, розфокус": "False starts and repeated lines, “one more time”, phone in hand, camera at the floor, out of focus",
+    "Svit шукає в розшифровці фрази, сказані кілька разів, і репліки на кшталт «ще раз», «стоп», «заново». Claude бере лише останній вдалий дубль, а по кадрах пропускає моменти, де людина дивиться в телефон, поправляє камеру, камера дивиться в підлогу чи розфокусована. Найкраще працює разом зі «Слухати слова» і «Дивитись кадри».": "Svit looks in the transcript for lines said several times and phrases like “one more time”, “stop”, “again”. Claude keeps only the last good take and, from the frames, skips moments where the person looks at their phone, adjusts the camera, the camera points at the floor or is out of focus. Works best with “Listen to words” and “Look at frames”.",
     "Українські": "Ukrainian", "Лише латиниця": "Latin only", " · без укр.": " · no Ukrainian",
     "Гучність прослуховування (лише у вікні Svit, на монтаж не впливає)": "Preview volume (only in the Svit window, doesn't affect the edit)",
     "↺ Скинути налаштування": "↺ Reset settings",
