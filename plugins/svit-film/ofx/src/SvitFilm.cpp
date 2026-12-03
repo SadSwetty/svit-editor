@@ -729,6 +729,8 @@ OfxStatus render(OfxImageEffectHandle inst, OfxPropertySetHandle inArgs) {
         bool measure = (++frameNo % 24) == 0;
         auto t0 = std::chrono::steady_clock::now();
         svitfilm::FramePlan fp = svitfilm::buildPlan(p, w, h);
+        std::string mods = std::string(fp.lens.on ? " lens" : "") + (fp.filmResPx >= 0.3f ? " filmres" : "") +
+                           (fp.halOn ? " hal" : "") + (fp.bloomOn ? " bloom" : "") + (p.grainOn ? " grain" : "");
         double gpuMs = -1;
         bool ok = svitmetal::render(queue, src.data, dst.data, std::move(fp), src.rowBytes / 4, dst.rowBytes / 4,
                                     dst.b.x1 - src.b.x1, dst.b.y1 - src.b.y1, src.b.x2 - src.b.x1, src.b.y2 - src.b.y1,
@@ -759,7 +761,7 @@ OfxStatus render(OfxImageEffectHandle inst, OfxPropertySetHandle inArgs) {
         if (!ok) return kOfxStatFailed;
         if (measure) svitcuda::log("frame " + std::to_string(w) + "x" + std::to_string(h) + " " +
                                    std::to_string((int)(gpuMs + 0.5)) + " ms (GPU), total " +
-                                   std::to_string((int)(ms + 0.5)) + " ms");
+                                   std::to_string((int)(ms + 0.5)) + " ms |" + (mods.empty() ? " base" : mods));
         return kOfxStatOK;
     }
 #endif

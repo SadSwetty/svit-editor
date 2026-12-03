@@ -54,6 +54,12 @@ if not ver or (int(ver.group(1)), int(ver.group(2))) < (6, 3):
 for bad in ("brx.idx", ".branchtargets"):
     if bad in out:
         sys.exit("gen_cuda_src: у PTX є %s — таблиці переходів не мали б з'являтися" % bad)
+# локальна пам'ять ядер: великі структури за значенням копіюються кожним потоком (3.10: 936 Б на точку → 27 мс/кадр)
+for part in re.split(r"\.visible \.entry ", out)[1:]:
+    kname = part.split("(")[0]
+    loc = re.search(r"__local_depot\d+\[(\d+)\]", part)
+    if loc and int(loc.group(1)) > 256:
+        sys.exit("gen_cuda_src: ядро %s бере %s Б локальної пам'яті на потік — повільно" % (kname, loc.group(1)))
 ext = re.findall(r"\.extern \.func[^\n]*", out)
 if ext:
     sys.exit("gen_cuda_src: PTX посилається на зовнішні функції (драйвер не зможе їх знайти): %s" % ext[:5])

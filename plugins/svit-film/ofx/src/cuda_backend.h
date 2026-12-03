@@ -266,11 +266,12 @@ inline bool render(void* stream, const void* srcPtr, void* dstPtr, svitfilm::Fra
 
     Frame F{&M, st};
     CUdeviceptr luts = F.bytes(fp.luts.data(), fp.luts.size() * 4);
+    CUdeviceptr kb = F.bytes(&k, sizeof(KParams));   // параметри кадру — один раз у пам'ять відеокарти
     CUdeviceptr dummy = F.buf(16);
     CUdeviceptr lin = dummy, halo = dummy;
     if (k.needFrame && !F.failed) {
         lin = F.buf((size_t)w * h * 12);
-        F.run(K_STAGE1, w, h, {&srcBuf, &lin, &luts, &k});
+        F.run(K_STAGE1, w, h, {&srcBuf, &lin, &luts, &kb});
         if (fp.lens.on) {
             LensP lp = fp.lens.p;
             CUdeviceptr lb[3]; const int ds[3] = {lp.d1, lp.d2, lp.d3}, lw[3] = {lp.w1, lp.w2, lp.w3}, lh[3] = {lp.h1, lp.h2, lp.h3};
@@ -282,7 +283,8 @@ inline bool render(void* stream, const void* srcPtr, void* dstPtr, svitfilm::Fra
                 F.run(K_DOWN, lw[i], lh[i], {&lin, &lb[i], &dp});
                 F.blur(lb[i], lw[i], lh[i], sg[i] / ds[i], tmp);
             }
-            F.run(K_LENSMIX, w, h, {&lin, &lb[0], &lb[1], &lb[2], &lp});
+            CUdeviceptr lpb = F.bytes(&lp, sizeof(LensP));
+            F.run(K_LENSMIX, w, h, {&lin, &lb[0], &lb[1], &lb[2], &lpb});
         }
         if (fp.filmResPx >= 0.3f) { CUdeviceptr tmp = F.buf((size_t)w * h * 12); F.blur(lin, w, h, fp.filmResPx, tmp); }
         if (fp.halOn) {
@@ -320,7 +322,7 @@ inline bool render(void* stream, const void* srcPtr, void* dstPtr, svitfilm::Fra
                 F.run(K_ACCUM, k.aw, k.ah, {&t1, &acc, &ap});
             }
             if (k.maskOn) halo = F.buf((size_t)w * h * 12);
-            F.run(K_HALAPPLY, w, h, {&lin, &acc, &halo, &k});
+            F.run(K_HALAPPLY, w, h, {&lin, &acc, &halo, &kb});
         }
         if (fp.bloomOn) {
             CUdeviceptr b = F.buf((size_t)k.bloomW * k.bloomH * 12);
@@ -328,10 +330,10 @@ inline bool render(void* stream, const void* srcPtr, void* dstPtr, svitfilm::Fra
             DownP dp{w, h, k.bloomDs, k.bloomW, k.bloomH, 2, 0, 0, 0.0f, 0, 0, 0};
             F.run(K_DOWN, k.bloomW, k.bloomH, {&lin, &b, &dp});
             F.blur(b, k.bloomW, k.bloomH, fp.bloomSigma / k.bloomDs, tmp);
-            F.run(K_BLOOMMIX, w, h, {&lin, &b, &k});
+            F.run(K_BLOOMMIX, w, h, {&lin, &b, &kb});
         }
     }
-    F.run(K_FINAL, w, h, {&srcBuf, &dstBuf, &lin, &luts, &k, &halo});
+    F.run(K_FINAL, w, h, {&srcBuf, &dstBuf, &lin, &luts, &kb, &halo});
     // чекаємо кінця кадру: проміжні буфери пулу знову вільні, а помилки видно одразу
     r = drv().StreamSynchronize(st);
     if (r != 0) F.fail("stream: " + err(r));

@@ -1,6 +1,7 @@
 // Svit Film — CUDA-ядра (Windows, NVIDIA). Ті самі тонкі обгортки, що й metal_kernels.metal, над функціями
 // з gpu_shared.h. Перед цим файлом gen_cuda_src.py вставляє визначення CUDA і gpu_shared.h (з __device__).
-// Параметри-структури передаються за значенням (cuLaunchKernel), буфери — вказівниками на пам'ять відеокарти.
+// Великі структури параметрів (KParams ~1 КБ, LensP) — вказівником на пам'ять відеокарти: передані за значенням,
+// вони копіювались би кожним потоком у локальну пам'ять (≈8 ГБ записів на кадр 4K). Малі — за значенням.
 
 #ifndef SVK   // тест (cuda_mock_test) підставляє свої визначення і виконує ядра на процесорі
 #define SVK extern "C" __global__ void
@@ -13,7 +14,8 @@
                   __nvvm_read_ptx_sreg_tid_y());
 #endif
 
-SVK k_stage1(const float* src, float* lin, const float* T, KParams k) {
+SVK k_stage1(const float* src, float* lin, const float* T, const KParams* kp) {
+    const KParams& k = *kp;
     GID_XY
     if (x >= k.w || y >= k.h) return;
     float o[3];
@@ -22,7 +24,8 @@ SVK k_stage1(const float* src, float* lin, const float* T, KParams k) {
     lin[q] = o[0]; lin[q + 1] = o[1]; lin[q + 2] = o[2];
 }
 
-SVK k_final(const float* src, float* dst, const float* lin, const float* T, KParams k, const float* halo) {
+SVK k_final(const float* src, float* dst, const float* lin, const float* T, const KParams* kp, const float* halo) {
+    const KParams& k = *kp;
     GID_XY
     if (x >= k.w || y >= k.h) return;
     float L[3], hp[3], res[4];
@@ -73,19 +76,22 @@ SVK k_accum(const float* b, float* acc, AccP p) {
     accumG(b, acc, p, x, y);
 }
 
-SVK k_halApply(float* lin, const float* acc, float* halo, KParams k) {
+SVK k_halApply(float* lin, const float* acc, float* halo, const KParams* kp) {
+    const KParams& k = *kp;
     GID_XY
     if (x >= k.w || y >= k.h) return;
     halApplyG(lin, acc, halo, k, x, y);
 }
 
-SVK k_bloomMix(float* lin, const float* b, KParams k) {
+SVK k_bloomMix(float* lin, const float* b, const KParams* kp) {
+    const KParams& k = *kp;
     GID_XY
     if (x >= k.w || y >= k.h) return;
     bloomMixG(lin, b, k, x, y);
 }
 
-SVK k_lensMix(float* lin, const float* b1, const float* b2, const float* b3, LensP p) {
+SVK k_lensMix(float* lin, const float* b1, const float* b2, const float* b3, const LensP* pp) {
+    const LensP& p = *pp;
     GID_XY
     if (x >= p.w || y >= p.h) return;
     lensMixG(lin, b1, b2, b3, p, x, y);

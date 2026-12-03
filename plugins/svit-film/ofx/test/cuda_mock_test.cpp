@@ -49,17 +49,17 @@ static CUresult mLaunch(CUfunction f, unsigned gx, unsigned gy, unsigned, unsign
         for (unsigned x = 0; x < gx * bx; ++x) {
             g_x = (int)x; g_y = (int)y;
             switch (kid) {
-            case K_STAGE1: k_stage1(P(a[0]), P(a[1]), P(a[2]), V<KParams>(a[3])); break;
-            case K_FINAL: k_final(P(a[0]), P(a[1]), P(a[2]), P(a[3]), V<KParams>(a[4]), P(a[5])); break;
+            case K_STAGE1: k_stage1(P(a[0]), P(a[1]), P(a[2]), (const KParams*)P(a[3])); break;
+            case K_FINAL: k_final(P(a[0]), P(a[1]), P(a[2]), P(a[3]), (const KParams*)P(a[4]), P(a[5])); break;
             case K_BLURH: k_blurH(P(a[0]), P(a[1]), P(a[2]), V<BlurP>(a[3])); break;
             case K_BLURV: k_blurV(P(a[0]), P(a[1]), P(a[2]), V<BlurP>(a[3])); break;
             case K_DOWN: k_down(P(a[0]), P(a[1]), V<DownP>(a[2])); break;
             case K_DOWN2: k_down2(P(a[0]), P(a[1]), V<Down2P>(a[2])); break;
             case K_ZERO: k_zero(P(a[0]), V<Down2P>(a[1])); break;
             case K_ACCUM: k_accum(P(a[0]), P(a[1]), V<AccP>(a[2])); break;
-            case K_HALAPPLY: k_halApply(P(a[0]), P(a[1]), P(a[2]), V<KParams>(a[3])); break;
-            case K_BLOOMMIX: k_bloomMix(P(a[0]), P(a[1]), V<KParams>(a[2])); break;
-            case K_LENSMIX: k_lensMix(P(a[0]), P(a[1]), P(a[2]), P(a[3]), V<LensP>(a[4])); break;
+            case K_HALAPPLY: k_halApply(P(a[0]), P(a[1]), P(a[2]), (const KParams*)P(a[3])); break;
+            case K_BLOOMMIX: k_bloomMix(P(a[0]), P(a[1]), (const KParams*)P(a[2])); break;
+            case K_LENSMIX: k_lensMix(P(a[0]), P(a[1]), P(a[2]), P(a[3]), (const LensP*)P(a[4])); break;
             default: return 400;
             }
         }
