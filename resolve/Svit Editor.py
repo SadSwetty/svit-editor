@@ -889,6 +889,47 @@ def set_tone(bc, tone):
     _pass(bc, not tone)
 
 
+# Автоконтраст і експозиція — дві окремі ноди Fusion у кожному кліпі, щоб будь-яку можна було просто видалити:
+#   SvExposure     — яскравість (Gamma): темне світлішає, пересвічене темнішає;
+#   SvAutoContrast — контраст і чорне (Contrast, Lift).
+# Старі монтажі мають одну спільну ноду SvTone — її теж підкручуємо.
+
+
+def set_expo(t, tone):
+    tone = tone or {}
+    g = float(tone.get("gamma", 1.0))
+    try:
+        t.SetInput("Gamma", g)
+    except Exception:
+        pass
+    _pass(t, abs(g - 1.0) < 0.005)
+
+
+def set_contrast(t, tone):
+    tone = tone or {}
+    c, lf = float(tone.get("contrast", 0)), float(tone.get("lift", 0))
+    for inp, v in (("Contrast", c), ("Lift", lf)):
+        try:
+            t.SetInput(inp, v)
+        except Exception:
+            pass
+    _pass(t, abs(c) < 0.005 and abs(lf) < 0.005)
+
+
+def set_tone_nodes(comp, tone):
+    """Підкручує ноди тону, які є в композиції (видалені користувачем не повертаємо). True — хоч одна є."""
+    found = False
+    for name, fn in (("SvExposure", set_expo), ("SvAutoContrast", set_contrast), ("SvTone", set_tone)):
+        try:
+            t = comp.FindTool(name)
+        except Exception:
+            t = None
+        if t:
+            fn(t, tone)
+            found = True
+    return found
+
+
 def set_grain(t, amt):
     try:
         t.SetInput("Blend", max(0.0, min(1.0, float(amt))))
@@ -1324,10 +1365,17 @@ def apply_fusion(ti, ratio=None, fx=(), strength=0.5, label="", look=None, look_
             step("шумодав", lambda: add_denoise(comp, chain, cur, denoise))
 
         def f():
-            bc = _nm(chain(_tool(comp, "BrightnessContrast")), "SvTone")
-            set_tone(bc, tone)
-            cur[0] = bc
-            return ("c%+.2f g%.2f" % (tone.get("contrast", 0), tone.get("gamma", 1))) if tone else "вимк."
+            ex = _nm(chain(_tool(comp, "BrightnessContrast")), "SvExposure")
+            set_expo(ex, tone)
+            cur[0] = ex
+            return ("g%.2f" % (tone or {}).get("gamma", 1)) if tone else "вимк."
+        step("експозиція", f)
+
+        def f():
+            ct = _nm(chain(_tool(comp, "BrightnessContrast")), "SvAutoContrast")
+            set_contrast(ct, tone)
+            cur[0] = ct
+            return ("c%+.2f l%+.2f" % ((tone or {}).get("contrast", 0), (tone or {}).get("lift", 0))) if tone else "вимк."
         step("автоконтраст", f)
         fl_n = max(1.0, round(1 + (1 - float(speed)) * 5))      # спалах: 1…6 кадрів
         stock_shake = False
@@ -2209,7 +2257,8 @@ def playhead_first(tl, entries):
 
 def has_sv(comp):
     try:
-        return bool(comp and (comp.FindTool("SvTone") or comp.FindTool("SvHal")))
+        return bool(comp and (comp.FindTool("SvTone") or comp.FindTool("SvExposure")
+                              or comp.FindTool("SvAutoContrast") or comp.FindTool("SvHal")))
     except Exception:
         return False
 
@@ -2407,8 +2456,8 @@ def tune_item(ti, info, P, comp_name):
     if not comp:
         return False
     find = lambda n: comp.FindTool(n)
-    bl, mg, hal, tn, gr = (find("SvDreamyBlur"), find("SvDreamy"), find("SvHal"), find("SvTone"), find("SvGrain"))
-    if not (bl and mg and hal and tn and gr):
+    bl, mg, hal, gr = (find("SvDreamyBlur"), find("SvDreamy"), find("SvHal"), find("SvGrain"))
+    if not (bl and mg and hal and gr):          # ноди тону не обов'язкові: користувач міг їх видалити
         return False
     m = look_mult(P["lks"])
     look = info.get("look")
@@ -2419,7 +2468,7 @@ def tune_item(ti, info, P, comp_name):
     try:
         set_dreamy(bl, mg, P["ov"].get("blur", 0))
         set_halation(hal, P["ov"].get("halation", 0))
-        set_tone(tn, P["tone"](info))
+        set_tone_nodes(comp, P["tone"](info))
         g = STYLE["grain"]
         if g is None:
             g = look_grain(look, m)
@@ -2573,9 +2622,8 @@ def restyle(sess, data):
                 elif info.get("clip_only") and mode == "tune":
                     # під Adjustment Clip на кліпі лише тон (вирівнювання) — підкручуємо його, якщо він є
                     c = comp_of(ti, SVIT_COMP)
-                    tn = c.FindTool("SvTone") if c else None
-                    if tn:
-                        set_tone(tn, P["tone"](info))
+                    if c:
+                        set_tone_nodes(c, P["tone"](info))
                     stats["tuned"] += 1
                 elif info.get("adj") and mode == "tune" and tune_item(ti, info, P, LOOK_COMP):
                     stats["tuned"] += 1
