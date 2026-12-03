@@ -467,8 +467,12 @@ void launchUpdate() {
                        L"\" " + widen(SVIT_VERSION);
     STARTUPINFOW si; ZeroMemory(&si, sizeof si); si.cb = sizeof si;
     PROCESS_INFORMATION pi; ZeroMemory(&pi, sizeof pi);
+    // дозволяємо скрипту вивести своє вікно на передній план (DaVinci зараз активна програма — вона може це дати)
+    AllowSetForegroundWindow(ASFW_ANY);
     if (CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
         CloseHandle(pi.hThread); CloseHandle(pi.hProcess);   // DaVinci не чекає: скрипт живе сам
+    } else {
+        svitcuda::log("update: CreateProcess failed, error " + std::to_string((unsigned long)GetLastError()));
     }
 #endif
 }
