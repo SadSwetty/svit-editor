@@ -669,11 +669,13 @@ class Api:
         import urllib.request
         import zipfile
         try:
-            upd = HOME / "updates"
-            if upd.exists():
-                import shutil
-                shutil.rmtree(upd, ignore_errors=True)
-            upd.mkdir(parents=True)
+            # щоразу нова папка: залишки минулої спроби (напр. файл, який тримає антивірус) не заважають
+            import shutil
+            base = HOME / "updates"
+            for old in (base.glob("*") if base.exists() else []):
+                shutil.rmtree(old, ignore_errors=True)
+            upd = base / time.strftime("%Y%m%d-%H%M%S")
+            upd.mkdir(parents=True, exist_ok=True)
             zpath = upd / "update.zip"
             req = urllib.request.Request(url, headers={"User-Agent": "SvitEditor"})
             with urllib.request.urlopen(req, timeout=30) as r, open(zpath, "wb") as f:
