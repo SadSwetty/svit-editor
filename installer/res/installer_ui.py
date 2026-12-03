@@ -115,8 +115,8 @@ def log_tail(n=14):
 
 class Api:
     def __init__(self):
-        self.window = None
-        self.proc = None
+        self._window = None
+        self._proc = None
 
     def ready(self):
         inst = installed_version()
@@ -149,7 +149,7 @@ class Api:
 
     def action(self, a):
         if a in ("install", "python"):
-            if self.proc and self.proc.poll() is None:
+            if self._proc and self._proc.poll() is None:
                 return
             threading.Thread(target=self._run, args=(a,), daemon=True).start()
         elif a == "davinci":
@@ -174,7 +174,7 @@ class Api:
 
     def _close(self):
         try:
-            self.window.destroy()
+            self._window.destroy()
         except Exception:
             pass
         import os
@@ -182,7 +182,7 @@ class Api:
 
     def _js(self, fn, *args):
         try:
-            self.window.evaluate_js(f"S.{fn}(" + ",".join(json.dumps(x, ensure_ascii=False) for x in args) + ")")
+            self._window.evaluate_js(f"S.{fn}(" + ",".join(json.dumps(x, ensure_ascii=False) for x in args) + ")")
         except Exception:
             pass
 
@@ -196,7 +196,7 @@ class Api:
                    "-File", str(RES / "worker.ps1"), mode, str(RES), str(PF)]
         else:
             cmd = ["/bin/bash", str(RES / "worker.sh"), mode, str(RES), str(PF)]
-        self.proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+        self._proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
         seen, result = 0, None
         while True:
             lines = PF.read_text(encoding="utf-8-sig").splitlines() if PF.exists() else []
@@ -212,7 +212,7 @@ class Api:
                 self._js("progress", int(last_p[1]), last_p[2], "|".join(last_p[3:]))
             if result:
                 break
-            if self.proc.poll() is not None:
+            if self._proc.poll() is not None:
                 time.sleep(0.4)
                 if PF.exists() and len(PF.read_text(encoding="utf-8-sig").splitlines()) > seen:
                     continue
@@ -268,7 +268,7 @@ def main():
     api = Api()
     win = webview.create_window("Svit Editor", url=str(RES / "installer.html"), js_api=api,
                                 width=640, height=600, resizable=True, min_size=(600, 560), background_color="#111114")
-    api.window = win
+    api._window = win
     webview.start(polish)
 
 
