@@ -8,7 +8,7 @@ on:
   push:
     branches: [main, "svit-editor-win*"]
     # як і Mac-реліз: публікуємо, коли змінюється VERSION (або самі Windows-файли)
-    paths: ["VERSION", "runtime/VERSION", "installer/windows/**", "tools/build_runtime_win.sh",
+    paths: ["VERSION", "runtime/VERSION", "installer/windows/**", "tools/build_runtime_win.sh", "tools/add_vcrt_win.sh",
             "build_win.sh", ".github/workflows/windows.yml"]
   workflow_dispatch:
 permissions:
@@ -38,6 +38,12 @@ jobs:
             bash tools/build_runtime_win.sh
             echo "BUILT=1" >> "$GITHUB_ENV"
           fi
+          # бібліотеки Visual C++ поруч із python.exe (без них ctranslate2 не стартує на «чистій» Windows)
+          if ! unzip -l dist-runtime/svit-runtime-$RT-win64.zip | awk '{print $4}' | grep -qx python/msvcp140.dll; then
+            bash tools/add_vcrt_win.sh dist-runtime/svit-runtime-$RT-win64.zip
+            echo "BUILT=1" >> "$GITHUB_ENV"
+          fi
+          unzip -l dist-runtime/svit-runtime-$RT-win64.zip | awk '{print $4}' | grep -qx python/msvcp140.dll || { echo "::error::без msvcp140.dll"; exit 1; }
           ls -la dist-runtime
           unzip -l dist-runtime/svit-runtime-$RT-win64.zip | tail -1
           unzip -l dist-runtime/svit-runtime-$RT-win64.zip | grep -E "python/python(w)?\.exe$|ctranslate2/.*\.dll$|webview/__init__|pythonnet/__init__" | head
@@ -55,7 +61,7 @@ jobs:
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --target "$GITHUB_SHA" --prerelease \
             --title "Svit Editor · середовище $RT" \
             --notes "Готове середовище (Python 3.11 і компоненти) для інсталятора й оновлень Svit Editor. Окремо не встановлюється."
-          gh release upload "$TAG" dist-runtime/svit-runtime-$RT-win64.zip dist-runtime/requirements-win64.lock --clobber
+          gh release upload "$TAG" dist-runtime/svit-runtime-$RT-win64.zip $(ls dist-runtime/requirements-win64.lock 2>/dev/null) --clobber
 
   package:
     needs: runtime

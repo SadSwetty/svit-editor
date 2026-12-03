@@ -17,8 +17,24 @@ function Rt-Current {
 function Rt-Check($pyDir) {
     $py = Join-Path $pyDir 'python.exe'
     if (-not (Test-Path $py)) { return $false }
-    & $py -c "import webview, faster_whisper, anthropic, av, numpy, PIL" 2>$null | Out-Null
-    return ($LASTEXITCODE -eq 0)
+    $err = Join-Path $env:TEMP ("svit-rtcheck-" + [guid]::NewGuid().ToString('N') + '.txt')
+    try {
+        $p = Start-Process -FilePath $py -ArgumentList '-c "import webview, faster_whisper, anthropic, av, numpy, PIL"' `
+            -WindowStyle Hidden -PassThru -RedirectStandardError $err -RedirectStandardOutput "$err.out"
+        $null = $p.Handle
+        if (-not $p.WaitForExit(180000)) { try { $p.Kill() } catch {}; LogW 'середовище: перевірка зависла (3 хв) — можливо, антивірус'; return $false }
+        if ($p.ExitCode -eq 0) { return $true }
+        $msg = ''
+        try { $msg = ([IO.File]::ReadAllText($err)).Trim() } catch {}
+        if ($msg.Length -gt 3000) { $msg = $msg.Substring($msg.Length - 3000) }
+        LogW ("середовище: перевірка (код $($p.ExitCode)): " + $msg)
+        return $false
+    } catch {
+        LogW "середовище: перевірка не запустилась: $_"
+        return $false
+    } finally {
+        Remove-Item $err, "$err.out" -Force -ErrorAction SilentlyContinue
+    }
 }
 function Rt-Ok {
     $w = Rt-Want
@@ -91,6 +107,7 @@ function Rt-Install([int]$from, [int]$to) {
         [IO.Compression.ZipFile]::ExtractToDirectory($zip, $new)
     } catch {
         LogW "середовище: архів пошкоджений: $_"
+        $global:RT_FAIL = 'extract'
         Remove-Item -Recurse -Force $new -ErrorAction SilentlyContinue
         Remove-Item $tmp -Force -ErrorAction SilentlyContinue
         return $false
@@ -98,6 +115,7 @@ function Rt-Install([int]$from, [int]$to) {
     P ($to - 1) env 'Перевіряю середовище'
     if (-not (Rt-Check (Join-Path $new 'python'))) {
         LogW 'середовище: не запустилось на цьому комп''ютері'
+        $global:RT_FAIL = 'check'
         Remove-Item -Recurse -Force $new -ErrorAction SilentlyContinue
         Remove-Item $tmp -Force -ErrorAction SilentlyContinue
         return $false

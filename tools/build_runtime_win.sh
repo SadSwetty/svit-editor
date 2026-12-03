@@ -55,4 +55,5 @@ rm -rf "$dir/python/include" "$dir/python/share" "$site/bin" 2>/dev/null || true
 echo "$RT" > "$dir/python/SVIT_RUNTIME"
 rm -f "$OUT/svit-runtime-$RT-win64.zip"
 (cd "$dir" && zip -qr -9 "$OLDPWD/$OUT/svit-runtime-$RT-win64.zip" python)
+bash tools/add_vcrt_win.sh "$OUT/svit-runtime-$RT-win64.zip"
 ls -la "$OUT/svit-runtime-$RT-win64.zip"
