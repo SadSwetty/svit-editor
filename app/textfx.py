@@ -54,6 +54,126 @@ def _face_name(path):
         return None
 
 
+# ---- які букви вміє шрифт: читаємо таблицю cmap прямо з файлу (без сторонніх бібліотек)
+UK_CHARS = "АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯабвгґдеєжзиіїйклмнопрстуфхцчшщьюя"
+LAT_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+
+def _cmap_has(path, chars):
+    """Множина символів із chars, для яких у шрифті є гліф. None — файл не прочитався.
+    Читає з файлу лише заголовок і таблицю cmap (шрифти бувають по 20+ МБ), символи шукає двійковим пошуком."""
+    import bisect
+    import struct
+    try:
+        with open(path, "rb") as fh:
+            def rd(off, n):
+                fh.seek(off)
+                return fh.read(n)
+            base = 0
+            if rd(0, 4) == b"ttcf":                   # колекція — беремо перший шрифт
+                base = struct.unpack(">I", rd(12, 4))[0]
+            num = struct.unpack(">H", rd(base + 4, 2))[0]
+            dirs = rd(base + 12, num * 16)
+            cmap = clen = None
+            for i in range(num):
+                if dirs[i * 16:i * 16 + 4] == b"cmap":
+                    cmap, clen = struct.unpack(">II", dirs[i * 16 + 8:i * 16 + 16])
+                    break
+            if cmap is None or not clen or clen > 64 * 1024 * 1024:
+                return None
+            data = rd(cmap, clen)
+        want = sorted({ord(c) for c in chars})
+        found = set()
+        n = struct.unpack(">H", data[2:4])[0]
+        for i in range(n):
+            plat_id, enc, t = struct.unpack(">HHI", data[4 + i * 8:12 + i * 8])
+            if not (plat_id == 0 or (plat_id == 3 and enc in (1, 10))):
+                continue
+            fmt = struct.unpack(">H", data[t:t + 2])[0]
+            if fmt == 4:
+                seg = struct.unpack(">H", data[t + 6:t + 8])[0] // 2
+                ends = struct.unpack(">%dH" % seg, data[t + 14:t + 14 + seg * 2])
+                st0 = t + 16 + seg * 2
+                starts = struct.unpack(">%dH" % seg, data[st0:st0 + seg * 2])
+                deltas = struct.unpack(">%dh" % seg, data[st0 + seg * 2:st0 + seg * 4])
+                ro_at = st0 + seg * 4
+                ros = struct.unpack(">%dH" % seg, data[ro_at:ro_at + seg * 2])
+                for c in want:
+                    if c in found or c > 0xFFFF:
+                        continue
+                    k = bisect.bisect_left(ends, c)
+                    if k >= seg or c < starts[k]:
+                        continue
+                    if ros[k] == 0:
+                        g = (c + deltas[k]) & 0xFFFF
+                    else:
+                        ga = ro_at + k * 2 + ros[k] + (c - starts[k]) * 2
+                        g = struct.unpack(">H", data[ga:ga + 2])[0]
+                        if g:
+                            g = (g + deltas[k]) & 0xFFFF
+                    if g:
+                        found.add(c)
+            elif fmt == 12:
+                ng = struct.unpack(">I", data[t + 12:t + 16])[0]
+                grp = struct.unpack(">%dI" % (ng * 3), data[t + 16:t + 16 + ng * 12])
+                gend = grp[1::3]
+                for c in want:
+                    k = bisect.bisect_left(gend, c)
+                    if k < ng and grp[k * 3] <= c:
+                        found.add(c)
+            if len(found) == len(want):
+                break
+        return found
+    except Exception:
+        return None
+
+
+_SCRIPT_CACHE = {"data": None, "dirty": False}
+
+
+def _script_cache():
+    if _SCRIPT_CACHE["data"] is None:
+        try:
+            _SCRIPT_CACHE["data"] = json.loads((HOME / "font-scripts.json").read_text(encoding="utf-8"))
+        except Exception:
+            _SCRIPT_CACHE["data"] = {}
+    return _SCRIPT_CACHE["data"]
+
+
+def _script_cache_save():
+    if not _SCRIPT_CACHE["dirty"]:
+        return
+    try:
+        HOME.mkdir(parents=True, exist_ok=True)
+        (HOME / "font-scripts.json").write_text(json.dumps(_SCRIPT_CACHE["data"]), encoding="utf-8")
+        _SCRIPT_CACHE["dirty"] = False
+    except Exception:
+        pass
+
+
+def font_scripts(path):
+    """{"uk": усі українські букви, "lat": латиниця}. Якщо файл не прочитався — вважаємо, що вміє все.
+    Результат запам'ятовується на диску (шлях + розмір + час зміни), тож наступні запуски — миттєві."""
+    p = Path(path)
+    try:
+        stt = p.stat()
+        key = "%s|%d|%d" % (p, stt.st_size, int(stt.st_mtime))
+    except Exception:
+        key = None
+    cache = _script_cache()
+    if key and key in cache:
+        return dict(cache[key])
+    have = _cmap_has(path, UK_CHARS + LAT_CHARS)
+    if have is None:
+        r = {"uk": True, "lat": True}
+    else:
+        r = {"uk": all(ord(c) in have for c in UK_CHARS), "lat": all(ord(c) in have for c in LAT_CHARS)}
+    if key:
+        cache[key] = r
+        _SCRIPT_CACHE["dirty"] = True
+    return dict(r)
+
+
 def list_fonts(refresh=False):
     if _FONTS["list"] is not None and not refresh:
         return _FONTS["list"]
@@ -68,8 +188,9 @@ def list_fonts(refresh=False):
             if not name or name.startswith(".") or name.lower() in seen:     # «.SF …» — приховані шрифти macOS
                 continue
             seen.add(name.lower())
-            out.append({"path": str(p), "name": name, "user": d == USER_FONTS})
+            out.append(dict({"path": str(p), "name": name, "user": d == USER_FONTS}, **font_scripts(p)))
     out.sort(key=lambda f: (not f["user"], f["name"].lower()))
+    _script_cache_save()
     _FONTS["list"] = out
     return out
 

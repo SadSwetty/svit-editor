@@ -260,6 +260,7 @@
             <div class="tctl">
               <div class="tpnote" id="tpnote">Перегляд на кадрі з твого відео — без токенів</div>
               <div class="fld"><label>Шрифт</label>
+                <div class="seg fontf" id="tfontf"><button data-v="all">Усі</button><button data-v="uk">Українські</button><button data-v="lat">Лише латиниця</button></div>
                 <div class="fontrow"><select id="tfont"><option value="">Стандартний (Arial Bold)</option></select><button class="btn" onclick="SV.importFont()">Імпортувати</button></div></div>
               <div class="stl"><label>Розмір <span class="val" id="tsv_size"></span></label><input type="range" min="0" max="100" step="5" data-ts="size"><div class="scale"><span>дрібний</span><span>величезний</span></div></div>
               <div class="fld"><label>Колір</label>
@@ -509,7 +510,7 @@ const STEPS = [["listen","Слухаю слова"],["sound","Шукаю най�
 const DEFAULT_ST = {prompt:"",source_mode:"selected",num:"",len:0,format:"9:16",layout:"one",subtitles:true,
       auto_render:false,transcribe:true,frames:true,language:"",whisper_model:"medium",model:"claude-sonnet-5-5",
       fps:"30",pace:"normal",zoom_crop:true,zoom_dynamic:true,zoom_strength:35,adv_open:false,adv_tab:"frame",
-      music_on:false,music:null,fx_on:true,fx_allowed:["shake","flash","blur_in","glow"],fx_strength:50,abstract:25,look:"none",look_strength:60,tr_on:true,tr_allowed:["zoom","whip","dip","glitch"],ov_blur:false,ov_blur_strength:30,ov_hal:false,ov_hal_strength:40,tr_speed:60,auto_tone:true,auto_tone_strength:70,lyrics:"",lyrics_upper:false,text_mode:"svit",text_style:{font:"",size:50,color:"#FFFFFF",outline:0,shadow:40,glow:0,halation:0,pos:"bottom",anim:"fade",anim_strength:50,anim_smooth:50,rap:0,accent:"#E0352B"},dur_mode:"auto",dur_custom:20,song_sync:true,beta_updates:false,cinematic:false,cinematic_level:60,take_sync:true,match_exposure:false,adjust_fx:false,story_on:false,story_arc:"auto",story_idea:"",story_weight:70,story_whole:true,story_voice:true,music_more:[],music_multi:false,music_all:true,music_detect:true,res:"hd",upscale:false,denoise:"",music_vol:80};
+      music_on:false,music:null,fx_on:true,fx_allowed:["shake","flash","blur_in","glow"],fx_strength:50,abstract:25,look:"none",look_strength:60,tr_on:true,tr_allowed:["zoom","whip","dip","glitch"],ov_blur:false,ov_blur_strength:30,ov_hal:false,ov_hal_strength:40,tr_speed:60,auto_tone:true,auto_tone_strength:70,lyrics:"",lyrics_upper:false,text_mode:"svit",text_style:{font:"",size:50,color:"#FFFFFF",outline:0,shadow:40,glow:0,halation:0,pos:"bottom",anim:"fade",anim_strength:50,anim_smooth:50,rap:0,accent:"#E0352B"},dur_mode:"auto",dur_custom:20,song_sync:true,beta_updates:false,cinematic:false,cinematic_level:60,take_sync:true,match_exposure:false,adjust_fx:false,story_on:false,story_arc:"auto",story_idea:"",story_weight:70,story_whole:true,story_voice:true,music_more:[],music_multi:false,music_all:true,music_detect:true,res:"hd",upscale:false,denoise:"",music_vol:80,font_filter:"all"};
 // що лишається після «Скинути налаштування»: це не налаштування монтажу
 const KEEP_ON_RESET = ["prompt","ui_lang","welcome_hide","beta_updates","source_mode"];
 
@@ -582,6 +583,7 @@ const SV = {
     $("#tcolor").addEventListener("input",e=>{ this.ts().color=e.target.value.toUpperCase(); this.textPaint(); this.textPreviewSoon() });
     $("#tcolor").addEventListener("change",()=>this.save());
     $("#tfont").addEventListener("change",e=>{ this.ts().font=e.target.value; this.save(); this.textPreview() });
+    $$("#tfontf button").forEach(b=>b.onclick=()=>{ this.st.font_filter=b.dataset.v; this.save(); this.fontsRender() });
     $$("[data-ts]").forEach(r=>{ r.addEventListener("input",e=>{ this.ts()[r.dataset.ts]=+e.target.value; this.textPaint(); if(!r.dataset.ts.startsWith("anim")) this.textPreviewSoon() });
       r.addEventListener("change",()=>{ this.save(); if(r.dataset.ts.startsWith("anim")) this.textAnimPlay() }) });
     $$("#dur button").forEach(b=>b.onclick=()=>{ this.st.dur_mode=b.dataset.v; if(b.dataset.v==="custom"&&!this.st.dur_custom) this.st.dur_custom=20;
@@ -1148,10 +1150,20 @@ const SV = {
   async loadFonts(sel){
     if(this.fontsLoading) return; this.fontsLoading=true;
     const list = sel ? sel : await this.api("list_fonts"); this.fontsLoading=false; if(!list) return;
-    this.fontsLoaded=true; const mine=list.filter(f=>f.user), sys=list.filter(f=>!f.user);
-    const opt=f=>`<option value="${esc(f.path)}">${esc(f.name)}</option>`;
-    $("#tfont").innerHTML='<option value="">Стандартний (Arial Bold)</option>'+(mine.length?'<optgroup label="Твої шрифти">'+mine.map(opt).join("")+'</optgroup>':"")+'<optgroup label="Шрифти системи">'+sys.map(opt).join("")+'</optgroup>';
-    $("#tfont").value=this.ts().font||"" },
+    this.fontsLoaded=true; this.fontList=list; this.fontsRender() },
+  // фільтр шрифтів: усі / з українськими буквами / лише латиниця (без кирилиці).
+  // Вибраний зараз шрифт лишається в списку завжди, навіть якщо фільтр його ховає.
+  fontsRender(){
+    const list=this.fontList||[], f=this.st.font_filter||"all", cur=this.ts().font||"";
+    const ok=x=> f==="uk" ? x.uk!==false : f==="lat" ? (x.lat!==false && x.uk===false) : true;
+    const cnt={all:list.length, uk:list.filter(x=>x.uk!==false).length, lat:list.filter(x=>x.lat!==false&&x.uk===false).length};
+    $$("#tfontf button").forEach(b=>{ b.classList.toggle("on",b.dataset.v===f); b.dataset.n=cnt[b.dataset.v] });
+    const vis=list.filter(x=>ok(x)||x.path===cur);
+    const mine=vis.filter(x=>x.user), sys=vis.filter(x=>!x.user);
+    const opt=x=>`<option value="${esc(x.path)}">${esc(x.name)}${x.uk===false&&f!=="lat"?" · без укр.":""}</option>`;
+    $("#tfont").innerHTML='<option value="">Стандартний (Arial Bold)</option>'+(mine.length?'<optgroup label="Твої шрифти">'+mine.map(opt).join("")+'</optgroup>':"")+(sys.length?'<optgroup label="Шрифти системи">'+sys.map(opt).join("")+'</optgroup>':"");
+    $("#tfont").value=cur;
+    if(I18N && this.st.ui_lang==="en") I18N.set("en") },
   async importFont(){ const r=await this.api("import_font"); if(!r) return; if(r.error){ this.toast(r.error); return }
     await this.loadFonts(r.fonts); this.ts().font=r.path; $("#tfont").value=r.path; this.save(); this.textPreview(); this.toast("Шрифт додано") },
   textSample(){ const l=(this.st.lyrics||"").split("\n").map(x=>x.trim()).find(x=>x&&!/^[\[(].*[\])]$/.test(x)); return l || "Приклад тексту на відео" },

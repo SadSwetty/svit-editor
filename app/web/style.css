@@ -634,3 +634,8 @@ textarea.storyidea{min-height:64px}
   background:linear-gradient(var(--ink),var(--ink)) left center/var(--p,80%) 4px no-repeat,
              linear-gradient(var(--ink),var(--ink)) center/100% 1.5px no-repeat}
 .mvol input#mvol::-webkit-slider-thumb{width:10px;height:16px;box-shadow:1.5px 1.5px 0 var(--ink);background-size:100% 1.5px}
+
+/* фільтр шрифтів за абеткою */
+.seg.fontf{margin:0 0 8px}
+.seg.fontf button{padding:6px 8px;font-size:10.5px}
+.seg.fontf button::after{content:" · " attr(data-n);opacity:.55}

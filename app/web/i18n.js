@@ -113,6 +113,7 @@
     "Не вдалося відтворити": "Couldn't play",
     // розширені
     "Розширені налаштування": "Advanced settings",
+    "Українські": "Ukrainian", "Лише латиниця": "Latin only", " · без укр.": " · no Ukrainian",
     "Гучність прослуховування (лише у вікні Svit, на монтаж не впливає)": "Preview volume (only in the Svit window, doesn't affect the edit)",
     "↺ Скинути налаштування": "↺ Reset settings",
     "Точно скинути?": "Reset for sure?",
