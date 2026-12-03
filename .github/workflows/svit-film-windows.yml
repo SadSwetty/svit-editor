@@ -43,6 +43,10 @@ jobs:
           echo "== експорт:"
           "$OD" -p "$F" | grep -E "OfxGetPlugin|OfxGetNumberOfPlugins" | tee /tmp/exports.txt
           grep -q OfxGetPlugin /tmp/exports.txt || { echo "::error::no OfxGetPlugin export"; exit 1; }
+          # плагін має оголошувати DaVinci рендер на NVIDIA (CUDA) — рядок властивості OFX є в бінарнику
+          strings "$F" | grep -q "OfxImageEffectPropCudaRenderSupported" || { echo "::error::CUDA render not declared"; exit 1; }
+          strings "$F" | grep -q "nvcuda.dll" || { echo "::error::no CUDA driver loader"; exit 1; }
+          echo "CUDA: оголошено, драйвер підвантажується"
           if grep -viE "kernel32|user32|advapi32|shell32|ole32|ntdll|msvcrt|ucrtbase|api-ms-win|ws2_32|bcrypt|shlwapi" /tmp/dlls.txt; then
             echo "::error::plugin depends on a non-system DLL"; exit 1
           fi

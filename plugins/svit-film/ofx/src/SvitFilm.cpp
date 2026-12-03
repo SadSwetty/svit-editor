@@ -120,13 +120,13 @@ OfxStatus describe(OfxImageEffectHandle effect) {
     // відеокарта Мака: оголошуємо Metal, лише якщо ядра справді скомпілювалися на цьому Маку
     if (std::getenv("SVIT_FILM_NO_METAL") == nullptr && svitmetal::available())
         gProp->propSetString(p, kOfxImageEffectPropMetalRenderSupported, 0, "true");
+#endif
 #if defined(_WIN32) || defined(SVIT_CUDA_CHECK)
     // відеокарта NVIDIA (Windows): оголошуємо CUDA, лише якщо драйвер справді скомпілював наші ядра
     if (std::getenv("SVIT_FILM_NO_CUDA") == nullptr && svitcuda::available()) {
         gProp->propSetString(p, kOfxImageEffectPropCudaRenderSupported, 0, "true");
         gProp->propSetString(p, kOfxImageEffectPropCudaStreamSupported, 0, "true");
     }
-#endif
 #endif
     return kOfxStatOK;
 }
