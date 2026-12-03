@@ -33,6 +33,20 @@ function Notify($text) {
 }
 function Notify-Close { try { if ($script:notif) { $script:notif.Dispose() } } catch {} }
 
+# лише одне встановлення водночас: друга копія (повторний запуск Setup.exe, поки перша ще розпаковує)
+# стирала файли з-під першої
+$script:mutex = New-Object System.Threading.Mutex($false, 'Local\SvitEditorSetup')
+$own = $false
+try { $own = $script:mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $own = $true }
+if (-not $own) {
+    LogW 'інше встановлення вже йде — ця копія закривається'
+    Notify 'Встановлення Svit Editor уже йде — зачекай, вікно інсталятора відкриється саме.'
+    Start-Sleep -Seconds 6
+    Notify-Close
+    exit 0
+}
+Notify 'Готую Svit Editor — це може зайняти кілька хвилин, не запускай інсталятор вдруге.'
+
 # запасний шлях: встановлення у видимому вікні PowerShell з поясненням
 function Fallback($why) {
     LogW "fallback: $why"
@@ -44,6 +58,7 @@ function Fallback($why) {
     $cmd = "Write-Host '$msg'; Write-Host 'Встановлюю тут, у цьому вікні:'; Write-Host ''; " +
            "& '$w' cli '$r' '$pf'; Write-Host ''; Read-Host 'Натисни Enter, щоб закрити'"
     $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
+    try { $script:mutex.ReleaseMutex() } catch {}
     Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -EncodedCommand $enc"
     exit 0
 }

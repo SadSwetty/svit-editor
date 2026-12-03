@@ -28,6 +28,18 @@ New-Item -ItemType Directory -Force -Path $DIR | Out-Null
 function LogW($m) { try { [IO.File]::AppendAllText($LOG, "$m`r`n", $UTF8) } catch {} }
 LogW "=== $(Get-Date) $Mode $VERSION (Windows)"
 
+# у видимому вікні (cli) — те саме блокування, що й у launcher.ps1: лише одне встановлення водночас
+if ($Mode -eq 'cli') {
+    $script:mutex = New-Object System.Threading.Mutex($false, 'Local\SvitEditorSetup')
+    $own = $false
+    try { $own = $script:mutex.WaitOne(30000) } catch [System.Threading.AbandonedMutexException] { $own = $true }
+    if (-not $own) {
+        LogW 'cli: інше встановлення вже йде'
+        Write-Host 'Встановлення Svit Editor уже йде в іншому вікні — зачекай, поки воно завершиться.'
+        exit 1
+    }
+}
+
 function P([int]$pct, $step, $msg) {
     [IO.File]::AppendAllText($PF, "P|$pct|$step|$msg`n", $UTF8)
     if ($Mode -eq 'cli') { Write-Host "[$pct%] $msg" }
