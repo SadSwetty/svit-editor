@@ -258,7 +258,7 @@
             <div class="tprev" id="tprev"><img id="tpbg" alt=""><img id="tptx" alt=""><div class="tpload" id="tpload">…</div>
               <button class="tbtn tpplay" onclick="SV.textAnimPlay()" title="Програти анімацію"><i class="ic-play"></i></button></div>
             <div class="tctl">
-              <div class="tpnote" id="tpnote">Перегляд на кадрі з твого відео — без токенів</div>
+              <div class="tpnote" id="tpnote">Перегляд на кадрі з твого відео — безкоштовно</div>
               <div class="fld"><label>Шрифт</label>
                 <div class="seg fontf" id="tfontf"><button data-v="all">Усі</button><button data-v="uk">Українські</button><button data-v="lat">Лише латиниця</button></div>
                 <div class="fontrow"><select id="tfont"><option value="">Стандартний (Arial Bold)</option></select><button class="btn" onclick="SV.importFont()">Імпортувати</button></div></div>
@@ -324,11 +324,11 @@
   </div>
   <div class="foot">
     <div class="cost">
-      <div class="lbl">Кошторис · токени</div>
-      <div class="v"><span class="coinslot" id="costcoin"></span><span id="costv">≈ 0</span><i class="i left up" data-tip="Скільки токенів приблизно забере цей монтаж: залежить від довжини матеріалу, кількості кадрів, скрінів і роликів. Точну суму програма порахує перед стартом і покаже в кінці.">i</i></div>
+      <div class="lbl">Кошторис · $</div>
+      <div class="v"><span class="coinslot" id="costcoin"></span><span id="costv">≈ 0</span><i class="i left up" data-tip="Скільки приблизно коштуватиме цей монтаж (оплата Claude, у доларах): залежить від довжини матеріалу, кількості кадрів, скрінів і роликів. Точну суму програма порахує перед стартом і покаже в кінці.">i</i></div>
       <div class="s" id="costs">Виділи матеріал</div>
     </div>
-    <button class="btn mytlbtn" onclick="SV.myTimeline()" data-tip="Накласти halation, дрімі, вінтаж, зерно на таймлайн, який ти змонтував сам. Без Claude, 0 токенів.">Мій таймлайн</button>
+    <button class="btn mytlbtn" onclick="SV.myTimeline()" data-tip="Накласти halation, дрімі, вінтаж, зерно на таймлайн, який ти змонтував сам. Без Claude, $0.">Мій таймлайн</button>
     <button class="go" onclick="SV.start()"><svg width="16" height="16" viewBox="-10 -10 20 20"><path class="" style="transform-origin:0px 0px" d="M0 -9 C1.08 -2.25 2.25 -1.08 9 0 C2.25 1.08 1.08 2.25 0 9 C-1.08 2.25 -2.25 1.08 -9 0 C-2.25 -1.08 -1.08 -2.25 0 -9Z" fill="#FBFAF6" stroke="none"/></svg>Змонтувати</button>
   </div>
   <div class="toast" id="toast"></div>
@@ -361,7 +361,7 @@
     <div class="stage" id="stage">Починаю…</div>
     <div class="file" id="pfile"></div>
     <div class="bar"><b id="pbar"></b></div>
-    <div class="meta"><span>Минуло <b id="elapsed">0:00</b></span><span>Залишилось <b id="eta">—</b></span><span>Токени <b id="pcost">0</b></span></div>
+    <div class="meta"><span>Минуло <b id="elapsed">0:00</b></span><span>Залишилось <b id="eta">—</b></span><span>Витрати <b id="pcost">$0</b></span></div>
     <div class="steps" id="steps"></div>
     <div class="row"><button class="btn ghost" onclick="SV.cancel()">Скасувати</button></div>
   </div>
@@ -382,7 +382,7 @@
     <div class="logrow"><button class="linkbtn" onclick="SV.openLog()">Журнал роботи</button><button class="linkbtn" onclick="SV.copyLog()">Скопіювати</button><span>— якщо щось вийшло не так, відкрий і надішли Claude</span></div>
     <div id="donestyle" style="width:100%;max-width:580px"></div>
     <div class="stylebox" id="stylebox">
-      <div class="lbl">Вигляд <span class="free">наживо · 0 токенів</span><i class="i" data-tip="Рухай повзунки — Svit одразу оновлює ефекти прямо на таймлайні в DaVinci, спершу шматок під курсором. Halation, дрімі, зерно, фантоми й контраст підкручуються миттєво; фактура, сила вінтажу, ефектів і переходів — перебудовуються. Монтаж не змінюється, Claude не викликається.">i</i></div>
+      <div class="lbl">Вигляд <span class="free">наживо · $0</span><i class="i" data-tip="Рухай повзунки — Svit одразу оновлює ефекти прямо на таймлайні в DaVinci, спершу шматок під курсором. Halation, дрімі, зерно, фантоми й контраст підкручуються миттєво; фактура, сила вінтажу, ефектів і переходів — перебудовуються. Монтаж не змінюється, Claude не викликається.">i</i></div>
       <div class="fld"><label>Фактура</label><select id="st_looktype"><option value="">як у монтажі</option><option value="none">без вінтажу</option><option value="vhs">Касета VHS</option><option value="camcorder">Камкордер 90-х</option><option value="film8">Плівка 8 мм</option><option value="film16">Плівка 16 мм</option><option value="crt">Телевізор</option><option value="lostwave">Lost wave</option><option value="bwfilm">Ч/Б кіно</option><option value="dream">Vaporwave</option></select></div>
       <div class="stgrid"><div class="stl"><label>Вінтаж <span class="val" id="stv_look"></span></label><input type="range" min="0" max="100" step="5" data-st="look"><div class="scale"><span>натяк</span><span>убита плівка</span></div></div><div class="stl"><label>Фантоми <span class="val" id="stv_ghost"></span></label><input type="range" min="0" max="200" step="5" data-st="ghost"><div class="scale"><span>без</span><span>подвійні</span></div></div><div class="stl"><label>Halation <span class="val" id="stv_halation"></span></label><input type="range" min="0" max="100" step="5" data-st="halation"><div class="scale"><span>вимк.</span><span>горить</span></div></div><div class="stl"><label>Дрімі-розмиття <span class="val" id="stv_dreamy"></span></label><input type="range" min="0" max="100" step="5" data-st="dreamy"><div class="scale"><span>вимк.</span><span>сон</span></div></div><div class="stl"><label>Зерно <span class="val" id="stv_grain"></span></label><input type="range" min="0" max="200" step="5" data-st="grain"><div class="scale"><span>без</span><span>густе</span></div></div><div class="stl"><label>Контраст <span class="val" id="stv_tone"></span></label><input type="range" min="0" max="100" step="5" data-st="tone"><div class="scale"><span>як знято</span><span>автоконтраст</span></div></div><div class="stl mono-only"><label>Сила ефектів <span class="val" id="stv_fx"></span></label><input type="range" min="0" max="100" step="5" data-st="fx"><div class="scale"><span>делікатно</span><span>на повну</span></div></div><div class="stl mono-only"><label>Швидкість переходів <span class="val" id="stv_speed"></span></label><input type="range" min="0" max="100" step="5" data-st="speed"><div class="scale"><span>повільно</span><span>блискавично</span></div></div></div>
       <div class="strow"><div class="stprog" id="stprog"><b></b><span></span></div>
@@ -474,7 +474,7 @@
   <div class="pane">
     <div class="h1" style="font-size:20px;margin:0 0 12px">Налаштування</div>
     <div class="kv"><span>Ключ Claude</span><span id="keyinfo">—</span></div>
-    <div class="kv"><span>Токенів цього місяця</span><span id="spend">0</span></div>
+    <div class="kv"><span>Витрачено цього місяця</span><span id="spend">0</span></div>
     <div class="kv"><span>Версія</span><span id="ver">—</span></div>
     <div class="kv"><span>Мова інтерфейсу</span><span class="langsw" id="langsw"><button data-l="uk" onclick="SV.setLang('uk')">UA</button><button data-l="en" onclick="SV.setLang('en')">EN</button></span></div>
     <div class="row" style="justify-content:flex-start">
@@ -1179,7 +1179,7 @@ const SV = {
     if(!r||r.error){ $("#tpnote").textContent=(r&&r.error)||"Перегляд недоступний поза DaVinci"; return }
     const box=$("#tprev"); box.style.aspectRatio=r.w+" / "+r.h; box.classList.toggle("vert", r.h>r.w);
     $("#tpbg").src=r.bg; $("#tptx").src=r.text;
-    $("#tpnote").textContent = src&&src.path ? "Перегляд на кадрі з «"+src.name+"» — без токенів" : "Вибери матеріал — перегляд буде на кадрі з твого відео";
+    $("#tpnote").textContent = src&&src.path ? "Перегляд на кадрі з «"+src.name+"» — безкоштовно" : "Вибери матеріал — перегляд буде на кадрі з твого відео";
   },
   textAnimPlay(){
     const t=this.ts(), el=$("#tptx"); if(!el) return; const k=(t.anim_strength||0)/100, sm=(t.anim_smooth||0)/100;
@@ -1260,7 +1260,15 @@ function dur(s){ s=Math.round(s); if(s>=3600) return Math.floor(s/3600)+" год
 function clock(s){ s=Math.round(s); const m=Math.floor(s/60), h=Math.floor(m/60); return h? h+":"+String(m%60).padStart(2,"0")+":"+String(s%60).padStart(2,"0") : m+":"+String(s%60).padStart(2,"0") }
 let RATE=1000;
 function tokN(usd){ usd=usd||0; return usd>0 ? Math.max(1, Math.round(usd*RATE)) : 0 }
-function money(usd){ return tokN(usd).toLocaleString("uk-UA") }
+// Поки що показуємо реальні витрати в доларах. Щоб повернути внутрішні токени — SHOW_USD=false.
+const SHOW_USD=true;
+function money(usd){
+  if(!SHOW_USD) return tokN(usd).toLocaleString("uk-UA");
+  usd=usd||0;
+  if(usd<=0) return "$0";
+  if(usd<0.01) return "<$0.01";
+  return "$"+usd.toFixed(usd<10?2:1);
+}
 function coin(size){ return `<svg class="coin" width="${size}" height="${size}" viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="#141414" stroke-linecap="round" stroke-linejoin="round"> <circle cx="51.5" cy="52" r="45" fill="#141414" stroke="none"/> <circle cx="50" cy="50" r="45" fill="#E2F55C" stroke-width="3"/> <circle cx="50" cy="50" r="37.5" stroke-width="1.6" stroke-dasharray="1.2 3.2"/> <g stroke-width="3.2"> <path d="M50 19 L54.5 26.5 L50 34 L45.5 26.5 Z" fill="#141414"/> <path d="M44 26.5 H56" stroke-width="2.4"/> <path d="M50 34 V69"/> <path d="M28 21 L33.5 28 V58 Q33.5 69.5 44 69.5 H56 Q66.5 69.5 66.5 58 V28 L72 21"/> <path d="M50 64 Q41.5 63.5 41.5 52 V46"/> <path d="M50 64 Q58.5 63.5 58.5 52 V46"/> <path d="M38.5 47.5 L41.5 40.5 L44.5 47.5 Z M55.5 47.5 L58.5 40.5 L61.5 47.5 Z" fill="#141414" stroke-width="1.6"/> <path d="M46.5 69.5 L50 76.5 L53.5 69.5" fill="#E2F55C"/> <path d="M46.5 60 H53.5" stroke-width="2.4"/> </g> </g></svg>` }
 function sparks(){ $$(".sparks").forEach(box=>{ box.innerHTML=""; for(let i=0;i<14;i++){ const e=document.createElement("i");
   e.style.left=(30+Math.random()*68)+"%"; e.style.setProperty("--dx",(Math.random()*60-30)+"px");

@@ -353,7 +353,7 @@ const SV = {
     if(!this.hasKey) return;
     const T = this.T(); if(!T){ $("#polnote").textContent = "Виправить помилки розпізнавання й поділить за змістом. Час слів лишається точним"; return }
     const e = await api().polish_estimate(T.id, this.st.model);
-    $("#polnote").textContent = `Виправить помилки розпізнавання й поділить за змістом · ≈ ${Math.max(1, e.tokens || 0)} токенів за «${T.name}»`;
+    $("#polnote").textContent = `Виправить помилки розпізнавання й поділить за змістом · ≈ ${(e.usd||0) < 0.01 ? "<$0.01" : "$" + (e.usd||0).toFixed(2)} за «${T.name}»`;
   },
 
   // ================================================================ правка субтитрів
