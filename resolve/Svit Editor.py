@@ -163,7 +163,7 @@ class Watch:
         d = {}
         pm = resolve.GetProjectManager()
         pr = pm.GetCurrentProject() if pm else None
-        d["page"] = _try(resolve, "GetCurrentPage")
+        d["page"] = _try(resolve, "GetCurrentPage") or "fusion/інша (API не каже)"
         d["project"] = pr.GetName() if pr else None
         tl = pr.GetCurrentTimeline() if pr else None
         d["timeline"] = tl.GetName() if tl else None
@@ -256,9 +256,9 @@ class Watch:
         if a.get("cur") != b.get("cur"):
             c = b.get("cur")
             out.append("вибраний кліп: %s" % (("«%s» з %s" % (c[0], _tc(c[1], fps))) if c else "немає"))
-        elif b.get("cur"):
+        elif b.get("cur") and a.get("props") and b.get("props"):
             pa, pb = a.get("props") or {}, b.get("props") or {}
-            ch = ["%s %s → %s" % (k, pa.get(k), pb.get(k)) for k in sorted(set(pa) | set(pb)) if pa.get(k) != pb.get(k)]
+            ch = ["%s %s → %s" % (k, pa.get(k), pb.get(k)) for k in sorted(set(pa) & set(pb)) if pa.get(k) != pb.get(k)]
             if ch:
                 out.append("властивості «%s» (Inspector): %s" % (b["cur"][0], "; ".join(ch[:12])))
         if a.get("tc") != b.get("tc"):
@@ -2533,6 +2533,8 @@ def text_anim(sess, data, cid=None):
                 continue
             for ti in tl.GetItemListInTrack("video", idx) or []:
                 ok, how = retime_anim(ti, anim)
+                if ok and ("ефект " in how and ":" in how.split("ефект ", 1)[1] or "немає в цьому DaVinci" in how):
+                    err = err or how            # анімація стала, а ефект — ні: вікно має про це сказати
                 if ok:
                     done += 1
                 else:

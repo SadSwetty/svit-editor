@@ -1331,7 +1331,9 @@ const SV = {
     if(words || wordsNow || (r && r.need_retext)) r=await this.api("retext", this.st);
     if(!r||r.error){ this.toast((r&&r.error)||"Не вдалося змінити анімацію");
       t.anim=keep.anim; t.anim_strength=keep.k; t.text_fx=keep.fx; t.text_fx_k=keep.fk; this.textPaint(); this.save(); return false }
-    this._tlRest=(r&&r.rest)||0; return true },
+    this._tlRest=(r&&r.rest)||0;
+    if(r&&r.warn) this.toast("Ефект не став: "+String(r.warn).replace(/^.*ефект\s*/,"").slice(0,120));
+    return true },
   fxPreview(){
     const el=$("#tpfx"); if(!el) return; const t=this.ts();
     el.className="tpfx"; el.style.filter=fxFilter(t.text_fx||"none", (t.text_fx_k==null?60:t.text_fx_k)/100, t.color||"#FFFFFF");

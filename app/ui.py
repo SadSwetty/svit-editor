@@ -981,7 +981,8 @@ class Api:
                 self._text_busy = False
             if not resp or not resp.get("ok"):
                 return {"error": (resp or {}).get("error", "DaVinci не зміг змінити анімацію.")}
-            return {"ok": True, "done": resp.get("done", 0), "fail": resp.get("fail", 0)}
+            return {"ok": True, "done": resp.get("done", 0), "fail": resp.get("fail", 0), "rest": resp.get("rest", 0),
+                    "warn": resp.get("error", "")}
         except Exception as e:      # noqa: BLE001
             svlog.log(f"Анімація тексту: {e!r}")
             return {"error": str(e)}
@@ -1172,7 +1173,8 @@ class Api:
                 start = str(Path.home() / "Desktop")
                 if not Path(start).exists():
                     start = str(Path.home())
-                res = self._window.create_file_dialog(webview.SAVE_DIALOG, directory=start, save_filename=name,
+                kind = getattr(getattr(webview, "FileDialog", None), "SAVE", None) or webview.SAVE_DIALOG
+                res = self._window.create_file_dialog(kind, directory=start, save_filename=name,
                                                       file_types=("Архів (*.zip)",))
             except TypeError:
                 res = self._window.create_file_dialog(webview.SAVE_DIALOG, save_filename=name)
@@ -1188,15 +1190,15 @@ class Api:
                 files += [f for f in fs[-6:] if f.stat().st_mtime >= day] or fs[-1:]
             with zipfile.ZipFile(str(dst), "w", zipfile.ZIP_DEFLATED) as z:
                 if rp:
-                    z.write(str(rp), "00 ЗВІТ — почни з нього.txt")
+                    z.write(str(rp), "00_zvit.txt")
                 for f in files:
-                    z.write(str(f), "журнали/" + f.name)
+                    z.write(str(f), "logs/" + f.name)
                 try:
                     st = json.loads((HOME / "config.json").read_text(encoding="utf-8"))
                     for k in list(st):
                         if "key" in k.lower() or "token" in k.lower():
                             st.pop(k)
-                    z.writestr("налаштування (без ключа API).json", json.dumps(st, ensure_ascii=False, indent=1))
+                    z.writestr("settings_bez_kliucha.json", json.dumps(st, ensure_ascii=False, indent=1))
                 except Exception:
                     pass
             svlog.log("Журнал збережено архівом: %s (%d файлів, %.1f МБ)" % (dst, len(files) + 1,
