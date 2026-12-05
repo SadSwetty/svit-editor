@@ -257,7 +257,7 @@
         <div class="tpstat" id="tpstat"><span id="tpstxt">Text+ у Media Pool: ще не перевіряв</span><button class="btn" onclick="SV.tpCheck()">Перевірити</button></div>
         <div id="tstyle">
           <div class="tlayout">
-            <div class="tprev" id="tprev"><img id="tpbg" alt=""><img id="tptx" alt=""><div class="tpload" id="tpload">…</div>
+            <div class="tprev" id="tprev"><img id="tpbg" alt=""><div class="tpfx" id="tpfx"><img id="tptx" alt=""></div><div class="tpload" id="tpload">…</div>
               <button class="tbtn tpplay" onclick="SV.textAnimPlay()" title="Програти анімацію"><i class="ic-play"></i></button></div>
             <div class="tctl">
               <div class="tpnote" id="tpnote">Перегляд на кадрі з твого відео — безкоштовно</div>
@@ -280,6 +280,9 @@
           <div class="subhead" style="margin-top:14px">Анімація</div>
           <div class="animgrid" id="tanim"></div>
           <div class="stgrid" style="margin-top:8px"><div class="stl"><label>Сила <span class="val" id="tsv_anim_strength"></span></label><input type="range" min="0" max="100" step="5" data-ts="anim_strength"><div class="scale"><span>ледь</span><span>помітно</span></div></div><div class="stl"><label>Плавність <span class="val" id="tsv_anim_smooth"></span></label><input type="range" min="0" max="100" step="5" data-ts="anim_smooth"><div class="scale"><span>різко</span><span>плавно</span></div></div></div>
+          <div class="subhead" style="margin-top:14px">Ефект тексту <span class="free">DaVinci Studio</span> <i class="i left" data-tip="Ефект поверх анімації: стокові Resolve FX DaVinci Studio (світіння, RGB-розшарування, призма, плівкове сяйво, тремтіння) і вузли Fusion (неон, промені, шлейф, телевізор…). Ставиться в Fusion кожного титру.">i</i></div>
+          <div class="animgrid" id="tfx"></div>
+          <div class="stl" style="margin-top:8px"><label>Сила ефекту <span class="val" id="tsv_text_fx_k"></span></label><input type="range" min="0" max="100" step="5" data-ts="text_fx_k"><div class="scale"><span>ледь</span><span>на повну</span></div></div>
         </div>
       </div>
 
@@ -392,7 +395,10 @@
         <div class="lbl" style="margin-top:14px">Анімація тексту <span class="free">$0</span></div>
         <div class="animgrid sm" id="sanim"></div>
         <div class="stl" style="margin-top:8px"><label>Ступінь ефекту <span class="val" id="sanim_kv"></span></label><input type="range" min="0" max="100" step="5" id="sanim_k"><div class="scale"><span>ледь</span><span>на повну</span></div></div>
-        <div class="strow" style="margin-top:6px"><button class="btn" id="sanimgo" onclick="SV.textAnimApply()">Застосувати до тексту</button><button class="btn" id="sanimback" onclick="SV.textAnimBack()" title="Повернути попередню анімацію">← Назад</button><span class="sanote" id="sanimnote">Змінює анімацію на всіх титрах цього монтажу. Текст і стиль не чіпає</span></div>
+        <div class="lbl" style="margin-top:12px">Ефект тексту <span class="free">DaVinci Studio · $0</span></div>
+        <div class="animgrid sm" id="sfx"></div>
+        <div class="stl" style="margin-top:8px"><label>Сила ефекту <span class="val" id="sfx_kv"></span></label><input type="range" min="0" max="100" step="5" id="sfx_k"><div class="scale"><span>ледь</span><span>на повну</span></div></div>
+        <div class="strow" style="margin-top:6px"><button class="btn" id="sanimback" onclick="SV.textAnimBack()" title="Повернути попередню анімацію чи ефект">← Назад</button><button class="btn" id="sanimreset" onclick="SV.textAnimReset()" title="Повернути анімацію й ефект, як були після монтажу">Скинути текст</button><span class="sanote" id="sanimnote">Натисни — і одразу ставиться на всі титри монтажу. Текст і стиль не чіпає</span></div>
       </div>
       <div class="strow"><div class="stprog" id="stprog"><b></b><span></span></div>
         <button class="btn" id="stfit" onclick="SV.styleFit()" data-tip="Підрізав, подовжив, переставив чи розрізав кліпи? Натисни — Svit заново прорахує переходи на відкритому таймлайні: лише між кліпами, що стоять встик, однакові з обох боків склейки і не довші за третину коротшого кліпу.">Підлаштувати переходи</button>
@@ -520,7 +526,7 @@ const STEPS = [["listen","Слухаю слова"],["sound","Шукаю най�
 const DEFAULT_ST = {prompt:"",source_mode:"selected",num:"",len:0,format:"9:16",layout:"one",subtitles:true,
       auto_render:false,transcribe:true,frames:true,language:"",whisper_model:"medium",model:"claude-sonnet-5-5",
       fps:"30",pace:"normal",zoom_crop:true,zoom_dynamic:true,zoom_strength:35,adv_open:false,adv_tab:"frame",
-      music_on:false,music:null,fx_on:true,fx_allowed:["shake","flash","blur_in","glow"],fx_strength:50,abstract:25,look:"none",look_strength:60,tr_on:true,tr_allowed:["zoom","whip","dip","glitch"],ov_blur:false,ov_blur_strength:30,ov_hal:false,ov_hal_strength:40,tr_speed:60,auto_tone:true,auto_tone_strength:70,lyrics:"",lyrics_upper:false,text_mode:"svit",text_style:{font:"",size:50,color:"#FFFFFF",outline:0,shadow:40,glow:0,halation:0,pos:"bottom",anim:"fade",anim_strength:50,anim_smooth:50,rap:0,accent:"#E0352B"},dur_mode:"auto",dur_custom:20,song_sync:true,beta_updates:false,cinematic:false,cinematic_level:60,take_sync:true,match_exposure:false,adjust_fx:false,story_on:false,story_arc:"auto",story_idea:"",story_weight:70,story_whole:true,story_voice:true,music_more:[],music_multi:false,music_all:true,music_detect:true,res:"hd",upscale:false,denoise:"",music_vol:80,font_filter:"all",cut_bad:true,think_deep:false,lyrics_half:true};
+      music_on:false,music:null,fx_on:true,fx_allowed:["shake","flash","blur_in","glow"],fx_strength:50,abstract:25,look:"none",look_strength:60,tr_on:true,tr_allowed:["zoom","whip","dip","glitch"],ov_blur:false,ov_blur_strength:30,ov_hal:false,ov_hal_strength:40,tr_speed:60,auto_tone:true,auto_tone_strength:70,lyrics:"",lyrics_upper:false,text_mode:"svit",text_style:{font:"",size:50,color:"#FFFFFF",outline:0,shadow:40,glow:0,halation:0,pos:"bottom",anim:"fade",anim_strength:50,anim_smooth:50,rap:0,accent:"#E0352B",text_fx:"none",text_fx_k:60},dur_mode:"auto",dur_custom:20,song_sync:true,beta_updates:false,cinematic:false,cinematic_level:60,take_sync:true,match_exposure:false,adjust_fx:false,story_on:false,story_arc:"auto",story_idea:"",story_weight:70,story_whole:true,story_voice:true,music_more:[],music_multi:false,music_all:true,music_detect:true,res:"hd",upscale:false,denoise:"",music_vol:80,font_filter:"all",cut_bad:true,think_deep:false,lyrics_half:true};
 // що лишається після «Скинути налаштування»: це не налаштування монтажу
 const KEEP_ON_RESET = ["prompt","ui_lang","welcome_hide","beta_updates","source_mode"];
 
@@ -586,8 +592,14 @@ const SV = {
     $$("#tmode button").forEach(b=>b.onclick=()=>{ this.st.text_mode=b.dataset.v; this.paint(); this.save() });
     $("#tanim").innerHTML=animButtons(); $("#sanim").innerHTML=animButtons();
     $$("#tanim button").forEach(b=>b.onclick=()=>{ this.ts().anim=b.dataset.v; this.textPaint(); this.save(); this.textAnimPlay() });
-    $$("#sanim button").forEach(b=>b.onclick=()=>{ this.sAnim=b.dataset.v; this.sAnimPaint() });
+    $$("#sanim button").forEach(b=>b.onclick=()=>{ this.sAnim=b.dataset.v; this.sAnimPaint(); this.textLive(0) });
     $("#sanim_k").oninput=e=>{ this.sAnimK=+e.target.value; this.sAnimPaint() };
+    $("#sanim_k").onchange=()=>this.textLive(150);
+    $("#tfx").innerHTML=fxButtons(); $("#sfx").innerHTML=fxButtons();
+    $$("#tfx button").forEach(b=>b.onclick=()=>{ this.ts().text_fx=b.dataset.v; this.textPaint(); this.save(); this.fxPreview() });
+    $$("#sfx button").forEach(b=>b.onclick=()=>{ this.sFx=b.dataset.v; this.sAnimPaint(); this.textLive(0) });
+    $("#sfx_k").oninput=e=>{ this.sFxK=+e.target.value; this.sAnimPaint() };
+    $("#sfx_k").onchange=()=>this.textLive(150);
     $$("#tpos .tpos").forEach(b=>b.onclick=()=>{ this.ts().pos=b.dataset.p; this.textPaint(); this.save(); this.textPreview() });
     $$("#tacc b").forEach(b=>b.onclick=()=>{ this.ts().accent=b.dataset.c; this.textPaint(); this.save(); this.textPreview() });
     $("#taccc").addEventListener("input",e=>{ this.ts().accent=e.target.value.toUpperCase(); this.textPaint(); this.textPreviewSoon() });
@@ -598,7 +610,7 @@ const SV = {
     $("#tfont").addEventListener("change",e=>{ this.ts().font=e.target.value; this.save(); this.textPreview() });
     $$("#tfontf button").forEach(b=>b.onclick=()=>{ this.st.font_filter=b.dataset.v; this.save(); this.fontsRender() });
     $$("[data-ts]").forEach(r=>{ r.addEventListener("input",e=>{ this.ts()[r.dataset.ts]=+e.target.value; this.textPaint(); if(!r.dataset.ts.startsWith("anim")) this.textPreviewSoon() });
-      r.addEventListener("change",()=>{ this.save(); if(r.dataset.ts.startsWith("anim")) this.textAnimPlay() }) });
+      r.addEventListener("change",()=>{ this.save(); if(r.dataset.ts.startsWith("anim")) this.textAnimPlay(); if(r.dataset.ts==="text_fx_k") this.fxPreview() }) });
     $$("#dur button").forEach(b=>b.onclick=()=>{ this.st.dur_mode=b.dataset.v; if(b.dataset.v==="custom"&&!this.st.dur_custom) this.st.dur_custom=20;
       this.durToMusic(); this.paint(); this.save(); if(b.dataset.v==="custom") setTimeout(()=>$("#dursec").focus(),30) });
     $("#dursec").addEventListener("change",e=>{ this.st.dur_custom=Math.max(3,Math.min(1800,Math.round(+e.target.value||20))); this.durToMusic(); this.paint(); this.save() });
@@ -1093,7 +1105,7 @@ const SV = {
     box.classList.toggle("manual", mode==="manual"); box.style.display="block";
     this.style0=Object.assign({},st); this.style=Object.assign({},st); this.styleSent=Object.assign({},st);
     $("#stprog").classList.remove("on"); this.sAnim=null;
-    const t0=this.ts(); this.animHist=[{anim:t0.anim||"fade", k:t0.anim_strength==null?50:t0.anim_strength}];
+    const t0=this.ts(); this.animHist=[this.textState(t0)]; this._applied=this.textState(t0); this.sFx=null;
     this.sAnimPaint(); this.stylePaint() },
   styleInit(r){
     const st=(r&&r.style)||null;
@@ -1112,7 +1124,7 @@ const SV = {
     $("#stprog").classList.add("on"); this.restyleProgress(0.02, mode==="tune"?"Підкручую…":"Перебудовую ефекти…");
     const r=await this.api("restyle", Object.assign({}, s, {mode, manual:this.styleMode==="manual"}));
     if(!r||!r.ok){ $("#stprog").classList.remove("on"); this.toast("Зачекай, поки завершиться монтаж") } },
-  styleReset(){ this.style=Object.assign({},this.style0); this.stylePaint(); this.styleQueue() },
+  styleReset(){ this.style=Object.assign({},this.style0); this.stylePaint(); this.styleQueue(); if(this.styleMode==="last") this.textAnimReset() },
   styleClear(){ this.styleSent=Object.assign({},this.style); $("#stprog").classList.add("on");
     this.restyleProgress(0.02,"Прибираю ефекти…"); this.api("restyle",{mode:"clear",manual:true}) },
   styleFit(){ this.styleSent=Object.assign({},this.style); $("#stprog").classList.add("on");
@@ -1149,7 +1161,7 @@ const SV = {
     const m=String((src&&src.resolution)||"").match(/(\d+)\s*[x×]\s*(\d+)/); const w=m?+m[1]:1920, h=m?+m[2]:1080;
     return {fmt:"src", res:w+"x"+h, vertical:h>w, square:w===h} },
   textPaint(){
-    const t=Object.assign({font:"",size:50,color:"#FFFFFF",outline:0,shadow:40,glow:0,halation:0,pos:"bottom",anim:"fade",anim_strength:50,anim_smooth:50,rap:0,accent:"#E0352B"}, this.ts());
+    const t=Object.assign({font:"",size:50,color:"#FFFFFF",outline:0,shadow:40,glow:0,halation:0,pos:"bottom",anim:"fade",anim_strength:50,anim_smooth:50,rap:0,accent:"#E0352B",text_fx:"none",text_fx_k:60}, this.ts());
     Object.assign(this.ts(), t);
     $$("[data-ts]").forEach(r=>{ const k=r.dataset.ts; r.value=t[k]; const v=+t[k];
       $("#tsv_"+k).textContent = (v===0&&["glow","halation","shadow","outline","rap"].includes(k)) ? "вимк." : v+"%" });
@@ -1159,6 +1171,8 @@ const SV = {
     $$("#tpal b").forEach(b=>b.classList.toggle("on", b.dataset.c.toUpperCase()===String(t.color).toUpperCase()));
     $("#tcolor").value = /^#[0-9a-f]{6}$/i.test(t.color) ? t.color : "#ffffff";
     $$("#tanim button").forEach(b=>b.classList.toggle("on",b.dataset.v===t.anim));
+    $$("#tfx button").forEach(b=>b.classList.toggle("on",b.dataset.v===t.text_fx));
+    this.fxPreview();
     $$("#tpos .tpos").forEach(b=>b.classList.toggle("on",b.dataset.p===t.pos));
     const F=this.textFmt(); $("#tpos").classList.toggle("horiz", !F.vertical && !F.square); $("#tpos").classList.toggle("square", F.square);
     const tm=this.st.text_mode||"svit";
@@ -1236,31 +1250,53 @@ const SV = {
         c.style.opacity=o*out; c.style.transform=f.tr; c.style.filter=f.fi });
       if(t<L+0.2) this._animRaf=requestAnimationFrame(go); else { cl.forEach(c=>c.remove()); el.style.visibility="" } };
     go() },
+  textState(t){ return {anim:t.anim||"fade", k:t.anim_strength==null?50:+t.anim_strength, fx:t.text_fx||"none", fk:t.text_fx_k==null?60:+t.text_fx_k} },
   sAnimPaint(){
-    if(this.sAnim==null){ const t=this.ts(); this.sAnim=t.anim||"fade"; this.sAnimK=t.anim_strength==null?50:t.anim_strength }
+    if(this.sAnim==null||this.sFx==null){ const c=this.textState(this.ts()); if(this.sAnim==null){ this.sAnim=c.anim; this.sAnimK=c.k } if(this.sFx==null){ this.sFx=c.fx; this.sFxK=c.fk } }
     $$("#sanim button").forEach(b=>b.classList.toggle("on",b.dataset.v===this.sAnim));
+    $$("#sfx button").forEach(b=>b.classList.toggle("on",b.dataset.v===this.sFx));
     $("#sanim_k").value=this.sAnimK; $("#sanim_kv").textContent=this.sAnimK+"%";
-    const bb=$("#sanimback"); if(bb) bb.disabled=(this.animHist||[]).length<2 },
-  async textAnimApply(){ return this.textAnimSet({anim:this.sAnim, k:this.sAnimK}, true) },
-  async textAnimBack(){
-    if((this.animHist||[]).length<2) return;
-    const prev=this.animHist[this.animHist.length-2];
-    if(await this.textAnimSet(prev, false)){ this.animHist.pop(); this.sAnim=prev.anim; this.sAnimK=prev.k; this.sAnimPaint() } },
-  // змінює анімацію на титрах монтажу: «по словах» — через «Оновити текст» (нові титри), решта — на місці
-  async textAnimSet(a, push){
-    const b=$("#sanimgo"), bb=$("#sanimback"); if(b.disabled) return false;
-    b.disabled=true; bb.disabled=true; const old=b.textContent; b.textContent="Застосовую…";
+    $("#sfx_k").value=this.sFxK; $("#sfx_kv").textContent=this.sFxK+"%";
+    const h=this.animHist||[], bb=$("#sanimback"), rb=$("#sanimreset");
+    if(bb) bb.disabled=h.length<2; if(rb) rb.disabled=!h.length||this.sameText(h[0],this._applied) },
+  sameText(a,b){ return !!a&&!!b&&a.anim===b.anim&&a.k===b.k&&a.fx===b.fx&&a.fk===b.fk },
+  // наживо: кожна зміна одразу йде в DaVinci; поки попередня ставиться — береться лише найсвіжіша
+  textLive(ms){ clearTimeout(this._tlT); this._tlT=setTimeout(()=>this.textLiveRun(), ms||0) },
+  async textLiveRun(){
+    if(this._tlBusy){ this._tlPend=true; return }
+    const t={anim:this.sAnim, k:this.sAnimK, fx:this.sFx, fk:this.sFxK};
+    if(this.sameText(t,this._applied)){ this.sAnimPaint(); return }
+    this._tlBusy=true; const note=$("#sanimnote"); note.textContent="Застосовую…"; note.classList.add("busy");
     let ok=false;
-    try{
-      const t=this.ts(), keep={anim:t.anim, k:t.anim_strength};
-      t.anim=a.anim; t.anim_strength=a.k; this.textPaint(); this.save();
-      let r=null;
-      if(!String(a.anim).startsWith("w_")) r=await this.api("text_anim", {anim:a.anim, anim_strength:a.k, anim_smooth:t.anim_smooth==null?50:t.anim_smooth});
-      if(String(a.anim).startsWith("w_") || (r && r.need_retext)) r=await this.api("retext", this.st);
-      if(!r||r.error){ this.toast((r&&r.error)||"Не вдалося змінити анімацію"); t.anim=keep.anim; t.anim_strength=keep.k; this.textPaint(); this.save() }
-      else { ok=true; if(push) this.animHist.push({anim:a.anim, k:a.k}); this.toast("Анімація тексту: "+animName(a.anim)) }
-    } finally { b.disabled=false; b.textContent=old; this.sAnimPaint() }
-    return ok },
+    try{ ok=await this.textAnimSet(t) } finally { this._tlBusy=false; note.classList.remove("busy") }
+    if(ok){ this._applied=t; const h=this.animHist; if(!this.sameText(h[h.length-1],t)) h.push(t);
+      note.textContent="✓ "+animName(t.anim)+(t.fx!=="none"?" + "+fxName(t.fx):"") }
+    else if(!this._tlPend){ const c=this._applied; this.sAnim=c.anim; this.sAnimK=c.k; this.sFx=c.fx; this.sFxK=c.fk }
+    this.sAnimPaint();
+    if(this._tlPend){ this._tlPend=false; this.textLiveRun() } },
+  textAnimBack(){
+    const h=this.animHist||[]; if(h.length<2) return;
+    h.pop(); const p=h[h.length-1];
+    this.sAnim=p.anim; this.sAnimK=p.k; this.sFx=p.fx; this.sFxK=p.fk; this.sAnimPaint(); this.textLive(0) },
+  textAnimReset(){
+    const h=this.animHist||[]; if(!h.length) return;
+    this.animHist=[h[0]]; const p=h[0];
+    this.sAnim=p.anim; this.sAnimK=p.k; this.sFx=p.fx; this.sFxK=p.fk; this.sAnimPaint(); this.textLive(0) },
+  // ставить анімацію й ефект на титри монтажу: «по словах» — через «Оновити текст» (нові титри), решта — на місці
+  async textAnimSet(a){
+    const t=this.ts(), keep=this.textState(t);
+    const wordsNow=String(this._applied&&this._applied.anim).startsWith("w_"), words=String(a.anim).startsWith("w_");
+    t.anim=a.anim; t.anim_strength=a.k; t.text_fx=a.fx; t.text_fx_k=a.fk; this.textPaint(); this.save();
+    let r=null;
+    if(!words && !wordsNow) r=await this.api("text_anim", {anim:a.anim, anim_strength:a.k, anim_smooth:t.anim_smooth==null?50:t.anim_smooth, text_fx:a.fx, text_fx_k:a.fk});
+    if(words || wordsNow || (r && r.need_retext)) r=await this.api("retext", this.st);
+    if(!r||r.error){ this.toast((r&&r.error)||"Не вдалося змінити анімацію");
+      t.anim=keep.anim; t.anim_strength=keep.k; t.text_fx=keep.fx; t.text_fx_k=keep.fk; this.textPaint(); this.save(); return false }
+    return true },
+  fxPreview(){
+    const el=$("#tpfx"); if(!el) return; const t=this.ts();
+    el.className="tpfx"; el.style.filter=fxFilter(t.text_fx||"none", (t.text_fx_k==null?60:t.text_fx_k)/100, t.color||"#FFFFFF");
+    if(t.text_fx==="shake") el.classList.add("fxshake"); if(t.text_fx==="tv") el.classList.add("fxtv") },
 
   async tpCheck(){
     $("#tpstxt").textContent="Перевіряю Media Pool…";
@@ -1348,6 +1384,23 @@ const WENTRY={w_pop:"pop",w_rise:"rise",w_drop:"drop",w_fade:"fade",w_blur:"blur
 function animButtons(){ return '<span class="animsep">по словах · як у CapCut</span>'+WANIMS.map(([v,n])=>`<button data-v="${v}">${n}</button>`).join("")
   + '<span class="animsep">увесь рядок</span>' + ANIMS.map(([v,n],i)=>(i===13?'<span class="animsep">живі</span>':'')+`<button data-v="${v}">${n}</button>`).join("") }
 // стан кадру анімації в момент t (с): прозорість, CSS-трансформація, фільтр
+const TFX=[["none","Без ефекту"],["neon","Неон"],["glow","Світіння"],["rays","Промені світла"],["rgb","RGB-розшарування"],["prism","Призма"],["halation","Плівкове сяйво"],["shake","Тремтіння"],["echo","Шлейф"],["speed","Розмиття руху"],["tv","Телевізор"],["double","Двоїння"],["dream","Сон"]];
+function fxButtons(){ return TFX.map(([v,n])=>`<button data-v="${v}">${n}</button>`).join("") }
+function fxName(v){ const x=TFX.find(a=>a[0]===v); return x?x[1]:v }
+function fxFilter(fx,k,col){ const q=0.25+0.75*k, p=x=>(x*q).toFixed(1)+"px";
+  switch(fx){
+    case "neon": return `drop-shadow(0 0 ${p(2)} #fff) drop-shadow(0 0 ${p(8)} ${col}) drop-shadow(0 0 ${p(18)} ${col})`;
+    case "glow": return `drop-shadow(0 0 ${p(10)} rgba(255,255,255,.85))`;
+    case "rays": return `drop-shadow(0 0 ${p(14)} rgba(255,240,200,.9)) drop-shadow(0 ${p(10)} ${p(20)} rgba(255,230,180,.6)) brightness(1.1)`;
+    case "rgb": return `drop-shadow(${p(3)} 0 0 rgba(255,0,60,.75)) drop-shadow(-${p(3)} 0 0 rgba(0,220,255,.75))`;
+    case "prism": return `blur(${p(0.6)}) drop-shadow(${p(4)} 0 0 rgba(255,0,120,.5)) drop-shadow(-${p(4)} 0 0 rgba(0,160,255,.5))`;
+    case "halation": return `drop-shadow(0 0 ${p(5)} rgba(255,80,30,.95)) drop-shadow(0 0 ${p(12)} rgba(255,60,20,.5))`;
+    case "echo": return `drop-shadow(-${p(7)} ${p(4)} 0 rgba(255,255,255,.3)) drop-shadow(-${p(14)} ${p(8)} 0 rgba(255,255,255,.15))`;
+    case "speed": return `blur(${p(1.4)})`;
+    case "tv": return `contrast(1.25) drop-shadow(0 0 ${p(3)} rgba(170,220,255,.8))`;
+    case "double": return `drop-shadow(${p(9)} -${p(5)} 0 rgba(255,255,255,.4))`;
+    case "dream": return `blur(${p(0.7)}) drop-shadow(0 0 ${p(16)} rgba(255,220,255,.9))`;
+    default: return "" } }
 function animName(v){ const x=WANIMS.concat(ANIMS).find(a=>a[0]===v); return x?x[1]:v }
 function animFrame(kind,k,sm,t,L){
   const din=Math.max(2,3+20*sm)/30, dout=din*0.6, cl=x=>Math.max(0,Math.min(1,x));

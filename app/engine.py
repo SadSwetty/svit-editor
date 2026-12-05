@@ -1889,6 +1889,23 @@ def _cadence_repeat(lines, run, times, span_start, span_end, bar_len):
             continue
         src = [k - d for k in run]
         starts = [times[k][0] for k in src]
+        # частину повтору вже почуто (напр. перший рядок приспіву вдруге) — решту ставимо з тим самим зсувом,
+        # що й у почутого сусіда, а не «після всього знайденого»
+        nb = [k for k in (run[0] - 1, run[-1] + 1) if k in times and (k - d) in times and k - d != k
+              and 0 <= k - d < len(lines) and norm(lines[k - d]) == norm(lines[k])]
+        if nb:
+            k = nb[0]
+            o = times[k][0] - times[k - d][0]
+            tw = times[k - d][1] - times[k - d][0]
+            if times[k][1] - times[k][0] > tw:            # почуте розтягнулось — у повторі той самий темп
+                times[k][1] = times[k][0] + tw
+            new = {kk: [times[kk - d][0] + o, times[kk - d][1] + o] for kk in run}
+            inside = {kk: v for kk, v in new.items() if v[0] < span_end - 0.8 and v[1] > span_start + 0.8}
+            clash = any(not (ne[1] <= t[0] + 0.05 or ne[0] >= t[1] - 0.05) for ne in inside.values() for t in times.values())
+            if inside and not clash and abs(o) > 0.5:
+                _log(f"Слова пісні: повтор не почуто — ставлю {len(inside)} рядків із тим самим зсувом, що й почутий "
+                     f"сусідній рядок повтору (+{o:.1f} с)")
+                return (0, inside, o)
         if len(starts) >= 2:
             sp = sorted(b2 - a2 for a2, b2 in zip(starts, starts[1:]) if b2 > a2)
             step = sp[len(sp) // 2] if sp else 3.0
@@ -3339,7 +3356,8 @@ def finalize_videos(job, data, videos, notes, out, version):
                                                       ensure_ascii=False), encoding="utf-8")
     return {"notes": notes, "videos": videos, "srt_all": srt_all, "text_all": text_all,
             "text_anim": {k: (s.get("text_style") or {}).get(k, d) for k, d in
-                          (("anim", "fade"), ("anim_strength", 50), ("anim_smooth", 50))},
+                          (("anim", "fade"), ("anim_strength", 50), ("anim_smooth", 50), ("text_fx", "none"),
+                           ("text_fx_k", 60))},
             "captions": str(cap), "version": version,
             "tone": job.get("tone") or {}}
 

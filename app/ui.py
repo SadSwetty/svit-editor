@@ -87,7 +87,7 @@ def web_root():
         return src
 UPDATE_REPO = "SadSwetty/svit-editor"   # GitHub: власник/репозиторій, звідки брати оновлення
 RESTART_CODE = 75
-BRIDGE_REV = 36        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
+BRIDGE_REV = 37        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
 URLS = {"keys": "https://platform.claude.com/settings/keys",
         "billing": "https://platform.claude.com/settings/billing",
         "usage": "https://platform.claude.com/usage"}
@@ -904,7 +904,7 @@ class Api:
             if self.bridge.stale():
                 return {"error": "Svit Editor оновився — закрий вікно і знову відкрий його з DaVinci (Workspace → Scripts)."}
             b = None
-            info = self.bridge.send("timeline_info", {}, timeout=20) or {}
+            info = self.bridge.send("timeline_info", {}, timeout=90) or {}
             if info.get("timeline"):
                 b = self._build_for(info["timeline"])
             b = b or getattr(self, "_last_build", None)
@@ -945,13 +945,14 @@ class Api:
             if self.bridge.stale():
                 return {"error": "Svit Editor оновився — закрий вікно і знову відкрий його з DaVinci (Workspace → Scripts)."}
             b = None
-            info = self.bridge.send("timeline_info", {}, timeout=20) or {}
+            info = self.bridge.send("timeline_info", {}, timeout=90) or {}
             if info.get("timeline"):
                 b = self._build_for(info["timeline"])
             b = b or getattr(self, "_last_build", None)
             names = (b or {}).get("timelines") or ([info["timeline"]] if info.get("timeline") else [])
             anim = {"anim": str(p.get("anim") or "fade"), "anim_strength": float(p.get("anim_strength", 50)),
-                    "anim_smooth": float(p.get("anim_smooth", 50))}
+                    "anim_smooth": float(p.get("anim_smooth", 50)), "text_fx": str(p.get("text_fx") or "none"),
+                    "text_fx_k": float(p.get("text_fx_k", 60))}
             self._text_busy = True
             try:
                 resp = self.bridge.send("text_anim", {"timelines": names, "anim": anim}, timeout=300)

@@ -63,7 +63,7 @@ try:
     BRIDGE_VERSION = (HOME / "VERSION").read_text().strip()
 except Exception:
     BRIDGE_VERSION = "?"
-BRIDGE_REV = 36      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
+BRIDGE_REV = 37      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
 SCRIPT_PATH = SCRIPTS_DIR / "Svit Editor.py"
 LOG_PATH = LOG_DIR / ("davinci_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
 SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "4:3": (1440, 1080),
@@ -1811,6 +1811,7 @@ def anim_chain(comp, cur, anim, a, b):
     if kind == "none":
         return cur, "без анімації"
     k = max(0.0, min(1.0, float((anim or {}).get("anim_strength", 50)) / 100.0))
+    k = 0.25 + 0.75 * k                 # «ледь» — усе одно помітно (0% раніше давало нерухомий текст)
     sm = max(0.0, min(1.0, float((anim or {}).get("anim_smooth", 50)) / 100.0))
     din = max(2.0, min(round(3 + 20 * sm), (b - a) / 2.5))        # тривалість появи (кадри)
     dout = max(2.0, min(round(din * 0.6), (b - a) / 3.0))
@@ -1933,6 +1934,153 @@ def anim_chain(comp, cur, anim, a, b):
 
 
 ANIM_NODES = ("SvTextMove", "SvTextBlur", "SvTextFade")
+TEXT_FX = ("none", "neon", "glow", "rays", "rgb", "prism", "halation", "shake", "echo", "speed", "tv", "double", "dream")
+
+
+def _fx_ofx(comp, cur, key, blend, name):
+    c = [cur]
+    if ofx_node(comp, None, c, key, blend):
+        _nm(c[0], name)
+        return c[0], True
+    return cur, False
+
+
+def fx_chain(comp, cur, anim, a, b):
+    """«Ефект тексту» поверх анімації: стокові Resolve FX (DaVinci Studio) і вузли Fusion. Усі вузли — SvFx…,
+    щоб «Анімація тексту» після монтажу могла їх замінити. Повертає (вузол, опис)."""
+    kind = str((anim or {}).get("text_fx") or "none")
+    if kind not in TEXT_FX or kind == "none":
+        return cur, ""
+    k = 0.25 + 0.75 * max(0.0, min(1.0, float((anim or {}).get("text_fx_k", 60)) / 100.0))
+    how = []
+    u = _sin_unit(None)          # sin() у виразах Fusion: градуси чи радіани (перевірено в anim_chain)
+
+    def X(e):                    # частоти у виразах — у радіанах на кадр; переводимо в одиниці Fusion
+        import re as _re
+        return _re.sub(r"(sin|cos)\(time\*([0-9.]+)(\+([0-9.]+))?\)",
+                       lambda m: "%s(time*%.5f%s)" % (m.group(1), float(m.group(2)) * u,
+                                                       ("+%.4f" % (float(m.group(4)) * u)) if m.group(4) else ""), e)
+
+    def glow(c, nm, size, gain, rgb=(1.0, 1.0, 1.0)):
+        g = _nm(_tool(comp, "SoftGlow"), nm)
+        g.ConnectInput("Input", c)
+        for inp, v in (("Threshold", 0.0), ("Gain", gain), ("XGlowSize", size),
+                       ("RedScale", rgb[0]), ("GreenScale", rgb[1]), ("BlueScale", rgb[2])):
+            _set(g, inp, v)
+        return g
+    try:
+        if kind == "neon":                       # трубка неону: тугий ореол + широке сяйво, легке мерехтіння
+            cur = glow(cur, "SvFxNeon1", 2 + 3 * k, 1.2 + 1.5 * k)
+            g2 = glow(cur, "SvFxNeon2", 12 + 30 * k, 0.8 + 1.8 * k)
+            try:
+                g2.Gain.SetExpression(X("%.3f*(1 + 0.12*sin(time*1.70000)*sin(time*0.43000) - 0.35*iif(sin(time*0.90000)>0.985, 1, 0))"
+                                      % (0.8 + 1.8 * k)))
+            except Exception:
+                pass
+            cur = g2
+            how.append("неон (Fusion)")
+        elif kind == "glow":
+            cur, ok = _fx_ofx(comp, cur, "glow", 0.35 + 0.65 * k, "SvFxGlow")
+            if not ok:
+                cur = glow(cur, "SvFxGlow", 8 + 20 * k, 0.8 + 1.6 * k)
+            how.append("світіння (%s)" % ("Resolve FX" if ok else "Fusion"))
+        elif kind == "rays":                     # промені світла від літер
+            r = _nm(_tool(comp, "Rays"), "SvFxRays")
+            r.ConnectInput("Input", cur)
+            _set(r, "Blend", 0.4 + 0.6 * k)
+            for inp, v in (("Decay", 0.6 + 0.35 * k), ("Weight", 0.4 + 0.5 * k), ("Exposure", 0.6 + 0.6 * k)):
+                _set(r, inp, v)
+            try:
+                r.Center.SetExpression(X("Point(0.5 + 0.08*sin(time*0.05000), 0.42)"))
+            except Exception:
+                pass
+            m = _nm(_tool(comp, "Merge"), "SvFxRaysMerge")
+            m.ConnectInput("Background", cur)
+            m.ConnectInput("Foreground", r)
+            _set(m, "ApplyMode", "Screen")
+            cur = m
+            how.append("промені (Fusion)")
+        elif kind in ("rgb", "prism", "halation", "shake"):
+            key = {"rgb": "aberration", "prism": "prism", "halation": "halation", "shake": "shake"}[kind]
+            cur, ok = _fx_ofx(comp, cur, key, 0.35 + 0.65 * k, "SvFx" + kind.title())
+            if not ok and kind == "halation":
+                cur = glow(cur, "SvFxHalation", 6 + 14 * k, 0.8 + 1.4 * k, (1.0, 0.36, 0.16))
+                ok = True
+            if not ok and kind == "shake":
+                t = _nm(_tool(comp, "Transform"), "SvFxShake")
+                t.ConnectInput("Input", cur)
+                amp = 0.004 + 0.012 * k
+                try:
+                    t.Center.SetExpression(X("Point(0.5 + %.4f*sin(time*2.30000)*sin(time*0.71000), 0.5 + %.4f*sin(time*1.90000+1.0000))"
+                                           % (amp, amp)))
+                except Exception:
+                    pass
+                cur, ok = t, True
+            how.append("%s (%s)" % (kind, "Resolve FX" if ok else "немає в цьому DaVinci"))
+        elif kind == "echo":                     # шлейф: попередні кадри тягнуться за рухом тексту
+            t = _nm(_tool(comp, "Trails"), "SvFxEcho")
+            t.ConnectInput("Input", cur)
+            _set(t, "Gain", 0.55 + 0.35 * k)
+            _set(t, "BlurSize", 0.5 + 2 * k)
+            cur = t
+            how.append("шлейф (Fusion)")
+        elif kind == "speed":                    # розмиття руху
+            t = _nm(_tool(comp, "DirectionalBlur"), "SvFxSpeed")
+            t.ConnectInput("Input", cur)
+            _set(t, "Type", 0)
+            _set(t, "Length", 0.01 + 0.04 * k)
+            try:
+                t.Length.SetExpression(X("%.4f*(0.4 + 0.6*abs(sin(time*0.35000)))" % (0.01 + 0.04 * k)))
+            except Exception:
+                pass
+            cur = t
+            how.append("швидкість (Fusion)")
+        elif kind == "tv":                       # телевізор: рядки розгортки й легке «пливання»
+            t = _nm(_tool(comp, "TV"), "SvFxTV")
+            t.ConnectInput("Input", cur)
+            _set(t, "Blend", 0.4 + 0.6 * k)
+            cur = t
+            cur = glow(cur, "SvFxTVGlow", 3 + 6 * k, 0.5 + 0.6 * k)
+            how.append("телевізор (Fusion)")
+        elif kind == "double":                   # двоїння: прозора копія зсунута й дихає
+            t = _nm(_tool(comp, "Transform"), "SvFxDoubleMove")
+            t.ConnectInput("Input", cur)
+            sh = 0.006 + 0.02 * k
+            try:
+                t.Center.SetExpression(X("Point(0.5 + %.4f*sin(time*0.21000), 0.5 - %.4f*0.5*cos(time*0.17000))" % (sh, sh)))
+                t.Size.SetExpression(X("1 + %.4f*sin(time*0.13000)" % (0.02 + 0.04 * k)))
+            except Exception:
+                pass
+            m = _nm(_tool(comp, "Merge"), "SvFxDouble")
+            m.ConnectInput("Background", t)
+            m.ConnectInput("Foreground", cur)
+            _set(m, "Blend", 1.0)
+            fd = _nm(_tool(comp, "BrightnessContrast"), "SvFxDoubleFade")
+            fd.ConnectInput("Input", t)
+            _set(fd, "Gain", 0.35 + 0.3 * k)
+            m.ConnectInput("Background", fd)
+            cur = m
+            how.append("двоїння (Fusion)")
+        elif kind == "dream":                    # сон: м'яке розмите сяйво + легкий шлейф
+            cur = glow(cur, "SvFxDream", 15 + 35 * k, 0.6 + 1.2 * k, (1.0, 0.92, 1.05))
+            t = _nm(_tool(comp, "Trails"), "SvFxDreamTrail")
+            t.ConnectInput("Input", cur)
+            _set(t, "Gain", 0.4 + 0.3 * k)
+            cur = t
+            how.append("сон (Fusion)")
+    except Exception as e:
+        how.append("ефект %s: %s" % (kind, e))
+    return cur, ", ".join(how)
+
+
+def drop_svfx(comp):
+    """Прибирає старі вузли ефекту тексту (SvFx…), зокрема бічні гілки (промені, двоїння)."""
+    try:
+        for t in list((comp.GetToolList(False) or {}).values()):
+            if str(t.GetAttrs().get("TOOLS_Name", "")).startswith("SvFx"):
+                t.Delete()
+    except Exception:
+        pass
 
 
 def retime_anim(ti, anim):
@@ -1952,14 +2100,14 @@ def retime_anim(ti, anim):
         mo = mo[0]
         # від MediaOut угору: пропускаємо старі вузли анімації, доходимо до основи (текст / світіння / тінь)
         base, olds, node = None, [], mo
-        for _ in range(12):
+        for _ in range(24):
             inp = node.FindMainInput(1)
             out = inp.GetConnectedOutput() if inp else None
             up = out.GetTool() if out else None
             if up is None:
                 break
             nm = str(up.GetAttrs().get("TOOLS_Name", ""))
-            if any(nm.startswith(x) for x in ANIM_NODES):
+            if any(nm.startswith(x) for x in ANIM_NODES) or nm.startswith("SvFx"):
                 olds.append(up)
                 node = up
                 continue
@@ -1977,9 +2125,11 @@ def retime_anim(ti, anim):
         b = float(attrs.get("COMPN_RenderEnd") or 1)
         if b <= a:
             a, b = 0.0, float(max(1, int(ti.GetDuration() or 2) - 1))
+        drop_svfx(comp)
         cur, how = anim_chain(comp, base, anim, a, b)
+        cur, h2 = fx_chain(comp, cur, anim, a, b)
         mo.ConnectInput("Input", cur)
-        return True, how
+        return True, how + ((", " + h2) if h2 else "")
     except Exception as e:
         return False, str(e)
     finally:
@@ -2027,7 +2177,7 @@ def text_anim(sess, data):
                 else:
                     fail += 1
                     err = err or how
-        L("Анімація тексту «%s»: %s, титрів %d%s" % (n, anim.get("anim"), done - d0,
+        L("Анімація тексту «%s»: %s, ефект %s, титрів %d%s" % (n, anim.get("anim"), anim.get("text_fx", "none"), done - d0,
                                                     (" · не вдалось %d: %s" % (fail - f0, err)) if fail > f0 else ""))
     if not done and not fail:
         return {"ok": False, "error": "На таймлайнах монтажу немає титрів Text+ (доріжка «Svit Text»)."}
@@ -2183,6 +2333,9 @@ def build_text_comp(ti, anim, n, label, tp=None):
             cur = mg
         cur, h2 = anim_chain(comp, cur, anim, a, b)
         how.append(h2)
+        cur, h3 = fx_chain(comp, cur, anim, a, b)
+        if h3:
+            how.append(h3)
         mo[0].ConnectInput("Input", cur)
         layout_nodes(comp, mi[0], mo[0])
     except Exception as e:
@@ -2309,6 +2462,9 @@ def setup_title(ti, tp, anim, n, label):
             a, b = 0.0, float(max(1, n - 1))
         cur, h2 = anim_chain(comp, cur, anim, a, b)
         how.append(h2)
+        cur, h3 = fx_chain(comp, cur, anim, a, b)
+        if h3:
+            how.append(h3)
         mo[0].ConnectInput("Input", cur)
         try:
             how.append("у вузлі: %s" % str(tx.GetInput("StyledText"))[:30])

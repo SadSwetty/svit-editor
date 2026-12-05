@@ -648,3 +648,9 @@ textarea.storyidea{min-height:64px}
 .animgrid .animsep{flex-basis:100%;font:10px var(--mono);text-transform:uppercase;letter-spacing:.12em;opacity:.55;margin-top:4px}
 .animgrid.sm button{min-width:78px;padding:6px 6px;font-size:10px}
 .sanote{font:11px var(--mono);opacity:.6}
+
+.tprev .tpfx{position:absolute;inset:0;pointer-events:none}
+.tpfx.fxshake{animation:fxshake .12s steps(2) infinite}
+@keyframes fxshake{0%{transform:translate(1px,-1px)}50%{transform:translate(-1px,1px)}100%{transform:translate(1px,1px)}}
+.tpfx.fxtv::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(0,0,0,.22) 0 1px,transparent 1px 3px)}
+.sanote.busy{color:var(--accent,#2F3CFF)}
