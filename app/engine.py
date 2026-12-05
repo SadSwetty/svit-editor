@@ -1813,7 +1813,7 @@ def _wsim(x, y, cache={}):
     return v
 
 
-def _place_line(ws, b, j):
+def _place_line(ws, b, j, tm=None):
     """Найкраще прикладання рядка (слова ws) до почутих слів, починаючи з b[j].
     Повертає (бал, кількість збігів, перший і останній індекс почутого слова, пари (k, t)) або None."""
     n = len(ws)
@@ -1860,11 +1860,24 @@ def _place_line(ws, b, j):
     pairs.reverse()
     if not pairs or pairs[0][1] != j:
         return None
+    if tm is not None:
+        # рядок співається суцільно: пауза між сусідніми впізнаними словами > 2 с — це вже наступний рядок
+        # (часто той самий рядок у повторі приспіву), тож далі не тягнемо
+        for q in range(1, len(pairs)):
+            if tm[pairs[q][1]][0] - tm[pairs[q - 1][1]][1] > 2.0:
+                pairs = pairs[:q]
+                break
+        cap = 1.2 + 0.75 * len(ws)
+        while len(pairs) > 1 and tm[pairs[-1][1]][1] - tm[pairs[0][1]][0] > cap:
+            pairs = pairs[:-1]
     good = sum(1 for kk, tt in pairs if _wsim(ws[kk], b[tt]) >= 0.8)
+    score = sum(_wsim(ws[kk], b[tt]) for kk, tt in pairs) - 0.35 * (n - len(pairs))
     need = 1 if n <= 2 else max(2, int(n * 0.4 + 0.5))
     if len(pairs) < need or (n <= 2 and not good):
         return None
-    return D[n][tb], len(pairs), pairs[0][1], pairs[-1][1], pairs
+    if score <= 0:
+        return None
+    return score, len(pairs), pairs[0][1], pairs[-1][1], pairs
 
 
 def align_lyrics_segment(lines, heard, span_start, span_end):
@@ -1875,6 +1888,7 @@ def align_lyrics_segment(lines, heard, span_start, span_end):
     Повертає ([{start,end,text}], частка впізнаних слів)."""
     L = [[w for w in (_norm_word(x) for x in ln.split()) if w] for ln in lines]
     b = [_norm_word(h["word"]) for h in heard]
+    tm = [(float(h["start"]), float(h["end"])) for h in heard]
     N, M = len(lines), len(b)
     if not N or not M:
         return [], 0.0
@@ -1882,7 +1896,7 @@ def align_lyrics_segment(lines, heard, span_start, span_end):
     for i in range(N):
         for j in range(M):
             if L[i] and _wsim(L[i][0], b[j]) >= 0.6 or (L[i] and any(_wsim(w, b[j]) >= 0.6 for w in L[i][:3])):
-                pl = _place_line(L[i], b, j)
+                pl = _place_line(L[i], b, j, tm)
                 if pl:
                     place[(i, j)] = pl
     # F[i][j] — найкращий бал для рядків i… і почутих слів j… (рядок можна пропустити, слово — теж)
@@ -1943,6 +1957,9 @@ def align_lyrics_segment(lines, heard, span_start, span_end):
         t0, t1 = times[a_][1], times[b_][0]
         if t1 - t0 < 0.45 * len(run):
             continue
+        caps = [1.2 + 0.75 * max(1, len(L[k])) for k in run]
+        if len(run) > 2 or t1 - t0 > 1.6 * sum(caps) + 1.5:
+            continue          # довга діра — невідомо, що там звучить: краще без титру, ніж не той рядок
         # почуті, але не впізнані слова в паузі показують, коли рядок справді звучить
         gw = [h for jj, h in enumerate(heard) if jj not in used and h["start"] >= t0 - 0.05 and h["end"] <= t1 + 0.05]
         if gw:
@@ -1969,8 +1986,11 @@ def align_lyrics_segment(lines, heard, span_start, span_end):
         if len(after) >= max(2, int(0.4 * len(L[last + 1]) + 0.5)):
             take = after[:min(len(after), len(L[last + 1]))]
             times[last + 1] = [max(take[0]["start"], times[last][1]), take[-1]["end"]]
+    # рядки, що майже повністю звучать до або після вибраного шматка, на екран не ставимо
     res = [{"start": max(span_start - 3.0, times[i][0]), "end": times[i][1], "text": lines[i]}
-           for i in sorted(times) if times[i][1] > times[i][0]]
+           for i in sorted(times) if times[i][1] > times[i][0]
+           and times[i][1] > span_start + 0.8 and times[i][0] < span_end - 0.5
+           and min(times[i][1], span_end) - max(times[i][0], span_start) >= 0.5 * (times[i][1] - times[i][0])]
     for k in range(len(res) - 1):            # рядок висить до наступного (але не довше +1.2 с після слів)
         res[k]["end"] = min(max(res[k]["end"], res[k]["start"] + 0.6), res[k + 1]["start"], res[k]["end"] + 1.2) \
             if res[k + 1]["start"] > res[k]["start"] else res[k]["end"]
@@ -2396,6 +2416,7 @@ class Job:
                                                          float(mu.get("end", 30)))
                     job["lyrics_timing"] = timing
                     job["lyrics_ratio"] = round(ratio, 2)
+                    job["lyrics_heard"] = heard          # для «Оновити текст» без нового монтажу
                     ms0 = float(mu.get("start", 0))
                     _log(f"Слова пісні: рядків у тексті {len(lines)}, почуто слів {len(heard)}, у вибраному шматку "
                          f"знайдено рядків {len(timing)}, точність слів {ratio:.0%}: "
@@ -3005,6 +3026,50 @@ def finalize(job, data, text, out, version, plan=None):
     except Exception:
         pass
     return finalize_videos(job, data, videos, plan.get("notes", ""), out, version)
+
+
+def retext(job_dir, st, check=lambda: None, report=lambda f, m: None):
+    """«Оновити текст» без Claude і без нового монтажу: ще раз прив'язує слова пісні (з поточного поля «Слова
+    пісні») до вже почутого співу і заново робить титри з поточним стилем. Повертає результат як після монтажу."""
+    job_dir = Path(job_dir)
+    job = json.loads((job_dir / "job.json").read_text(encoding="utf-8"))
+    cur = json.loads((job_dir / "current_plan.json").read_text(encoding="utf-8"))
+    try:
+        data, _h = load_state(job_dir)
+    except Exception:
+        data = {}
+    mu = job.get("music_info") or job.get("music")
+    if not mu:
+        raise RuntimeError("У цьому монтажі немає пісні — текст пісні нема до чого прив'язувати.")
+    s = job["settings"]
+    for k in ("lyrics", "lyrics_upper", "text_mode", "text_style", "language", "whisper_model"):
+        if k in st:
+            s[k] = st[k]
+    lyr = (s.get("lyrics") or "").strip()
+    if not lyr:
+        raise RuntimeError("Поле «Слова пісні» порожнє.")
+    lines = lyric_lines(lyr)
+    heard = job.get("lyrics_heard")
+    if not heard:
+        report(0.1, "Слухаю спів (на компі, безкоштовно)")
+        ensure_model(s.get("whisper_model", "medium"), lambda f, m: report(0.1, m), check)
+        heard = transcribe_song(mu["path"], mu.get("start", 0), mu.get("end", 30), s.get("whisper_model", "medium"),
+                                s.get("language"), " ".join(dict.fromkeys(lines)), check)
+        job["lyrics_heard"] = heard
+    report(0.6, "Прив'язую рядки")
+    ms0, me0 = float(mu.get("start", 0)), float(mu.get("end", 30))
+    timing, ratio = align_lyrics_segment(lines, heard, ms0, me0)
+    job["lyrics_timing"], job["lyrics_ratio"] = timing, round(ratio, 2)
+    _log(f"Оновити текст: рядків у тексті {len(lines)}, почуто слів {len(heard)}, знайдено рядків {len(timing)}: "
+         + "; ".join(f"{ln['start'] - ms0:.1f}–{ln['end'] - ms0:.1f} с «{ln['text']}»" for ln in timing)[:1500])
+    (job_dir / "job.json").write_text(json.dumps(job, ensure_ascii=False, indent=2), encoding="utf-8")
+    videos = cur["videos"]
+    for v in videos:
+        v.pop("text", None)
+        v.pop("srt", None)
+    res = finalize_videos(job, data, videos, cur.get("notes", ""), job_dir, cur.get("version", 1))
+    res["lyrics_found"] = len(timing)
+    return res
 
 
 def finalize_videos(job, data, videos, notes, out, version):

@@ -245,6 +245,7 @@
         <div class="sw" data-k="song_sync" style="margin-top:8px"><div class="lb">У відео грає цей трек<small>Знято під пісню з колонки — Svit підгонить відео під імпортований трек, щоб губи й рухи збігались</small></div><i class="i up" data-tip="Svit порівнює звук кожного відео з треком і знаходить, яке місце пісні в ньому звучить. Тоді шматки відео стають на таймлайн рівно під той момент пісні.">i</i><div class="tog"></div></div>
         <div class="sw" data-k="lip_auto"><div class="lb">У відео є ліпсінк<small>Svit сам знайде відео, де ти співаєш під трек, поставить їх у синхрон і чергуватиме з вайбовими кадрами</small></div><i class="i up" data-tip="Svit слухає звук кожного відео і шукає в ньому трек. Де знайшов — це ліпсінк: шматки стають рівно в синхрон з піснею. Якщо якесь відео не знайдеться — познач його вручну кнопкою нижче, для позначених Svit слухає уважніше.">i</i><div class="tog"></div></div>
         <div class="liprow"><div class="lb">Ліпсінк-відео вручну<small id="lipinfo">Познач відео, де ти співаєш у кадр — Svit поставить їх у синхрон з треком і чергуватиме з вайбовими кадрами</small></div><button class="btn" onclick="SV.lipOpen()">Вибрати</button></div>
+        <div class="liprow"><div class="lb">Оновити текст на таймлайні<small id="retextinfo">Без Claude і без нового монтажу — $0. Бере поточні слова й стиль і заново ставить титри на останній монтаж (або на відкритий таймлайн Svit)</small></div><button class="btn" id="retextbtn" onclick="SV.retext()">Оновити</button></div>
         <div class="sw" data-k="lyrics_upper"><div class="lb">ВЕЛИКИМИ ЛІТЕРАМИ<small>Інакше — як написано в тексті</small></div><div class="tog"></div></div>
         <div class="subhead" style="margin-top:18px">Субтитри з мови</div>
           <div class="sw" data-k="subtitles"><div class="lb">Субтитри<small>Розпізнана мова з відео (інтерв'ю, влоги) — тим самим стилем, що нижче</small></div><i class="i" data-tip="Потрібне «Слухати слова» на вкладці «Аналіз».">i</i><div class="tog"></div></div>
@@ -904,6 +905,16 @@ const SV = {
   droppedStart(n){ this.st.source_mode="dropped"; this.paint(); $("#matbig").textContent="Додаю…"; $("#matsub").textContent=n+" "+plural(n,"файл","файли","файлів")+" — шукаю в Media Pool"; },
   dropped(list){ this.sources.dropped=list; this.st.source_mode="dropped"; this.paint(); this.renderSources(); this.save();
     this.toast(list.length ? "Додано: "+list.length+" "+plural(list.length,"кліп","кліпи","кліпів") : "Не вдалося додати кліпи") },
+  async retext(){
+    const b=$("#retextbtn"); if(b.disabled) return;
+    b.disabled=true; const old=b.textContent; b.textContent="…";
+    try{
+      this.save();
+      const r=await this.api("retext", this.st);
+      if(!r || r.error) this.toast((r&&r.error)||"Не вдалося оновити текст");
+      else this.toast("Текст оновлено: рядків "+r.found+" · таймлайнів "+r.timelines);
+    } finally { b.disabled=false; b.textContent=old }
+  },
   droppedFail(msg){ this.renderSources(); this.toast(msg) },
   async clearDropped(){ await this.api("clear_dropped"); this.sources.dropped=[]; this.renderSources(); this.save() },
   async togglePin(){ this.onTop=!this.onTop; $("#pin").classList.toggle("on",this.onTop); await this.api("set_on_top",this.onTop);

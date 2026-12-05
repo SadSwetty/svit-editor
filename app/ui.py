@@ -87,7 +87,7 @@ def web_root():
         return src
 UPDATE_REPO = "SadSwetty/svit-editor"   # GitHub: власник/репозиторій, звідки брати оновлення
 RESTART_CODE = 75
-BRIDGE_REV = 31        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
+BRIDGE_REV = 32        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
 URLS = {"keys": "https://platform.claude.com/settings/keys",
         "billing": "https://platform.claude.com/settings/billing",
         "usage": "https://platform.claude.com/usage"}
@@ -826,6 +826,7 @@ class Api:
             result["notes"] = (resp["text_note"] + " " + (result.get("notes") or "")).strip()
         result["timelines"] = resp.get("timelines") or []
         self._last_build = {"plan": result, "layout": st.get("layout", "one"), "timelines": result["timelines"],
+                            "job": str(out),
                             "orig_looks": [v.get("look") for v in result.get("videos", [])]}
         self._save_build(self._last_build)
         result["style"] = self._style_from_settings(st, result)
@@ -880,7 +881,7 @@ class Api:
     def _save_build(self, b):
         try:
             keep = [x for x in self._builds() if not set(x.get("timelines", [])) & set(b.get("timelines", []))]
-            keep.append({k: b[k] for k in ("plan", "layout", "timelines", "orig_looks")})
+            keep.append({k: b[k] for k in ("plan", "layout", "timelines", "orig_looks", "job") if k in b})
             self.BUILDS.write_text(json.dumps(keep[-12:], ensure_ascii=False), encoding="utf-8")
         except Exception as e:
             svlog.log(f"builds.json: {e!r}")
@@ -890,6 +891,44 @@ class Api:
             if tl_name in (b.get("timelines") or []):
                 return b
         return None
+
+    def retext(self, st):
+        """«Оновити текст»: слова пісні й стиль — заново на готовий монтаж, без Claude (безкоштовно)."""
+        try:
+            if self.worker and self.worker.is_alive():
+                return {"error": "Зачекай, поки закінчиться монтаж."}
+            if not self.bridge.ok:
+                return {"error": "Немає зв'язку з DaVinci — відкрий Svit Editor з DaVinci (Workspace → Scripts)."}
+            if self.bridge.stale():
+                return {"error": "Svit Editor оновився — закрий вікно і знову відкрий його з DaVinci (Workspace → Scripts)."}
+            b = None
+            info = self.bridge.send("timeline_info", {}, timeout=20) or {}
+            if info.get("timeline"):
+                b = self._build_for(info["timeline"])
+            b = b or getattr(self, "_last_build", None)
+            if not b:
+                return {"error": "Спершу змонтуй відео з піснею — тоді текст можна оновлювати безкоштовно."}
+            job_dir = b.get("job")
+            if not job_dir and b is getattr(self, "_last_build", None) and self.last:
+                job_dir = str(self.last[0])
+            if not job_dir and (b.get("plan") or {}).get("captions"):
+                job_dir = str(Path(b["plan"]["captions"]).parent)     # монтажі до 1.7.19: папка роботи — там, де підписи
+            if not job_dir or not (Path(job_dir) / "job.json").exists():
+                return {"error": "Цей монтаж зроблено старою версією — текст для нього оновити не вийде. "
+                                 "Наступні монтажі вже можна буде оновлювати."}
+            stx = dict(st or {})
+            if stx.get("lyrics_upper") is not None:
+                stx["lyrics_upper"] = bool(stx["lyrics_upper"])
+            res = engine.retext(job_dir, stx)
+            resp = self.bridge.send("retext", {"plan": res, "layout": b.get("layout", "one"),
+                                               "timelines": b.get("timelines") or []}, timeout=300)
+            if not resp or not resp.get("ok"):
+                return {"error": (resp or {}).get("error", "DaVinci не зміг оновити текст.")}
+            return {"ok": True, "found": res.get("lyrics_found", 0), "timelines": resp.get("timelines", 0),
+                    "note": resp.get("text_note", "")}
+        except Exception as e:      # noqa: BLE001
+            svlog.log(f"Оновити текст: {e!r}")
+            return {"error": str(e)}
 
     # Живе налаштування: кожна зміна повзунка ставиться в чергу; якщо DaVinci ще оновлює попередню —
     # її перериваємо (style_gen) і одразу беремо найсвіжішу. «Перебудова» не губиться, поки не завершиться.

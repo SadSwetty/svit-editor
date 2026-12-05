@@ -62,7 +62,7 @@ try:
     BRIDGE_VERSION = (HOME / "VERSION").read_text().strip()
 except Exception:
     BRIDGE_VERSION = "?"
-BRIDGE_REV = 31      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
+BRIDGE_REV = 32      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
 SCRIPT_PATH = SCRIPTS_DIR / "Svit Editor.py"
 LOG_PATH = LOG_DIR / ("davinci_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
 SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "4:3": (1440, 1080),
@@ -2838,6 +2838,63 @@ def is_svit_timeline(tl):
     return False
 
 
+def retext(sess, data):
+    """«Оновити текст»: на готових таймлайнах монтажу прибирає старий текст (доріжка «Svit Text») і ставить новий.
+    Відео, зуми й ефекти не чіпає."""
+    TEXT_STATE["note"] = ""
+    project = sess.project
+    mp = project.GetMediaPool()
+    plan = data["plan"]
+    names = list(data.get("timelines") or [])
+    by_name = {}
+    for i in range(1, (project.GetTimelineCount() or 0) + 1):
+        t = project.GetTimelineByIndex(i)
+        if t:
+            by_name[t.GetName()] = t
+    videos = plan.get("videos") or []
+    if data.get("layout") == "one":
+        jobs = [(by_name.get(names[0]), plan.get("text_all"))] if names else []
+    else:
+        jobs = [(by_name.get(n), v.get("text")) for n, v in zip(names, videos)]
+    jobs = [j for j in jobs if j[0] is not None]
+    if not jobs:
+        raise RuntimeError("Не знайшов таймлайни цього монтажу в DaVinci (можливо, їх перейменували або видалили).")
+    tpl = None
+    if any("tp" in (items or [{}])[0] for _, items in jobs if items):
+        tpl = find_title_template(mp, verbose=False)
+    done = 0
+    for tl, items in jobs:
+        project.SetCurrentTimeline(tl)
+        removed = 0
+        for idx in range((tl.GetTrackCount("video") or 1), 1, -1):
+            try:
+                if tl.GetTrackName("video", idx) != "Svit Text":
+                    continue
+                its = tl.GetItemListInTrack("video", idx) or []
+                if its:
+                    tl.DeleteClips(its)
+                    removed += len(its)
+                try:
+                    tl.DeleteTrack("video", idx)
+                except Exception:
+                    pass
+            except Exception as e:
+                L("  «%s»: не вдалося прибрати старий текст: %s" % (tl.GetName(), e))
+        try:                       # запасні субтитри DaVinci теж прибираємо, щоб не було двох текстів
+            for idx in range(1, (tl.GetTrackCount("subtitle") or 0) + 1):
+                its = tl.GetItemListInTrack("subtitle", idx) or []
+                if its:
+                    tl.DeleteClips(its)
+                    removed += len(its)
+        except Exception:
+            pass
+        L("Оновити текст «%s»: прибрано %d старих титрів, нових рядків %d" % (tl.GetName(), removed, len(items or [])))
+        if items:
+            place_text(sess, mp, tl, items, plan.get("text_anim"), tpl)
+            done += 1
+    return {"ok": True, "timelines": done, "text_note": TEXT_STATE["note"]}
+
+
 def build(sess, data):
     TEXT_STATE["note"] = ""
     project = sess.project
@@ -3047,6 +3104,8 @@ def main():
                         sess.respond(cid, build(sess, data))
                     elif cmd == "restyle":
                         sess.respond(cid, restyle(sess, data))
+                    elif cmd == "retext":
+                        sess.respond(cid, retext(sess, data))
                     elif cmd == "textplus_status":
                         sess.respond(cid, textplus_status(sess))
                     elif cmd == "timeline_info":
