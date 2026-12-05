@@ -1183,7 +1183,7 @@ class Api:
                 dst = dst.with_suffix(".zip")
             day = time.time() - 36 * 3600
             files = []
-            for pat in ("ui_*.log", "trace_*.log", "davinci_*.log", "davtrace_*.log", "subs_*.log"):
+            for pat in ("ui_*.log*", "trace_*.log*", "davinci_*.log*", "davtrace_*.log*", "subs_*.log*"):
                 fs = sorted(svlog.LOG_DIR.glob(pat), key=lambda q: q.stat().st_mtime)
                 files += [f for f in fs[-6:] if f.stat().st_mtime >= day] or fs[-1:]
             with zipfile.ZipFile(str(dst), "w", zipfile.ZIP_DEFLATED) as z:

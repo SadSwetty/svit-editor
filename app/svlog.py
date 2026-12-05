@@ -19,7 +19,6 @@ import plat
 
 HOME = Path.home() / ".svit-editor"
 LOG_DIR = HOME / "logs"
-KEEP = 40                      # скільки останніх файлів журналу тримати
 
 _lock = threading.Lock()
 _file = None
@@ -61,19 +60,109 @@ def _write_raw(s):
             pass
 
 
-def _prune():
+KEEP_SESSIONS = 10                     # журнали скількох останніх запусків тримати
+PREFIXES = ("ui_", "trace_", "davinci_", "davtrace_", "subs_", "Svit Editor звіт")
+TRACE_MAX = 40 * 1024 * 1024           # детальний журнал одного запуску: понад це — у стиснуті частини
+
+
+def _kind(p):
+    for pr in PREFIXES:
+        if p.name.startswith(pr):
+            return pr
+    return None
+
+
+def _gzip(p):
+    """Старий журнал → .gz (текст стискається в 10–20 разів)."""
+    import gzip
+    import shutil
     try:
-        files = sorted(LOG_DIR.glob("*"), key=lambda p: p.stat().st_mtime)
-        for p in files[:-KEEP]:
-            p.unlink()
+        with open(str(p), "rb") as fi, gzip.open(str(p) + ".gz", "wb", compresslevel=6) as fo:
+            shutil.copyfileobj(fi, fo)
+        p.unlink()
+        return True
+    except Exception:
+        try:
+            Path(str(p) + ".gz").unlink()
+        except Exception:
+            pass
+        return False
+
+
+def _prune(version="?"):
+    """Прибирання журналів при запуску:
+    • нова версія Svit — видаляємо всі журнали старих версій (крім щойно відкритого журналу DaVinci);
+    • далі — тримаємо журнали лише 10 останніх запусків кожного виду, а всі, крім найсвіжішого, стискаємо."""
+    freed, n = 0, 0
+    try:
+        files = [p for p in LOG_DIR.iterdir() if p.is_file() and not p.name.startswith(".")]
+    except Exception:
+        return
+    groups = {}
+    for p in files:
+        k = _kind(p)
+        if k:
+            groups.setdefault(k, []).append(p)
+    for k in groups:
+        groups[k].sort(key=lambda q: q.stat().st_mtime)
+    try:                                     # службові папки зв'язку з DaVinci (cmd/resp) старих запусків
+        import shutil
+        ss = sorted((p for p in (HOME / "session").iterdir() if p.is_dir()), key=lambda q: q.name)
+        for p in ss[:-KEEP_SESSIONS]:
+            shutil.rmtree(str(p), ignore_errors=True)
     except Exception:
         pass
+    marker = LOG_DIR / ".version"
+    try:
+        old_ver = marker.read_text(encoding="utf-8").strip()
+    except Exception:
+        old_ver = None
+    now = time.time()
+    if old_ver != version:
+        for k, fs in groups.items():
+            for p in fs:
+                live = p is fs[-1] and now - p.stat().st_mtime < 600     # DaVinci-частина щойно почала писати
+                if live:
+                    continue
+                try:
+                    sz = p.stat().st_size
+                    p.unlink()
+                    freed += sz
+                    n += 1
+                except Exception:
+                    pass
+        try:
+            marker.write_text(str(version), encoding="utf-8")
+        except Exception:
+            pass
+        return ("Нова версія: видалено старих журналів %d (%.1f МБ)" % (n, freed / 1e6)) if n else None
+    for k, fs in groups.items():
+        sess = {}
+        for p in fs:                         # частини одного запуску (trace_…_part2.log.gz) — один запуск
+            key = p.name.split(".")[0].split("_part")[0]
+            sess.setdefault(key, []).append(p)
+        keys = sorted(sess, key=lambda q: max(x.stat().st_mtime for x in sess[q]))
+        keep = KEEP_SESSIONS - 1 if k in ("ui_", "trace_") else KEEP_SESSIONS   # +1 — журнал, що зараз відкриється
+        for key in keys[:-keep]:
+            for p in sess[key]:
+                try:
+                    sz = p.stat().st_size
+                    p.unlink()
+                    freed += sz
+                    n += 1
+                except Exception:
+                    pass
+        for key in keys[-KEEP_SESSIONS:-1]:  # старші запуски — стиснуті (найсвіжіший може ще писатись)
+            for p in sess[key]:
+                if p.suffix == ".log" and now - p.stat().st_mtime > 120:
+                    _gzip(p)
+    return ("Прибрав журнали старших запусків: %d файлів (%.1f МБ)" % (n, freed / 1e6)) if n else None
 
 
 def setup(version="?"):
     global _file, path
     LOG_DIR.mkdir(parents=True, exist_ok=True)
-    _prune()
+    msg = _prune(version)
     path = LOG_DIR / ("ui_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
     _file = open(str(path), "a", encoding="utf-8")
     global _tfile, tpath
@@ -96,6 +185,8 @@ def setup(version="?"):
         threading.excepthook = lambda a: hook(a.exc_type, a.exc_value, a.exc_traceback)
     log("Svit Editor %s · %s · %s · Python %s" % (version, plat.os_name(), platform.machine(),
                                                   sys.version.split()[0]))
+    if msg:
+        log(msg)
     return path
 
 
@@ -112,6 +203,34 @@ tpath = None
 _tlock = threading.Lock()
 
 
+_tsize = [0, 1]
+
+
+def _rotate():
+    """Детальний журнал перевалив за 40 МБ: поточну частину — в стиснуту trace_…_partN.log.gz,
+    з частин тримаємо дві останні (разом з поточною — до ~50 МБ на запуск)."""
+    global _tfile
+    try:
+        _tfile.close()
+        _tsize[1] += 1
+        part = tpath.with_name(tpath.stem + "_part%d.log" % (_tsize[1] - 1))
+        os.replace(str(tpath), str(part))
+        _tfile = open(str(tpath), "a", encoding="utf-8")
+        _tsize[0] = 0
+
+        def bg():
+            _gzip(part)
+            olds = sorted(tpath.parent.glob(tpath.stem + "_part*.log.gz"), key=lambda q: q.stat().st_mtime)
+            for q in olds[:-2]:
+                try:
+                    q.unlink()
+                except Exception:
+                    pass
+        threading.Thread(target=bg, daemon=True).start()
+    except Exception:
+        pass
+
+
 def trace(msg):
     if _tfile is None:
         return
@@ -121,6 +240,9 @@ def trace(msg):
         try:
             _tfile.write(line)
             _tfile.flush()
+            _tsize[0] += len(line) * 2
+            if _tsize[0] > TRACE_MAX:
+                _rotate()
         except Exception:
             pass
 

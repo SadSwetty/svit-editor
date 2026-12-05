@@ -73,6 +73,7 @@ SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "4:3": 
 
 TRACE_PATH = LOG_DIR / ("davtrace_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
 _TRF = [None]
+_TSZ = [0]
 
 
 def T(msg):
@@ -83,8 +84,19 @@ def T(msg):
             LOG_DIR.mkdir(parents=True, exist_ok=True)
             _TRF[0] = open(str(TRACE_PATH), "a", encoding="utf-8")
         t = time.time()
-        _TRF[0].write("[%s.%03d] %s\n" % (time.strftime("%H:%M:%S", time.localtime(t)), int(t * 1000) % 1000, msg))
+        line = "[%s.%03d] %s\n" % (time.strftime("%H:%M:%S", time.localtime(t)), int(t * 1000) % 1000, msg)
+        _TRF[0].write(line)
         _TRF[0].flush()
+        _TSZ[0] += len(line) * 2
+        if _TSZ[0] > 30 * 1024 * 1024:        # понад 30 МБ — попередня частина одна, стара видаляється
+            _TRF[0].close()
+            part = TRACE_PATH.with_name(TRACE_PATH.stem + "_part1.log")
+            try:
+                os.replace(str(TRACE_PATH), str(part))
+            except Exception:
+                pass
+            _TRF[0] = open(str(TRACE_PATH), "a", encoding="utf-8")
+            _TSZ[0] = 0
     except Exception:
         pass
 
