@@ -1917,15 +1917,33 @@ def _cadence_repeat(lines, run, times, span_start, span_end, bar_len):
         blk = [k for k in times if any(norm(lines[k]) == norm(lines[r]) for r in run)]
         first = min(times[k][0] for k in blk)
         last_end = max(times[k][1] for k in times)
-        period = max(starts[-1] - first + step, last_end - first + 0.3)
+        lo = starts[-1] - first + 0.8 * step              # раніше повтор почати не може
+        raw = max(starts[-1] - first + step, last_end - first)
+        period = max(raw, lo)
         if bar_len and bar_len > 0.3:
-            period = math.ceil(period / bar_len - 0.15) * bar_len
+            # пісні складаються з фраз по 4 / 8 тактів: повтор приспіву починається через ціле число фраз,
+            # а остання нота першого разу часто тягнеться до самого повтору (Whisper ставить її кінець пізно)
+            nb = raw / bar_len
+            k4 = max(4, int(round(nb / 4.0)) * 4)
+            k = k4 if abs(k4 - nb) <= 1.5 else max(2, int(round(nb / 2.0)) * 2)
+            while k * bar_len < lo:
+                k += 2
+            period = k * bar_len
         o = period
         new = {k: [times[k - d][0] + o, times[k - d][1] + o] for k in run}
         inside = {k: v for k, v in new.items() if v[0] < span_end - 0.8 and v[1] > span_start + 0.8}
-        clash = any(not (ne[1] <= t[0] + 0.05 or ne[0] >= t[1] - 0.05) for ne in inside.values() for t in times.values())
-        if inside and not clash:
-            _log(f"Слова пісні: повтор не почуто — ставлю {len(inside)} рядків за темпом першого разу (+{o:.1f} с)")
+        if not inside:
+            continue
+        ns = min(v[0] for v in inside.values())
+        trim = {t: ns for t, v in times.items() if v[0] + 0.6 < ns < v[1]}   # тягнуту ноту обрізаємо на повторі
+        tt = {t: [v[0], trim.get(t, v[1])] for t, v in times.items()}
+        clash = any(not (ne[1] <= t[0] + 0.05 or ne[0] >= t[1] - 0.05) for ne in inside.values() for t in tt.values())
+        if not clash:
+            for t, e in trim.items():
+                times[t][1] = e
+            inside = {k: [times[k - d][0] + o, times[k - d][1] + o] for k in inside}    # той самий темп, що й після обрізки
+            _log(f"Слова пісні: повтор не почуто — ставлю {len(inside)} рядків через {period:.2f} с після початку першого разу"
+                 + (f" ({int(round(period / bar_len))} тактів по {bar_len:.3f} с)" if bar_len and bar_len > 0.3 else ""))
             return (0, inside, o)
     return None
 
@@ -2174,9 +2192,9 @@ def align_lyrics_segment(lines, heard, span_start, span_end, bar_len=None, split
            and times[i][1] > span_start + 0.8 and times[i][0] < span_end - 0.5
            and min(times[i][1], span_end) - max(times[i][0], span_start) >= 0.5 * (times[i][1] - times[i][0])]
     res.sort(key=lambda r: r["start"])      # однакові рядки (повтори) могли стати не в порядку номерів
-    res = _hold_lines(res, span_end)
-    if split:
+    if split:                 # спершу ділимо за часом самого співу, потім тримаємо текст до наступного титру
         res = _split_halves(res)
+    res = _hold_lines(res, span_end)
     words_placed = sum(len(L[i]) for i in placed) or 1
     ratio = sum(placed[i][1] for i in placed) / float(words_placed)
     _tblock("СЛОВА ПІСНІ: результат",

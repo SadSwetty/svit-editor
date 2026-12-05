@@ -245,6 +245,29 @@ def latest(prefix):
         return None
 
 
+def _last_blocks(p, titles, limit=20000):
+    """Останні блоки «===== назва …» … «===== кінець: …» з детального журналу — щоб у звіт потрапили
+    почуті слова пісні й відповідь Claude, навіть якщо вони давно вийшли за «хвіст» журналу."""
+    try:
+        lines = Path(p).read_text(encoding="utf-8", errors="ignore").splitlines()
+    except Exception:
+        return ""
+    out = []
+    for t in titles:
+        st = None
+        for i in range(len(lines) - 1, -1, -1):
+            if ("===== " + t) in lines[i] and "кінець:" not in lines[i]:
+                st = i
+                break
+        if st is None:
+            continue
+        en = st
+        while en < len(lines) - 1 and "===== кінець:" not in lines[en]:
+            en += 1
+        out.append("\n".join(lines[st:en + 1])[:limit])
+    return "\n\n".join(out)
+
+
 def report(title, error="", details="", extra=None, open_it=True):
     """Збирає звіт про збій у текстовий файл і відкриває його. Повертає шлях."""
     LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -271,6 +294,9 @@ def report(title, error="", details="", extra=None, open_it=True):
     if dv:
         parts += ["", "--- ЖУРНАЛ DAVINCI (%s) ---" % dv.name, _tail(dv, 700)]
     if tpath:
+        bl = _last_blocks(tpath, ("СЛОВА ПІСНІ: вхід", "СЛОВА ПІСНІ: результат", "ВІДПОВІДЬ CLAUDE"))
+        if bl:
+            parts += ["", "--- ОСТАННІ СЛОВА ПІСНІ Й ВІДПОВІДЬ CLAUDE (з детального журналу) ---", bl]
         parts += ["", "--- ДЕТАЛЬНИЙ ЖУРНАЛ ВІКНА (%s, останні 1500 рядків; повний файл — у папці журналів) ---"
                   % tpath.name, _tail(tpath, 1500)]
     dt = latest("davtrace")
