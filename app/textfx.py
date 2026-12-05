@@ -59,6 +59,7 @@ UK_CHARS = "АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯа
 LAT_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 CYR_BASE = "АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЬЮЯабвгдежзийклмнопрстуфхцчшщьюя"   # кирилиця без і, ї, є, ґ
 # укр. літера, якої немає в шрифті → схожа латинська (чи російська) з того ж шрифту
+APOS = "ʼ’‘'`"
 UK_SUBST = {"і": "i", "І": "I", "ї": "ï", "Ї": "Ï", "ґ": "г", "Ґ": "Г"}
 _FIX = {}
 
@@ -69,12 +70,15 @@ def fix_uk(text, path):
         return text
     have = _FIX.get(path)
     if have is None:
-        have = _cmap_has(path, "".join(UK_SUBST) + "".join(UK_SUBST.values()) + "iI")
+        have = _cmap_has(path, "".join(UK_SUBST) + "".join(UK_SUBST.values()) + "iI" + APOS)
         _FIX[path] = have if have is not None else False
     if not have:
         return text
     out = []
     for ch in text:
+        if ch in APOS and ord(ch) not in have:      # апостроф (ʼ ’ ' …): беремо той, що є у шрифті
+            out.append(next((a for a in "’ʼ'" if ord(a) in have), ch))
+            continue
         if ch in UK_SUBST and ord(ch) not in have:
             sub = UK_SUBST[ch]
             if ord(sub) not in have and ch in "їЇ":

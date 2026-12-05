@@ -63,7 +63,7 @@ try:
     BRIDGE_VERSION = (HOME / "VERSION").read_text().strip()
 except Exception:
     BRIDGE_VERSION = "?"
-BRIDGE_REV = 39      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
+BRIDGE_REV = 40      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
 SCRIPT_PATH = SCRIPTS_DIR / "Svit Editor.py"
 LOG_PATH = LOG_DIR / ("davinci_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
 SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "4:3": (1440, 1080),
@@ -159,7 +159,15 @@ class Watch:
         self.moving = 0
         self.play_from = None
 
-    def snap(self, resolve):
+    def snap(self, resolve, light=False):
+        if light and self.prev:         # іде відтворення — лише курсор, щоб не смикати DaVinci
+            d = dict(self.prev)
+            try:
+                tl = resolve.GetProjectManager().GetCurrentProject().GetCurrentTimeline()
+                d["tc"] = tl.GetCurrentTimecode() if tl else None
+            except Exception:
+                pass
+            return d
         d = {}
         pm = resolve.GetProjectManager()
         pr = pm.GetCurrentProject() if pm else None
@@ -281,9 +289,11 @@ class Watch:
         _TQ[0] = True
         try:
             t0 = time.time()
-            d = self.snap(resolve)
+            d = self.snap(resolve, light=self.moving >= 1 and not quiet)
             took = time.time() - t0
-            self.every = 2.0 if took < 0.4 else min(10.0, 2.0 + took * 8)
+            self.every = 3.0 if took < 0.15 else min(15.0, 3.0 + took * 20)
+            if took > 0.3:
+                T("стеження за DaVinci: знімок %.0f мс — наступний через %.0f с" % (took * 1000, self.every))
             if self.prev is not None and not quiet:
                 lines = self.diff(self.prev, d)
                 for ln in lines[:25]:
@@ -1071,6 +1081,8 @@ _OFX_LOGGED = set()
 OFX_PARAMS = {
     # тряска без обертання й зуму, лише легке зміщення
     "shake": {"RAmpl": 0.0, "ZAmpl": 0.0},
+    # Analog Damage: без «телевізійної» розгортки й темних кутів кінескопа — це вони давали чорні рамки по краях
+    "analog": {"scanIsEnabled": 0, "telecineVignetting": 0.0, "telecineShutterWeave": 0.0},
 }
 
 
@@ -1317,7 +1329,7 @@ def add_look(comp, chain, cur, name, m, lut_ok=False, a=0.0, b=100.0):
         elif key == "grain":
             continue                                   # зерно — окремим вузлом SvGrain
         elif key == "vignette":
-            bl = min(1.0, p.get("vig", 0.3) * 1.3 * m)
+            bl = min(0.55, p.get("vig", 0.3) * 0.8 * m)    # м'яка віньєтка, без чорної рамки
         if bl > 0.02 and ofx_node(comp, chain, cur, key, bl):
             used.append(key)
             if key == "prism":
@@ -2849,7 +2861,7 @@ def setup_title(ti, tp, anim, n, label):
     return ", ".join(how)
 
 
-_EF = [0]          # на скільки кадрів DaVinci вкорочує титр з Media Pool (вимірюємо на першому титрі)
+_RT = [1.0]        # кадрів таймлайну на кадр шаблону Text+ (шаблон може мати іншу частоту кадрів)
 
 
 def place_titles(sess, mp, tl, items, anim, tpl, track=None):
@@ -2871,6 +2883,11 @@ def place_titles(sess, mp, tl, items, anim, tpl, track=None):
     fps = timeline_fps(tl)
     t0 = tl.GetStartFrame()
     ok, shown = 0, 0
+    try:                    # частота шаблону Text+ — з Media Pool; точне співвідношення доміряємо на першому титрі
+        tf = float(str(tpl.GetClipProperty("FPS") or "").split()[0])
+        _RT[0] = fps / tf if tf > 1 else 1.0
+    except Exception:
+        _RT[0] = 1.0
     for layer in layers:
         lit = [it for it in items if int(it.get("layer", 0)) == layer]
         lit.sort(key=lambda it: it["start"])
@@ -2882,7 +2899,8 @@ def place_titles(sess, mp, tl, items, anim, tpl, track=None):
                 n = min(n, t0 + int(round(lit[i + 1]["start"] * fps)) - rec)
             if n < 2:
                 continue
-            res = mp.AppendToTimeline([{"mediaPoolItem": tpl, "startFrame": 0, "endFrame": n - 1 + _EF[0],
+            src = max(1, int(round(n / _RT[0])))
+            res = mp.AppendToTimeline([{"mediaPoolItem": tpl, "startFrame": 0, "endFrame": src - 1,
                                         "trackIndex": tracks[layer], "recordFrame": rec}]) or []
             if not res:
                 L("  титр «%s» не став на таймлайн" % it.get("text", "")[:20])
@@ -2891,15 +2909,18 @@ def place_titles(sess, mp, tl, items, anim, tpl, track=None):
                 got = int(res[0].GetEnd()) - int(res[0].GetStart())
             except Exception:
                 got = n
-            if got < n:      # DaVinci поставив титр коротшим (між титрами з'являлись дірки) — підганяємо
-                add = n - got
-                L("  титр коротший на %d кадр(и) (%d замість %d) — ставлю заново довшим" % (add, got, n))
+            if got != n and got > 0:
+                # частота кадрів шаблону Text+ у Media Pool ≠ частоті таймлайну (напр. 60 і 25): DaVinci рахує
+                # endFrame у кадрах шаблону — міряємо співвідношення і ставимо заново
+                _RT[0] = float(got) / src
+                src2 = max(1, int(round(n / _RT[0])))
+                L("  титр %d кадрів замість %d: шаблон Text+ має іншу частоту кадрів (×%.3f) — ставлю заново"
+                  % (got, n, _RT[0]))
                 try:
                     tl.DeleteClips(res, False)
                 except Exception:
                     pass
-                _EF[0] += add
-                res = mp.AppendToTimeline([{"mediaPoolItem": tpl, "startFrame": 0, "endFrame": n - 1 + _EF[0],
+                res = mp.AppendToTimeline([{"mediaPoolItem": tpl, "startFrame": 0, "endFrame": src2 - 1,
                                             "trackIndex": tracks[layer], "recordFrame": rec}]) or []
                 if not res:
                     continue
