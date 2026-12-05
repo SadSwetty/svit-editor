@@ -476,6 +476,31 @@ def _dhash(jpg):
     return bits
 
 
+def dedupe_frames(fr, thr=5, keep_every=8.0, min_keep=3):
+    """Прибирає кадри, майже однакові з попереднім показаним (статичний план, той самий ракурс):
+    Claude нічого нового з них не дізнається, а платимо за кожен. Лишаємо хоча б кадр раз на keep_every с."""
+    if len(fr) <= min_keep:
+        return fr
+    out, last_h, last_t = [], None, -1e9
+    for t, j in fr:
+        try:
+            h = _dhash(j)
+        except Exception:
+            out.append((t, j))
+            continue
+        if last_h is not None and bin(h ^ last_h).count("1") <= thr and t - last_t < keep_every:
+            continue
+        out.append((t, j))
+        last_h, last_t = h, t
+    if len(out) < min_keep:
+        step = max(1, len(fr) // min_keep)
+        out = fr[::step][:min_keep]
+    return out
+
+
+_DEDUP = {"in": 0, "out": 0}
+
+
 def visual_groups(sources, frames, thr=11):
     """Групи джерел, що знімають те саме (схожі кадри за перцептивним хешем). {id: № групи}."""
     hs = {}
@@ -621,7 +646,7 @@ def estimate(sources_total_sec, n_sources, settings, n_shots, n_refs=0):
     nv = settings.get("num_videos_n") or 5
     vid_len = {"fast": 30, "normal": 45, "slow": 120}.get(settings.get("pace", "normal"), 45)
     segs = vid_len / SEG_LEN.get(settings.get("pace", "normal"), 4.5)
-    tout = 800 + nv * int(250 + segs * 60)
+    tout = 800 + nv * int(250 + segs * 60) + think_est(settings)
     model = settings.get("model", "claude-sonnet-5-5")
     cost = price_of(model, tin, tout)
     if story:   # окремий прохід «сенсу»: усі розшифровки + сюжет у відповідь
@@ -710,6 +735,11 @@ SYSTEM_PROMPT = """Ти — досвідчений монтажер відео �
 - Межі шматків не мають різати слово чи фразу посередині, якщо автор не просить інакше.
 - Перший шматок кожного відео має чіпляти з першої секунди.
 - Не повторюй той самий момент у різних відео, якщо автор не просить.
+- КІЛЬКА ВІДЕО — це різні версії, а не той самий ролик з перестановкою кадрів. Перш ніж писати план, розподіли
+  джерела між відео: у кожного свій «герой» (джерело чи група схожих, на якому тримається ролик), своя зачіпка
+  (перший шматок) і своя кульмінація (шматок на дропі / найвищій енергії). Найсильніший кадр матеріалу може бути
+  акцентом лише в ОДНОМУ відео; в інших він або не з'являється, або стоїть у другорядному місці. Різні відео
+  можуть мати різну ідею (наприклад: одне — про сцену, друге — про зал, третє — про деталі й світло).
 - Таймкоди мають бути в межах тривалості джерела.
 
 Якщо є МУЗИКА — монтаж іде під трек:
@@ -879,7 +909,7 @@ def story_pass(client, model, job, data, check, on_progress):
         try:
             r = client.messages.create(model=model, max_tokens=20000, system=STORY_SYSTEM,
                                        messages=[{"role": "user", "content": story_input(job, data)}],
-                                       extra_body={"output_config": {"effort": "medium"}})
+                                       extra_body={"output_config": {"effort": _EFFORT[0]}})
             res["r"] = r
         except Exception as e:      # noqa: BLE001
             res["e"] = e
@@ -1031,6 +1061,7 @@ def retake_text(segs):
 
 def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_videos=None):
     s = job["settings"]
+    _DEDUP.update({"in": 0, "out": 0})
     head = [
         f"ЗАПИТ АВТОРА:\n{job['prompt'].strip() or '(порожній — зроби найкращі короткі відео)'}",
         "",
@@ -1070,7 +1101,10 @@ def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_video
             parts.append("Енергія звуку (цифра = 1 секунда):")
             parts.append(energy_text(d["energy"]))
         content.append({"type": "text", "text": "\n".join(parts)})
-        fr = frames.get(src["id"], [])[::frame_step]
+        fr0 = frames.get(src["id"], [])
+        fr = dedupe_frames(fr0)[::frame_step]
+        _DEDUP["in"] += len(fr0)
+        _DEDUP["out"] += len(fr)
         for i0 in range(0, len(fr), 4):
             chunk = fr[i0:i0 + 4]
             content.append({"type": "text", "text": f"Кадри джерела {src['id']} (зліва направо, згори вниз): "
@@ -1609,10 +1643,97 @@ def fit_length(segs, target, job, used, title=""):
     return segs
 
 
+_CONTENT_IDX = (0, 1, 3, 4, 5, 6, 7)     # що «з кадру» в компактному шматку: джерело, момент, крупність, зум, панорама
+
+
+def _climax_beat(mus):
+    """Удар найвищої енергії фрагмента (згладжено на такт) — там у кожному ролику акцент."""
+    en = [float(e or 0) for e in (mus or {}).get("energy") or []]
+    if len(en) < 4:
+        return None
+    sm = [sum(en[max(0, i - 2): i + 2]) for i in range(len(en))]
+    return max(range(len(sm)), key=lambda i: sm[i])
+
+
+def diversify_videos(plan, job):
+    """Кілька відео — різні версії: у кожного своя зачіпка (перший кадр) і своя кульмінація.
+    Якщо Claude поставив той самий об'єкт (джерело чи групу схожих) на ці місця в кількох відео, міняємо
+    його місцями з іншим кадром того ж ролика. Під музику міняємо лише вміст (джерело, момент, кадрування),
+    а ритм — скільки ударів і де склейки — лишається як у Claude."""
+    vids = [v for v in plan.get("videos", []) if isinstance(v.get("segments"), list)]
+    if len(vids) < 2:
+        return 0
+    mus = job.get("music_info")
+    music = mus is not None
+    sync = job.get("sync") or {}
+    climax = _climax_beat(mus) if music else None
+    used_keys, n_swaps = set(), 0
+    for v in vids:
+        segs = v["segments"]
+        idx = [k for k, x in enumerate(segs) if isinstance(x, (list, tuple)) or (isinstance(x, dict) and "source" in x)]
+        if len(idx) < 3:
+            continue
+
+        def as_d(x):
+            return seg_from_list(x, music) if isinstance(x, (list, tuple)) else x
+
+        def key(k):
+            return _vkey(job, int(_f(as_d(segs[k]).get("source"), 1)))
+
+        def synced(k):
+            return str(int(_f(as_d(segs[k]).get("source"), 1))) in sync
+        keys_pos = [idx[0]]
+        if climax is not None:
+            pos = 0
+            for k in idx:
+                nb = max(1, int(round(_f(as_d(segs[k]).get("beats"), 2))))
+                if pos <= climax < pos + nb:
+                    if k not in keys_pos:
+                        keys_pos.append(k)
+                    break
+                pos += nb
+        mine = []
+        for kp in keys_pos:
+            if synced(kp) or key(kp) not in used_keys:
+                mine.append(key(kp))
+                continue
+            nb = lambda k: {key(m) for m in (idx[idx.index(k) - 1] if idx.index(k) > 0 else None,
+                                              idx[idx.index(k) + 1] if idx.index(k) + 1 < len(idx) else None)
+                            if m is not None and m != kp}
+            cands = [k for k in idx if k not in keys_pos and not synced(k) and key(k) not in used_keys
+                     and key(k) not in nb(kp) and key(kp) not in nb(k)]
+            if not cands:
+                mine.append(key(kp))
+                continue
+            j = min(cands, key=lambda k: abs(k - kp))
+            a, b = segs[kp], segs[j]
+            if music and isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+                a, b = list(a) + [None] * (11 - len(a)), list(b) + [None] * (11 - len(b))
+                for f in _CONTENT_IDX:
+                    a[f], b[f] = b[f], a[f]
+                segs[kp], segs[j] = a, b
+            elif music and isinstance(a, dict) and isinstance(b, dict):
+                for f in ("source", "start", "shot", "zoom", "zoom_end", "pan_x", "pan_y"):
+                    a[f], b[f] = b.get(f), a.get(f)
+            else:
+                segs[kp], segs[j] = b, a
+            n_swaps += 1
+            mine.append(key(kp))
+        used_keys.update(mine)
+    if n_swaps:
+        _log(f"Різні ролики: {n_swaps} разів той самий кадр стояв на зачіпці чи кульмінації в кількох відео — "
+             f"переставив на інші кадри")
+    return n_swaps
+
+
 def clean_plan(plan, job, data, prev_videos=None):
     videos, used = [], {}
     s = job.get("settings", {})
     rot = plan_rotation(plan, job)
+    try:
+        diversify_videos(plan, job)
+    except Exception as e:      # noqa: BLE001
+        _log(f"Різні ролики: {e!r}")
     for n, v in enumerate(plan.get("videos", [])):
         segs = clean_segments(v.get("segments", []), job, data, used)
         if not job.get("music_info") and s.get("target_sec"):
@@ -2160,6 +2281,7 @@ class Job:
     def run(self):
         job, s = self.job, self.s
         cfg = load_cfg()
+        _log(f"Глибина роздумів Claude: {set_effort(s)}")
         self.report("prepare", 0.5, "Готуюсь до аналізу")
         n = len(job["sources"])
 
@@ -2355,7 +2477,9 @@ class Job:
                 break
             seg_window = 20 if not seg_window else seg_window * 2
             frame_step *= 2
-        est_out = 800 + 900 * 5 + THINK_EST   # сам план + роздуми моделі
+        if _DEDUP["in"]:
+            _log(f"Кадри для Claude: {_DEDUP['out']} з {_DEDUP['in']} (майже однакові підряд не надсилаю)")
+        est_out = 800 + 900 * 5 + think_est(s)   # сам план + роздуми моделі
         if tin:
             self.report("plan", 0.05, "Монтую",
                         tokens_in=tin, cost_estimate=price_of(model, tin, est_out))
@@ -2542,9 +2666,21 @@ def usage_cost(model, u):
 # Ліміт відповіді Claude (токени). Моделі 5.5 спершу «думають», і ці роздуми теж рахуються
 # в ліміт — тому запас великий, а глибину роздумів тримаємо помірною через effort.
 MAX_OUT = 64000
-PLAN_EFFORT = "medium"   # перша спроба: розумно, але без роздумів на всі 64K
+PLAN_EFFORT = "medium"   # «Ретельніше думати»: розумно, але без роздумів на всі 64K
 RETRY_EFFORT = "low"     # повтор: майже без роздумів, одразу план
 THINK_EST = 12000        # орієнтовні роздуми на effort=medium — для оцінки ціни
+THINK_EST_LOW = 4000     # роздуми на effort=low (типовий режим — роздуми були ~половиною ціни монтажу)
+_EFFORT = [PLAN_EFFORT]
+
+
+def set_effort(settings):
+    """Глибина роздумів Claude для цього запуску: типово low (дешевше), «Ретельніше думати» — medium."""
+    _EFFORT[0] = "medium" if (settings or {}).get("think_deep") else "low"
+    return _EFFORT[0]
+
+
+def think_est(settings=None):
+    return THINK_EST if (settings or {}).get("think_deep") else THINK_EST_LOW
 PLAN_PHASES = ["переглядаю матеріал", "обираю найкращі моменти", "вибудовую ритм і структуру",
                "розставляю склейки"]
 
@@ -2556,10 +2692,11 @@ class Usage:
             setattr(self, k, sum((getattr(u, k, 0) or 0) for u in us if u is not None))
 
 
-def ask_claude(client, model, messages, check, on_progress, tin_hint=0, label="Монтую", effort=PLAN_EFFORT):
+def ask_claude(client, model, messages, check, on_progress, tin_hint=0, label="Монтую", effort=None):
     """Потокова відповідь Claude. Прогрес рухається і за часом (поки Claude «думає» над великим
     матеріалом і ще нічого не пише), і за кількістю написаного. Повертає (текст, usage, stop_reason)."""
     import threading
+    effort = effort or _EFFORT[0]
     state = {"text": "", "t0": time.time(), "done": False}
     # скільки чекати першого слова: залежить від розміру матеріалу
     wait = 6 + (tin_hint or 20000) / 9000.0
@@ -2970,7 +3107,7 @@ def estimate_edit(job_dir, span, full):
     nseg = sum(len(v["segments"]) for v in cur["videos"])
     plan_tok = 40 * nseg + 400
     tout = (300 + 70 * nseg) if full else (150 + int(span / SEG_LEN.get(job["settings"].get("pace", "normal"), 4.5) + 1) * 70)
-    tout += THINK_EST // 2   # правка — менше роздумів, ніж повний монтаж
+    tout += think_est(job["settings"]) // 2   # правка — менше роздумів, ніж повний монтаж
     cached = (tin * p["in"] * 0.1 + plan_tok * p["in"] + tout * p["out"]) / 1e6
     fresh = (tin * p["in"] * 1.25 + plan_tok * p["in"] + tout * p["out"]) / 1e6
     return {"cost": cached, "cost_nocache": fresh}
@@ -2986,6 +3123,7 @@ def revise(job_dir, edit_text, progress, cancel_event, rng=None):
     videos = cur["videos"]
     cfg = load_cfg()
     model = job["settings"].get("model", "claude-sonnet-5-5")
+    set_effort(job["settings"])
     client = anthropic.Anthropic(api_key=cfg.get("api_key", ""))
 
     def check():

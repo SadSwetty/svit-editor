@@ -1126,6 +1126,7 @@ class Api:
                     "frames": bool(st.get("frames")), "language": st.get("language") or None,
                     "whisper_model": st.get("whisper_model", "medium"),
                     "model": st.get("model", "claude-sonnet-5-5"),
+                    "think_deep": bool(st.get("think_deep")),
                     "pace": st.get("pace", "normal"),
                     "zoom_crop": bool(st.get("zoom_crop", True)),
                     "zoom_dynamic": bool(st.get("zoom_dynamic", True)),

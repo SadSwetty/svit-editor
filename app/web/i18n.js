@@ -391,7 +391,10 @@
     "Поповни баланс": "Top up your balance", "Поповнити": "Top up",
     // налаштування
     "Налаштування": "Settings", "Ключ Claude": "Claude key", "не вставлено": "not set",
-    "Витрачено цього місяця": "Spent this month", "Версія": "Version",
+    "Витрачено цього місяця": "Spent this month",
+    "Ретельніше думати": "Think harder",
+    "Claude довше обмірковує план. Дорожче приблизно в 1.5–2 рази": "Claude thinks longer about the plan. About 1.5–2× more expensive",
+    "Перед планом Claude «думає», і ці роздуми оплачуються. Типово Svit просить думати коротко — монтаж дешевший і швидший. Увімкни для складних запитів: сюжет, інтерв'ю, багато різних ідей в одному запиті.": "Before the plan Claude “thinks”, and that thinking is paid for. By default Svit asks for short thinking — cheaper and faster. Turn on for complex requests: story, interviews, many different ideas in one request.", "Версія": "Version",
     "Змінити ключ": "Change key", "Витрати на сайті": "Spending on the website",
     "Оновлення": "Updates", "Перевірити оновлення": "Check for updates",
     "Остання версія ✓": "Latest version ✓", "У тебе остання версія": "You have the latest version",
