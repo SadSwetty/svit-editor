@@ -63,7 +63,7 @@ try:
     BRIDGE_VERSION = (HOME / "VERSION").read_text().strip()
 except Exception:
     BRIDGE_VERSION = "?"
-BRIDGE_REV = 38      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
+BRIDGE_REV = 39      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
 SCRIPT_PATH = SCRIPTS_DIR / "Svit Editor.py"
 LOG_PATH = LOG_DIR / ("davinci_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
 SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "4:3": (1440, 1080),
@@ -2233,12 +2233,27 @@ ANIM_NODES = ("SvTextMove", "SvTextBlur", "SvTextFade")
 TEXT_FX = ("none", "neon", "glow", "rays", "rgb", "prism", "halation", "shake", "echo", "speed", "tv", "double", "dream")
 
 
-def _fx_ofx(comp, cur, key, blend, name):
+def _fx_ofx(comp, cur, key, blend, name, fix_alpha=False):
+    """Стоковий Resolve FX на титрі. У Fusion він віддає непрозорий кадр (чорний фон закривав відео — «темний
+    екран»), тож прозорість збираємо заново: текст лишається непрозорим, світло навколо — прозорість за яскравістю."""
+    src = cur
     c = [cur]
-    if ofx_node(comp, None, c, key, blend):
-        _nm(c[0], name)
+    if not ofx_node(comp, None, c, key, blend):
+        return cur, False
+    _nm(c[0], name)
+    if not fix_alpha:             # ефекти, що зсувають картинку (RGB, призма, тремтіння), прозорість дають самі
         return c[0], True
-    return cur, False
+    try:
+        ct = _nm(_tool(comp, "CustomTool"), name + "Alpha")
+        ct.ConnectInput("Image1", c[0])
+        ct.ConnectInput("Image2", src)
+        for ch, e in (("RedExpression", "r1"), ("GreenExpression", "g1"), ("BlueExpression", "b1"),
+                      ("AlphaExpression", "max(a2, min(1, max(r1, max(g1, b1))))")):
+            _set(ct, ch, e)
+        return ct, True
+    except Exception as e:
+        L("  прозорість після %s: %s" % (key, e))
+        return c[0], True
 
 
 def fx_chain(comp, cur, anim, a, b):
@@ -2247,9 +2262,20 @@ def fx_chain(comp, cur, anim, a, b):
     kind = str((anim or {}).get("text_fx") or "none")
     if kind not in TEXT_FX or kind == "none":
         return cur, ""
-    k = 0.25 + 0.75 * max(0.0, min(1.0, float((anim or {}).get("text_fx_k", 60)) / 100.0))
+    k = max(0.0, min(1.0, float((anim or {}).get("text_fx_k", 60)) / 100.0))
+    k = 0.1 + 0.9 * k             # 0% — ледь помітно, 100% — на повну (раніше навіть 0% засвічував текст)
     how = []
-    u = _sin_unit(None)          # sin() у виразах Fusion: градуси чи радіани (перевірено в anim_chain)
+    u = _sin_unit(None)
+    cx, cy = 0.5, 0.5             # центр тексту — для променів
+    try:
+        tx = list((comp.GetToolList(False, "TextPlus") or {}).values())
+        cc = tx[0].GetInput("Center") if tx else None
+        if isinstance(cc, dict):
+            cx, cy = float(cc.get(1, 0.5)), float(cc.get(2, 0.5))
+        elif isinstance(cc, (list, tuple)) and len(cc) >= 2:
+            cx, cy = float(cc[0]), float(cc[1])
+    except Exception:
+        pass          # sin() у виразах Fusion: градуси чи радіани (перевірено в anim_chain)
 
     def X(e):                    # частоти у виразах — у радіанах на кадр; переводимо в одиниці Fusion
         import re as _re
@@ -2266,39 +2292,43 @@ def fx_chain(comp, cur, anim, a, b):
         return g
     try:
         if kind == "neon":                       # трубка неону: тугий ореол + широке сяйво, легке мерехтіння
-            cur = glow(cur, "SvFxNeon1", 2 + 3 * k, 1.2 + 1.5 * k)
-            g2 = glow(cur, "SvFxNeon2", 12 + 30 * k, 0.8 + 1.8 * k)
+            cur = glow(cur, "SvFxNeon1", 1.5 + 3 * k, 0.3 + 0.9 * k)
+            g2 = glow(cur, "SvFxNeon2", 4 + 14 * k, 0.25 + 1.0 * k)
             try:
                 g2.Gain.SetExpression(X("%.3f*(1 + 0.12*sin(time*1.70000)*sin(time*0.43000) - 0.35*iif(sin(time*0.90000)>0.985, 1, 0))"
-                                      % (0.8 + 1.8 * k)))
+                                      % (0.25 + 1.0 * k)))
             except Exception:
                 pass
             cur = g2
             how.append("неон (Fusion)")
         elif kind == "glow":
-            cur, ok = _fx_ofx(comp, cur, "glow", 0.35 + 0.65 * k, "SvFxGlow")
+            cur, ok = _fx_ofx(comp, cur, "glow", 0.3 + 0.7 * k, "SvFxGlow", True)
             if not ok:
-                cur = glow(cur, "SvFxGlow", 8 + 20 * k, 0.8 + 1.6 * k)
+                cur = glow(cur, "SvFxGlow", 4 + 14 * k, 0.3 + 1.0 * k)
             how.append("світіння (%s)" % ("Resolve FX" if ok else "Fusion"))
-        elif kind == "rays":                     # промені світла від літер
-            r = _nm(_tool(comp, "Rays"), "SvFxRays")
+        elif kind == "rays":                     # промені світла: текст «розмазаний» від свого центру + світло поверх
+            r = _nm(_tool(comp, "DirectionalBlur"), "SvFxRays")
             r.ConnectInput("Input", cur)
-            _set(r, "Blend", 0.4 + 0.6 * k)
-            for inp, v in (("Decay", 0.6 + 0.35 * k), ("Weight", 0.4 + 0.5 * k), ("Exposure", 0.6 + 0.6 * k)):
-                _set(r, inp, v)
+            _set(r, "Type", 3)                   # Zoom — промені розходяться від центру
+            _set(r, "Center", {1: cx, 2: cy}, [cx, cy])
+            _set(r, "Length", 0.12 + 0.3 * k)
             try:
-                r.Center.SetExpression(X("Point(0.5 + 0.08*sin(time*0.05000), 0.42)"))
+                r.Length.SetExpression(X("%.4f*(0.85 + 0.15*sin(time*0.08000))" % (0.12 + 0.3 * k)))
             except Exception:
                 pass
+            gn = _nm(_tool(comp, "BrightnessContrast"), "SvFxRaysGain")
+            gn.ConnectInput("Input", r)
+            _set(gn, "Gain", 1.2 + 1.8 * k)
             m = _nm(_tool(comp, "Merge"), "SvFxRaysMerge")
             m.ConnectInput("Background", cur)
-            m.ConnectInput("Foreground", r)
+            m.ConnectInput("Foreground", gn)
             _set(m, "ApplyMode", "Screen")
+            _set(m, "Blend", 0.5 + 0.5 * k)
             cur = m
             how.append("промені (Fusion)")
         elif kind in ("rgb", "prism", "halation", "shake"):
             key = {"rgb": "aberration", "prism": "prism", "halation": "halation", "shake": "shake"}[kind]
-            cur, ok = _fx_ofx(comp, cur, key, 0.35 + 0.65 * k, "SvFx" + kind.title())
+            cur, ok = _fx_ofx(comp, cur, key, 0.3 + 0.7 * k, "SvFx" + kind.title(), kind == "halation")
             if not ok and kind == "halation":
                 cur = glow(cur, "SvFxHalation", 6 + 14 * k, 0.8 + 1.4 * k, (1.0, 0.36, 0.16))
                 ok = True
@@ -2435,7 +2465,18 @@ def retime_anim(ti, anim):
             pass
 
 
-def text_anim(sess, data):
+def _newer_cmd(sess, cmd):
+    """Чи чекає в черзі новіша така сама команда (людина вже клацнула інший варіант)."""
+    try:
+        for f in (sess.dir / "cmd").glob("*.json"):
+            if ('"cmd": "%s"' % cmd) in f.read_text(encoding="utf-8")[:400]:
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def text_anim(sess, data, cid=None):
     """«Анімація тексту» після монтажу: нова анімація на всіх титрах доріжки «Svit Text» таймлайнів монтажу."""
     project = sess.project
     names = list(data.get("timelines") or [])
@@ -2458,10 +2499,18 @@ def text_anim(sess, data):
                 if tl.GetTrackName("video", i) == "Svit Text" and (tl.GetItemListInTrack("video", i) or [])]
         if len(busy) > 1:
             return {"ok": False, "need_retext": True}
-    for n in names:
+    cur_tl = project.GetCurrentTimeline()
+    cur_name = cur_tl.GetName() if cur_tl else None
+    if cur_name in names:              # спершу таймлайн, який людина зараз дивиться
+        names = [cur_name] + [x for x in names if x != cur_name]
+    answered = False
+    for ni, n in enumerate(names):
         tl = by_name.get(n)
         if not tl:
             continue
+        if answered and _newer_cmd(sess, "text_anim"):
+            L("Анімація тексту: уже вибрано інший варіант — решту таймлайнів не чіпаю, піде новий")
+            break
         d0, f0 = done, fail
         for idx in range(1, (tl.GetTrackCount("video") or 0) + 1):
             if tl.GetTrackName("video", idx) != "Svit Text":
@@ -2475,6 +2524,12 @@ def text_anim(sess, data):
                     err = err or how
         L("Анімація тексту «%s»: %s, ефект %s, титрів %d%s" % (n, anim.get("anim"), anim.get("text_fx", "none"), done - d0,
                                                     (" · не вдалось %d: %s" % (fail - f0, err)) if fail > f0 else ""))
+        if cid and not answered and n == cur_name and done and len(names) > 1:
+            # вікно чекає — відповідаємо, щойно готовий поточний таймлайн; решта ставиться далі
+            sess.respond(cid, {"ok": True, "done": done, "fail": fail, "error": err, "rest": len(names) - 1})
+            answered = True
+    if answered:
+        return None
     if not done and not fail:
         return {"ok": False, "error": "На таймлайнах монтажу немає титрів Text+ (доріжка «Svit Text»)."}
     return {"ok": True, "done": done, "fail": fail, "error": err}
@@ -3832,7 +3887,9 @@ def main():
                     elif cmd == "retext":
                         sess.respond(cid, retext(sess, data))
                     elif cmd == "text_anim":
-                        sess.respond(cid, text_anim(sess, data))
+                        r_ = text_anim(sess, data, cid)
+                        if r_ is not None:
+                            sess.respond(cid, r_)
                     elif cmd == "textplus_status":
                         sess.respond(cid, textplus_status(sess))
                     elif cmd == "timeline_info":

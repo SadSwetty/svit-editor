@@ -1309,7 +1309,7 @@ const SV = {
     let ok=false;
     try{ ok=await this.textAnimSet(t) } finally { this._tlBusy=false; note.classList.remove("busy") }
     if(ok){ this._applied=t; const h=this.animHist; if(!this.sameText(h[h.length-1],t)) h.push(t);
-      note.textContent="✓ "+animName(t.anim)+(t.fx!=="none"?" + "+fxName(t.fx):"") }
+      note.textContent="✓ "+animName(t.anim)+(t.fx!=="none"?" + "+fxName(t.fx):"")+(this._tlRest?" · цей таймлайн готовий, інші "+this._tlRest+" — у фоні":"") }
     else if(!this._tlPend){ const c=this._applied; this.sAnim=c.anim; this.sAnimK=c.k; this.sFx=c.fx; this.sFxK=c.fk }
     this.sAnimPaint();
     if(this._tlPend){ this._tlPend=false; this.textLiveRun() } },
@@ -1331,7 +1331,7 @@ const SV = {
     if(words || wordsNow || (r && r.need_retext)) r=await this.api("retext", this.st);
     if(!r||r.error){ this.toast((r&&r.error)||"Не вдалося змінити анімацію");
       t.anim=keep.anim; t.anim_strength=keep.k; t.text_fx=keep.fx; t.text_fx_k=keep.fk; this.textPaint(); this.save(); return false }
-    return true },
+    this._tlRest=(r&&r.rest)||0; return true },
   fxPreview(){
     const el=$("#tpfx"); if(!el) return; const t=this.ts();
     el.className="tpfx"; el.style.filter=fxFilter(t.text_fx||"none", (t.text_fx_k==null?60:t.text_fx_k)/100, t.color||"#FFFFFF");
@@ -1438,7 +1438,7 @@ function animButtons(){ return '<span class="animsep">по словах · як 
 const TFX=[["none","Без ефекту"],["neon","Неон"],["glow","Світіння"],["rays","Промені світла"],["rgb","RGB-розшарування"],["prism","Призма"],["halation","Плівкове сяйво"],["shake","Тремтіння"],["echo","Шлейф"],["speed","Розмиття руху"],["tv","Телевізор"],["double","Двоїння"],["dream","Сон"]];
 function fxButtons(){ return TFX.map(([v,n])=>`<button data-v="${v}">${n}</button>`).join("") }
 function fxName(v){ const x=TFX.find(a=>a[0]===v); return x?x[1]:v }
-function fxFilter(fx,k,col){ const q=0.25+0.75*k, p=x=>(x*q).toFixed(1)+"px";
+function fxFilter(fx,k,col){ const q=0.1+0.9*k, p=x=>(x*q).toFixed(1)+"px";
   switch(fx){
     case "neon": return `drop-shadow(0 0 ${p(2)} #fff) drop-shadow(0 0 ${p(8)} ${col}) drop-shadow(0 0 ${p(18)} ${col})`;
     case "glow": return `drop-shadow(0 0 ${p(10)} rgba(255,255,255,.85))`;

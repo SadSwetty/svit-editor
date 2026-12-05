@@ -132,7 +132,7 @@
     "Слова: з розмиття": "Words: blur in", "Слова: з великого": "Words: zoom in", "Слова: поворот": "Words: spin",
     "Слова: пружина": "Words: bounce", "Друкарка": "Typewriter", "Караоке": "Karaoke", "← Назад": "← Back",
     "Застосовую…": "Applying…",
-    "Розташування файлу": "Show file location", "Завантажити журнал": "Download log", "Завантажити журнал (архів)": "Download log (zip)",
+    "Розташування файлу": "Show file location", " · цей таймлайн готовий, інші ": " · this timeline is done, the other ", " — у фоні": " — in the background", "Завантажити журнал": "Download log", "Завантажити журнал (архів)": "Download log (zip)",
     "Журнал збережено архівом — надішли цей .zip Claude": "Log saved as a zip — send this .zip to Claude", "Не вдалося зберегти журнал: ": "Could not save the log: ",
     "Показую файл журналу в папці": "Showing the log file in its folder", "Не вдалося знайти файл журналу": "Could not find the log file",
     "↺ Скинути все": "↺ Reset all",
