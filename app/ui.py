@@ -87,7 +87,7 @@ def web_root():
         return src
 UPDATE_REPO = "SadSwetty/svit-editor"   # GitHub: власник/репозиторій, звідки брати оновлення
 RESTART_CODE = 75
-BRIDGE_REV = 34        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
+BRIDGE_REV = 35        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
 URLS = {"keys": "https://platform.claude.com/settings/keys",
         "billing": "https://platform.claude.com/settings/billing",
         "usage": "https://platform.claude.com/usage"}
@@ -769,6 +769,8 @@ class Api:
     def start(self, st):
         if self.worker and self.worker.is_alive():
             return {"ok": False}
+        if getattr(self, "_text_busy", False):
+            return {"ok": False, "error": "Зачекай кілька секунд — Svit ще оновлює текст у DaVinci. Потім натисни «Змонтувати» ще раз."}
         self.cancel_event.clear()
         self.worker = threading.Thread(target=self._run, args=(dict(st),), daemon=True)
         self.worker.start()
@@ -921,8 +923,12 @@ class Api:
                 stx["lyrics_upper"] = bool(stx["lyrics_upper"])
             stx["lyrics_half"] = bool(stx.get("lyrics_half", True))
             res = engine.retext(job_dir, stx)
-            resp = self.bridge.send("retext", {"plan": res, "layout": b.get("layout", "one"),
-                                               "timelines": b.get("timelines") or []}, timeout=300)
+            self._text_busy = True
+            try:
+                resp = self.bridge.send("retext", {"plan": res, "layout": b.get("layout", "one"),
+                                                   "timelines": b.get("timelines") or []}, timeout=300)
+            finally:
+                self._text_busy = False
             if not resp or not resp.get("ok"):
                 return {"error": (resp or {}).get("error", "DaVinci не зміг оновити текст.")}
             return {"ok": True, "found": res.get("lyrics_found", 0), "timelines": resp.get("timelines", 0),
@@ -946,7 +952,11 @@ class Api:
             names = (b or {}).get("timelines") or ([info["timeline"]] if info.get("timeline") else [])
             anim = {"anim": str(p.get("anim") or "fade"), "anim_strength": float(p.get("anim_strength", 50)),
                     "anim_smooth": float(p.get("anim_smooth", 50))}
-            resp = self.bridge.send("text_anim", {"timelines": names, "anim": anim}, timeout=300)
+            self._text_busy = True
+            try:
+                resp = self.bridge.send("text_anim", {"timelines": names, "anim": anim}, timeout=300)
+            finally:
+                self._text_busy = False
             if not resp or not resp.get("ok"):
                 return {"error": (resp or {}).get("error", "DaVinci не зміг змінити анімацію.")}
             return {"ok": True, "done": resp.get("done", 0), "fail": resp.get("fail", 0)}

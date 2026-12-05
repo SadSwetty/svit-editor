@@ -917,7 +917,7 @@ const SV = {
     this.toast(list.length ? "Додано: "+list.length+" "+plural(list.length,"кліп","кліпи","кліпів") : "Не вдалося додати кліпи") },
   async retext(){
     const b=$("#retextbtn"); if(b.disabled) return;
-    b.disabled=true; const old=b.textContent; b.textContent="…";
+    b.disabled=true; const old=b.textContent; b.textContent="Оновлюю…";
     try{
       this.save();
       const r=await this.api("retext", this.st);

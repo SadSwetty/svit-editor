@@ -407,7 +407,7 @@
     "Довгий рядок пісні ділиться навпіл — текст міняється вдвічі частіше": "Long lyric lines are split in half — text changes twice as often",
     "Оновити текст на таймлайні": "Update text on the timeline",
     "Без Claude і без нового монтажу — $0. Бере поточні слова й стиль і заново ставить титри на останній монтаж (або на відкритий таймлайн Svit)": "No Claude and no re-edit — $0. Takes the current lyrics and style and re-places the titles on the last edit (or the open Svit timeline)",
-    "Оновити": "Update",
+    "Оновити": "Update", "Оновлюю…": "Updating…",
     "Не вдалося оновити текст": "Could not update the text",
     "Claude довше обмірковує план. Дорожче приблизно в 1.5–2 рази": "Claude thinks longer about the plan. About 1.5–2× more expensive",
     "Перед планом Claude «думає», і ці роздуми оплачуються. Типово Svit просить думати коротко — монтаж дешевший і швидший. Увімкни для складних запитів: сюжет, інтерв'ю, багато різних ідей в одному запиті.": "Before the plan Claude “thinks”, and that thinking is paid for. By default Svit asks for short thinking — cheaper and faster. Turn on for complex requests: story, interviews, many different ideas in one request.", "Версія": "Version",

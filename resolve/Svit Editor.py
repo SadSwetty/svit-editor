@@ -63,7 +63,7 @@ try:
     BRIDGE_VERSION = (HOME / "VERSION").read_text().strip()
 except Exception:
     BRIDGE_VERSION = "?"
-BRIDGE_REV = 34      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
+BRIDGE_REV = 35      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
 SCRIPT_PATH = SCRIPTS_DIR / "Svit Editor.py"
 LOG_PATH = LOG_DIR / ("davinci_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
 SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "4:3": (1440, 1080),
@@ -2307,10 +2307,11 @@ def setup_title(ti, tp, anim, n, label):
     return ", ".join(how)
 
 
-def place_titles(sess, mp, tl, items, anim, tpl):
+def place_titles(sess, mp, tl, items, anim, tpl, track=None):
     """Рядки — справжні титри Text+ (з шаблону в Media Pool) на окремій верхній доріжці."""
-    tl.AddTrack("video")
-    track = tl.GetTrackCount("video")
+    if not track:
+        tl.AddTrack("video")
+        track = tl.GetTrackCount("video")
     try:
         tl.SetTrackName("video", track, "Svit Text")
     except Exception:
@@ -2339,7 +2340,7 @@ def place_titles(sess, mp, tl, items, anim, tpl):
     return ok
 
 
-def place_text(sess, mp, tl, items, anim, tpl=None):
+def place_text(sess, mp, tl, items, anim, tpl=None, track=None):
     """Svit-текст на нову верхню відеодоріжку, кожен рядок у свій час, з анімацією.
     Редагований текст — справжні титри Text+ з Media Pool; якщо Text+ там немає — Text+ усередині прозорого кліпу."""
     if not items:
@@ -2347,7 +2348,7 @@ def place_text(sess, mp, tl, items, anim, tpl=None):
     if items[0].get("tp"):
         if tpl:
             L("Текст: беру титр «%s» з Media Pool" % tpl.GetName())
-            if place_titles(sess, mp, tl, items, anim, tpl):
+            if place_titles(sess, mp, tl, items, anim, tpl, track):
                 return
         if "Text+" not in TEXT_STATE["note"]:
             TEXT_STATE["note"] += ("Текст поставив звичайною доріжкою субтитрів. Щоб він був титрами Text+ з твоїм шрифтом, "
@@ -3037,7 +3038,7 @@ def is_svit_timeline(tl):
 
 def retext(sess, data):
     """«Оновити текст»: на готових таймлайнах монтажу прибирає старий текст (доріжка «Svit Text») і ставить новий.
-    Відео, зуми й ефекти не чіпає."""
+    Відео, зуми й ефекти не чіпає. Спершу прибираємо на всіх таймлайнах (без перемикання), потім ставимо."""
     TEXT_STATE["note"] = ""
     project = sess.project
     mp = project.GetMediaPool()
@@ -3056,39 +3057,43 @@ def retext(sess, data):
     jobs = [j for j in jobs if j[0] is not None]
     if not jobs:
         raise RuntimeError("Не знайшов таймлайни цього монтажу в DaVinci (можливо, їх перейменували або видалили).")
+    L("Оновити текст: таймлайнів %d" % len(jobs))
     tpl = None
     if any("tp" in (items or [{}])[0] for _, items in jobs if items):
         tpl = find_title_template(mp, verbose=False)
-    done = 0
-    for tl, items in jobs:
-        project.SetCurrentTimeline(tl)
-        removed = 0
+    tracks = {}
+    for n, (tl, items) in enumerate(jobs, 1):
+        sess.status(0.05 + 0.3 * (n - 1) / len(jobs), "Прибираю старий текст · %d з %d" % (n, len(jobs)))
+        removed, keep = 0, None
         for idx in range((tl.GetTrackCount("video") or 1), 1, -1):
             try:
                 if tl.GetTrackName("video", idx) != "Svit Text":
                     continue
                 its = tl.GetItemListInTrack("video", idx) or []
                 if its:
-                    tl.DeleteClips(its)
+                    tl.DeleteClips(its, False)
                     removed += len(its)
-                try:
-                    tl.DeleteTrack("video", idx)
-                except Exception:
-                    pass
+                keep = keep or idx              # порожню доріжку лишаємо й ставимо текст туди ж
             except Exception as e:
                 L("  «%s»: не вдалося прибрати старий текст: %s" % (tl.GetName(), e))
         try:                       # запасні субтитри DaVinci теж прибираємо, щоб не було двох текстів
             for idx in range(1, (tl.GetTrackCount("subtitle") or 0) + 1):
                 its = tl.GetItemListInTrack("subtitle", idx) or []
                 if its:
-                    tl.DeleteClips(its)
+                    tl.DeleteClips(its, False)
                     removed += len(its)
         except Exception:
             pass
-        L("Оновити текст «%s»: прибрано %d старих титрів, нових рядків %d" % (tl.GetName(), removed, len(items or [])))
-        if items:
-            place_text(sess, mp, tl, items, plan.get("text_anim"), tpl)
-            done += 1
+        tracks[tl.GetName()] = keep
+        L("  «%s»: прибрано старих титрів %d" % (tl.GetName(), removed))
+    done = 0
+    for n, (tl, items) in enumerate(jobs, 1):
+        if not items:
+            continue
+        sess.status(0.35 + 0.6 * (n - 1) / len(jobs), "Ставлю текст · %d з %d" % (n, len(jobs)))
+        project.SetCurrentTimeline(tl)
+        place_text(sess, mp, tl, items, plan.get("text_anim"), tpl, tracks.get(tl.GetName()))
+        done += 1
     return {"ok": True, "timelines": done, "text_note": TEXT_STATE["note"]}
 
 
