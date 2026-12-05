@@ -2526,6 +2526,7 @@ class Job:
                     job["lyrics_timing"] = timing
                     job["lyrics_ratio"] = round(ratio, 2)
                     job["lyrics_heard"] = heard          # для «Оновити текст» без нового монтажу
+                    job["lyrics_heard_v"] = 2            # 2 — з дослуховуванням пропущених місць
                     ms0 = float(mu.get("start", 0))
                     _log(f"Слова пісні: рядків у тексті {len(lines)}, почуто слів {len(heard)}, у вибраному шматку "
                          f"знайдено рядків {len(timing)}, точність слів {ratio:.0%}: "
@@ -3158,13 +3159,13 @@ def retext(job_dir, st, check=lambda: None, report=lambda f, m: None):
     if not lyr:
         raise RuntimeError("Поле «Слова пісні» порожнє.")
     lines = lyric_lines(lyr)
-    heard = job.get("lyrics_heard")
+    heard = job.get("lyrics_heard") if job.get("lyrics_heard_v") == 2 else None
     if not heard:
         report(0.1, "Слухаю спів (на компі, безкоштовно)")
         ensure_model(s.get("whisper_model", "medium"), lambda f, m: report(0.1, m), check)
         heard = transcribe_song(mu["path"], mu.get("start", 0), mu.get("end", 30), s.get("whisper_model", "medium"),
                                 s.get("language"), " ".join(dict.fromkeys(lines)), check)
-        job["lyrics_heard"] = heard
+        job["lyrics_heard"], job["lyrics_heard_v"] = heard, 2
     report(0.6, "Прив'язую рядки")
     ms0, me0 = float(mu.get("start", 0)), float(mu.get("end", 30))
     timing, ratio = align_lyrics_segment(lines, heard, ms0, me0)
