@@ -63,7 +63,7 @@ try:
     BRIDGE_VERSION = (HOME / "VERSION").read_text().strip()
 except Exception:
     BRIDGE_VERSION = "?"
-BRIDGE_REV = 40      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
+BRIDGE_REV = 41      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
 SCRIPT_PATH = SCRIPTS_DIR / "Svit Editor.py"
 LOG_PATH = LOG_DIR / ("davinci_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
 SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "4:3": (1440, 1080),
@@ -154,6 +154,7 @@ class Watch:
 
     def __init__(self):
         self.prev = None
+        self.txt = {}             # текст титрів Text+ за id кліпу — щоб бачити, що людина пише/ріже вручну
         self.next_t = 0.0
         self.every = 2.0
         self.moving = 0
@@ -162,6 +163,7 @@ class Watch:
     def snap(self, resolve, light=False):
         if light and self.prev:         # іде відтворення — лише курсор, щоб не смикати DaVinci
             d = dict(self.prev)
+            d.pop("txt_edit", None)
             try:
                 tl = resolve.GetProjectManager().GetCurrentProject().GetCurrentTimeline()
                 d["tc"] = tl.GetCurrentTimecode() if tl else None
@@ -199,9 +201,18 @@ class Watch:
                     its = tl.GetItemListInTrack(typ, i) or []
                     if len(its) <= 250:
                         lst = []
+                        reads = 0
                         for it in its:
                             try:
-                                lst.append((it.GetName(), int(it.GetStart()), int(it.GetEnd())))
+                                nm_ = it.GetName()
+                                if typ == "video" and nm_ == "Text+":
+                                    uid = _try(it, "GetUniqueId") or id(it)
+                                    if uid not in self.txt and reads < 40:
+                                        reads += 1
+                                        self.txt[uid] = self._text_of(it)
+                                    if self.txt.get(uid):
+                                        nm_ = "Text+ «%s»" % self.txt[uid]
+                                lst.append((nm_, int(it.GetStart()), int(it.GetEnd())))
                             except Exception:
                                 pass
                     else:
@@ -214,14 +225,34 @@ class Watch:
             try:
                 cur = tl.GetCurrentVideoItem()
                 d["cur"] = (cur.GetName(), int(cur.GetStart())) if cur else None
+                if cur and cur.GetName() == "Text+":       # текст вибраного титру — щоб бачити правки в Inspector
+                    uid = _try(cur, "GetUniqueId") or id(cur)
+                    t_ = self._text_of(cur)
+                    if uid in self.txt and t_ is not None and t_ != self.txt[uid]:
+                        d["txt_edit"] = (self.txt[uid], t_)
+                    if t_ is not None:
+                        self.txt[uid] = t_
                 props = cur.GetProperty() if cur else None
                 d["props"] = {k: v for k, v in (props or {}).items() if not isinstance(v, (dict, list))}
             except Exception:
                 d["cur"], d["props"] = None, {}
         return d
 
+    @staticmethod
+    def _text_of(it):
+        try:
+            comp = it.GetFusionCompByIndex(1)
+            tools = list((comp.GetToolList(False, "TextPlus") or {}).values()) if comp else []
+            if tools:
+                return str(tools[0].GetInput("StyledText") or "").replace("\n", " / ")[:60]
+        except Exception:
+            pass
+        return None
+
     def diff(self, a, b):
         out = []
+        if b.get("txt_edit"):
+            out.append("текст титру змінено: «%s» → «%s»" % b["txt_edit"])
         for k, lbl in (("project", "проєкт"), ("page", "сторінка"), ("timeline", "таймлайн"), ("timelines", "таймлайнів у проєкті"),
                        ("mp", "Media Pool (папка: кліпів)"), ("render", "рендер іде")):
             if a.get(k) != b.get(k):

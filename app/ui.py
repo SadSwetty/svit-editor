@@ -100,7 +100,7 @@ def web_root():
         return src
 UPDATE_REPO = "SadSwetty/svit-editor"   # GitHub: власник/репозиторій, звідки брати оновлення
 RESTART_CODE = 75
-BRIDGE_REV = 40        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
+BRIDGE_REV = 41        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
 URLS = {"keys": "https://platform.claude.com/settings/keys",
         "billing": "https://platform.claude.com/settings/billing",
         "usage": "https://platform.claude.com/usage"}
@@ -943,6 +943,7 @@ class Api:
             if stx.get("lyrics_upper") is not None:
                 stx["lyrics_upper"] = bool(stx["lyrics_upper"])
             stx["lyrics_half"] = bool(stx.get("lyrics_half", True))
+            stx["lyrics_punch"] = bool(stx.get("lyrics_punch", True))
             res = engine.retext(job_dir, stx)
             self._text_busy = True
             try:
@@ -1293,6 +1294,7 @@ class Api:
                     "lyrics": str(st.get("lyrics") or "")[:20000] if st.get("music_on") else "",
                     "lyrics_upper": bool(st.get("lyrics_upper", False)),
                     "lyrics_half": bool(st.get("lyrics_half", True)),
+                    "lyrics_punch": bool(st.get("lyrics_punch", True)),
                     "song_sync": bool(st.get("song_sync", True)),
                     "lipsync": [str(x) for x in (st.get("lipsync") or [])][:50] if st.get("music_on") else [],
                     "lip_auto": bool(st.get("lip_auto")) and bool(st.get("music_on")),

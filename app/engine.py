@@ -1143,7 +1143,11 @@ def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_video
             if ll:
                 content.append({"type": "text", "text": "РЯДКИ ПІСНІ (час від початку ролика; субтитри з ними додасть "
                                 "програма — сам їх не пиши). Став склейки на початках рядків і фраз, крупні плани "
-                                "на ключових словах:\n" + "\n".join(ll)})
+                                "на ключових словах:\n" + "\n".join(ll) +
+                                "\n\nДодай у JSON верхнього рівня поле \"lyric_accents\": 2–5 найсильніших слів або "
+                                "коротких фраз (1–2 слова) з цього тексту — емоційних, образних, кульмінаційних, на "
+                                "яких тримається сенс (не службових: «і», «я», «так», «що»). Пиши точно як у тексті. "
+                                "Програма покаже рядки з ними по одному слову й виділить ці слова."})
         if job.get("sync"):
             ms = job["music_info"]["start"]
             lines = []
@@ -1730,6 +1734,9 @@ def diversify_videos(plan, job):
 
 def clean_plan(plan, job, data, prev_videos=None):
     videos, used = [], {}
+    if isinstance(plan.get("lyric_accents"), list):
+        job["lyric_accents"] = [str(x).strip() for x in plan["lyric_accents"] if str(x).strip()][:6]
+        _log("Сильні слова від Claude: " + ", ".join(job["lyric_accents"]))
     s = job.get("settings", {})
     rot = plan_rotation(plan, job)
     try:
@@ -2318,6 +2325,122 @@ def transcribe_song(path, start, end, model_name, language, prompt="", check=lam
     return words
 
 
+def _stanza_ends(lyrics):
+    """Нормовані рядки, що закривають строфу (перед порожнім рядком або останні) — там зазвичай найсильніша думка."""
+    ends, prev = set(), None
+    for ln in (lyrics or "").splitlines() + [""]:
+        if not ln.strip():
+            if prev:
+                ends.add(" ".join(_norm_word(w) for w in prev.split()))
+            prev = None
+        else:
+            prev = ln.strip()
+    return ends
+
+
+def punch_timing(timing, heard, accents=None, lyrics=""):
+    """«Сильні слова»: інколи рядок (пів рядка) розбивається на титри по одному слову — рівно тоді, коли слово
+    співається (за словами Whisper), а сильне слово виділяється кольором акценту й більшим розміром.
+    accents — сильні слова від Claude (за змістом); без них — рядки, що закривають строфу, і найдовше протягнуте слово.
+    Не частіше ніж кожен третій титр, не підряд, лише короткі рядки (2–4 слова)."""
+    if not timing:
+        return timing
+    acc = []
+    for a in accents or []:
+        ws = [_norm_word(w) for w in str(a).split() if _norm_word(w)]
+        if ws:
+            acc.append(ws)
+    ends = _stanza_ends(lyrics)
+    hw = [(_norm_word(h.get("word", "")), float(h.get("start", 0)), float(h.get("end", 0))) for h in heard or []]
+
+    def wtimes(e, ws):
+        """Час кожного слова титру: за почутими словами, інакше — пропорційно довжині слів."""
+        win = [h for h in hw if e["start"] - 0.25 <= h[1] <= e["end"] + 0.1]
+        out, k = [], 0
+        for w in ws:
+            nw = _norm_word(w)
+            best = None
+            for j in range(k, min(len(win), k + 4)):
+                if _wsim(nw, win[j][0]) >= 0.6:
+                    best = j
+                    break
+            if best is None:
+                out.append(None)
+            else:
+                out.append((win[best][1], win[best][2]))
+                k = best + 1
+        if all(o is None for o in out):
+            tot = float(sum(len(w) for w in ws)) or 1.0
+            t, out2 = e["start"], []
+            for w in ws:
+                d = (e["end"] - e["start"]) * len(w) / tot
+                out2.append((t, t + d))
+                t += d
+            return out2, False
+        # пропуски — між сусідніми почутими
+        for i, o in enumerate(out):
+            if o is None:
+                a = out[i - 1][1] if i and out[i - 1] else e["start"]
+                b = next((x[0] for x in out[i + 1:] if x), e["end"])
+                out[i] = (a, max(a + 0.15, b))
+        return out, True
+
+    def score(e):
+        ws = e["text"].split()
+        nws = [_norm_word(w) for w in ws]
+        if not 2 <= len(ws) <= 4 or e["end"] - e["start"] < 0.32 * len(ws):
+            return 0, None
+        hit = None
+        for a in acc:
+            for i in range(len(nws) - len(a) + 1):
+                if all(_wsim(nws[i + q], a[q]) >= 0.8 for q in range(len(a))):
+                    hit = (i, len(a))
+        if hit:
+            return 2, hit
+        full = " ".join(nws)
+        if not acc and any(x.endswith(full) for x in ends):
+            return 1, None
+        return 0, None
+
+    sc = [score(e) for e in timing]
+    cap = max(1, int(round(len(timing) / 4.0)))
+    order = sorted([i for i in range(len(timing)) if sc[i][0] > 0], key=lambda i: (-sc[i][0], -timing[i]["start"]))
+    chosen = []
+    for i in order:
+        if len(chosen) >= cap:
+            break
+        if all(abs(i - c) >= 3 for c in chosen):
+            chosen.append(i)
+    if not chosen:
+        return timing
+    out, log = [], []
+    for i, e in enumerate(timing):
+        if i not in chosen:
+            out.append(e)
+            continue
+        ws = e["text"].split()
+        tt, heard_ok = wtimes(e, ws)
+        hit = sc[i][1]
+        if hit:
+            hi = set(range(hit[0], hit[0] + hit[1]))
+        else:                                         # найдовше протягнуте слово
+            durs = [b - a for a, b in tt]
+            hi = {max(range(len(ws)), key=lambda q: (durs[q], len(ws[q])))}
+        starts = [max(e["start"], tt[0][0])] + [max(tt[q][0], e["start"]) for q in range(1, len(ws))]
+        starts[0] = e["start"]                        # перше слово — з початку титру, без дірки перед ним
+        for q, w in enumerate(ws):
+            a = starts[q]
+            b = starts[q + 1] if q + 1 < len(ws) else e["end"]
+            if b - a < 0.12:
+                b = a + 0.12
+            out.append(dict(e, start=a, end=b, text=w, punch=True, accent=q in hi))
+        log.append("«%s» → %s%s" % (e["text"], " | ".join(("[%s]" % w) if q in hi else w for q, w in enumerate(ws)),
+                                    "" if heard_ok else " (час слів — за довжиною)"))
+    _log("Сильні слова (%s): %s" % ("від Claude: " + ", ".join(" ".join(a) for a in acc) if acc else "кінці строф",
+                                     "; ".join(log)))
+    return out
+
+
 def lyric_chunks(timing, mus_start, offset, length):
     """Рядки пісні для одного ролика: час треку → час ролика (+offset на спільному таймлайні)."""
     out = []
@@ -2325,7 +2448,11 @@ def lyric_chunks(timing, mus_start, offset, length):
         st, en = ln["start"] - mus_start, ln["end"] - mus_start
         if en <= 0.05 or st >= length - 0.05:
             continue
-        out.append([{"start": offset + max(0.0, st), "end": offset + min(length, en), "word": ln["text"]}])
+        w = {"start": offset + max(0.0, st), "end": offset + min(length, en), "word": ln["text"]}
+        for k in ("punch", "accent"):
+            if ln.get(k):
+                w[k] = True
+        out.append([w])
     return out
 
 
@@ -3291,7 +3418,7 @@ def retext(job_dir, st, check=lambda: None, report=lambda f, m: None):
     if not mu:
         raise RuntimeError("У цьому монтажі немає пісні — текст пісні нема до чого прив'язувати.")
     s = job["settings"]
-    for k in ("lyrics", "lyrics_upper", "lyrics_half", "text_mode", "text_style", "language", "whisper_model"):
+    for k in ("lyrics", "lyrics_upper", "lyrics_half", "lyrics_punch", "text_mode", "text_style", "language", "whisper_model"):
         if k in st:
             s[k] = st[k]
     lyr = (s.get("lyrics") or "").strip()
@@ -3332,6 +3459,11 @@ def finalize_videos(job, data, videos, notes, out, version):
     up = bool(s.get("lyrics_upper", False))
     # шматки тексту для кожного ролика: слова пісні (з музикою) або розпізнана мова (без музики)
     per_video = None
+    if lt and job.get("music_info") and s.get("lyrics_punch", True):
+        try:
+            lt = punch_timing(lt, job.get("lyrics_heard"), job.get("lyric_accents"), s.get("lyrics", ""))
+        except Exception as e:      # noqa: BLE001
+            _log(f"Сильні слова: {e!r}")
     if lt and job.get("music_info"):
         ms = float(job["music_info"].get("start", 0))
         per_video = lambda v, off: lyric_chunks(lt, ms, off, v["duration"])
@@ -3355,7 +3487,8 @@ def finalize_videos(job, data, videos, notes, out, version):
                 W, H = W * 2, H * 2
 
         def as_lines(chunks):
-            return [{"start": c[0]["start"], "end": c[-1]["end"], "text": " ".join(w["word"] for w in c)} for c in chunks]
+            return [dict({"start": c[0]["start"], "end": c[-1]["end"], "text": " ".join(w["word"] for w in c)},
+                         **{k: True for k in ("punch", "accent") if c[0].get(k)}) for c in chunks]
         if s["layout"] == "one":
             offset, lists = 0.0, []
             for v in videos:

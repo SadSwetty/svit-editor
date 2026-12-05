@@ -612,14 +612,20 @@ def render_items(chunks, style, W, H, out_dir, upper=False):
         if end - c["start"] < 0.15:
             continue
         it = {"start": round(c["start"], 3), "end": round(end, 3), "text": c["text"]}
-        if editable and st.get("anim") in WORD_ANIMS:
+        sti = st
+        if c.get("punch"):          # «сильне слово»: окремий титр, більший; саме сильне — кольором акценту
+            sti = dict(st, size=float(st.get("size", 50)) * (1.3 if c.get("accent") else 1.12))
+            if c.get("accent"):
+                sti["color"] = st.get("accent") or "#E0352B"
+            it["punch"] = True
+        if editable and st.get("anim") in WORD_ANIMS and not c.get("punch"):
             res += word_items(it, st, W, H, float(st.get("anim_strength", 50)) / 100.0)
             continue
         if editable:
-            it["tp"] = textplus_params(c["text"], st, W, H)     # жодних картинок — справжній Text+
+            it["tp"] = textplus_params(c["text"], sti, W, H)     # жодних картинок — справжній Text+
         else:
             p = out_dir / ("svit_line_%s.png" % _letters(i))   # без цифр — інакше DaVinci склеїть їх у секвенцію
-            render(c["text"], st, W, H).save(p, optimize=True)
+            render(c["text"], sti, W, H).save(p, optimize=True)
             it["png"] = str(p)
         res.append(it)
     return res
