@@ -385,7 +385,7 @@
     <div class="sub2" id="dones"></div>
     <div class="vids" id="vids"></div>
     <div class="note noi" id="note" style="display:none"></div>
-    <div class="logrow"><button class="linkbtn" onclick="SV.openLog()">Журнал роботи</button><button class="linkbtn" onclick="SV.copyLog()">Скопіювати</button><span>— якщо щось вийшло не так, відкрий і надішли Claude</span></div>
+    <div class="logrow"><button class="linkbtn" onclick="SV.openLog()" oncontextmenu="SV.logMenu(event)">Журнал роботи</button><button class="linkbtn" onclick="SV.copyLog()">Скопіювати</button><span>— якщо щось вийшло не так, відкрий і надішли Claude</span></div>
     <div id="donestyle" style="width:100%;max-width:580px"></div>
     <div class="stylebox" id="stylebox">
       <div class="lbl">Вигляд <span class="free">наживо · $0</span><i class="i" data-tip="Рухай повзунки — Svit одразу оновлює ефекти прямо на таймлайні в DaVinci, спершу шматок під курсором. Halation, дрімі, зерно, фантоми й контраст підкручуються миттєво; фактура, сила вінтажу, ефектів і переходів — перебудовуються. Монтаж не змінюється, Claude не викликається.">i</i></div>
@@ -435,7 +435,7 @@
     <div class="errhint">Звіт про збій уже відкрито — скопіюй його і надішли Claude.</div>
     <details style="margin-top:16px;max-width:560px;width:100%;text-align:left"><summary style="font-size:13px;color:var(--muted);font-weight:400">Технічні деталі</summary>
       <pre id="errd" style="white-space:pre-wrap;font-size:11.5px;color:#bbb;background:var(--field);padding:10px;border-radius:10px;margin-top:8px;max-height:200px;overflow:auto;user-select:text"></pre></details>
-    <div class="row"><button class="btn" onclick="SV.openLog()">Відкрити журнал</button><button class="btn" onclick="SV.copyErr()">Скопіювати журнал</button><button class="go" onclick="SV.show('main')">Назад</button></div>
+    <div class="row"><button class="btn" onclick="SV.openLog()" oncontextmenu="SV.logMenu(event)">Відкрити журнал</button><button class="btn" onclick="SV.copyErr()">Скопіювати журнал</button><button class="go" onclick="SV.show('main')">Назад</button></div>
   </div>
 </section>
 
@@ -500,7 +500,7 @@
     <div class="row" style="justify-content:flex-start"><button class="btn" onclick="SV.checkUpdate(true)">Оновитись</button></div>
     <div class="sw" data-k="beta_updates" style="margin-top:6px"><div class="lb">Тестові версії<small>Пропонувати й alpha-версії з новими функціями — можуть бути нестабільні</small></div><div class="tog"></div></div>
     <div class="kv" style="margin-top:14px"><span>Журнали</span><span>~/.svit-editor/logs</span></div>
-    <div class="row" style="justify-content:flex-start"><button class="btn" onclick="SV.openLog()">Відкрити журнал</button><button class="btn" onclick="SV.copyLog()">Скопіювати журнал</button><button class="btn" onclick="SV.api('open_logs_folder')">Папка журналів</button></div>
+    <div class="row" style="justify-content:flex-start"><button class="btn" onclick="SV.openLog()" oncontextmenu="SV.logMenu(event)">Відкрити журнал</button><button class="btn" onclick="SV.copyLog()">Скопіювати журнал</button><button class="btn" onclick="SV.api('open_logs_folder')">Папка журналів</button></div>
   </div>
 </div>
 
@@ -1371,6 +1371,16 @@ const SV = {
     $("#umt").textContent="Що нового у "+this.version; $("#ums").textContent="Оновлення встановлено";
     $("#umn").style.display="block"; $("#umn").textContent=t.replace(/^#+\s*/gm,"").replace(/\*\*/g,""); $("#umbar").style.display="none";
     $("#umrow").innerHTML='<button class="go" onclick="SV.modal(false)">Добре</button>'; this.modal(true) },
+  logMenu(e){
+    e.preventDefault(); e.stopPropagation(); TR.add("правий клік: "+TR.el(e.target));
+    let m=$("#logmenu"); if(!m){ m=document.createElement("div"); m.id="logmenu"; m.className="ctxmenu"; document.body.appendChild(m);
+      document.addEventListener("click",()=>m.classList.remove("on")); document.addEventListener("keydown",ev=>{ if(ev.key==="Escape") m.classList.remove("on") }) }
+    m.innerHTML='<button data-a="open">Відкрити журнал</button><button data-a="reveal">Розташування файлу</button><button data-a="folder">Папка журналів</button><button data-a="copy">Скопіювати журнал</button>';
+    if(window.I18N&&this.st.ui_lang==="en") I18N.set("en");
+    m.querySelectorAll("button").forEach(b=>b.onclick=async ev=>{ ev.stopPropagation(); m.classList.remove("on"); const a=b.dataset.a;
+      if(a==="open") this.openLog(); else if(a==="copy") this.copyLog(); else if(a==="folder") this.api("open_logs_folder");
+      else { const r=await this.api("reveal_log"); this.toast(r?"Показую файл журналу в папці":"Не вдалося знайти файл журналу") } });
+    m.style.left=Math.min(e.clientX, innerWidth-210)+"px"; m.style.top=Math.min(e.clientY, innerHeight-150)+"px"; m.classList.add("on") },
   async openLog(){ const r=await this.api("open_log"); this.toast(r?"Журнал відкрито":"Не вдалося відкрити журнал") },
   async copyErr(){ const ok=await this.api("copy_log"); this.toast(ok?"Журнал скопійовано — встав у чат з Claude (⌘V / Ctrl+V)":"Не вдалося скопіювати — натисни «Відкрити журнал»") },
   async copyLog(){ return this.copyErr() },

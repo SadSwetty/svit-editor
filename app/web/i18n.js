@@ -132,6 +132,8 @@
     "Слова: з розмиття": "Words: blur in", "Слова: з великого": "Words: zoom in", "Слова: поворот": "Words: spin",
     "Слова: пружина": "Words: bounce", "Друкарка": "Typewriter", "Караоке": "Karaoke", "← Назад": "← Back",
     "Застосовую…": "Applying…",
+    "Розташування файлу": "Show file location",
+    "Показую файл журналу в папці": "Showing the log file in its folder", "Не вдалося знайти файл журналу": "Could not find the log file",
     "↺ Скинути все": "↺ Reset all",
     "Усе вимкнено: ефекти, переходи, вінтаж, музика, субтитри, сюжет, «ретельніше думати». Лишились кадри для Claude і кадрування": "Everything is off: effects, transitions, vintage, music, subtitles, story, deep thinking. Only frames for Claude and reframing stay on",
     "Ефект тексту": "Text effect", "Без ефекту": "No effect", "Неон": "Neon", "Світіння": "Glow", "Промені світла": "Light rays",

@@ -64,7 +64,7 @@ def reveal(p):
     p = str(p)
     try:
         if IS_WIN:
-            subprocess.Popen(["explorer", "/select,", os.path.normpath(p)])
+            subprocess.Popen('explorer /select,"%s"' % os.path.normpath(p))
         elif IS_MAC:
             subprocess.run(["open", "-R", p])
         else:

@@ -269,7 +269,7 @@ def report(title, error="", details="", extra=None, open_it=True):
         parts += ["", "--- ЖУРНАЛ ВІКНА (%s) ---" % path.name, _tail(path)]
     dv = latest("davinci")
     if dv:
-        parts += ["", "--- ЖУРНАЛ DAVINCI (%s) ---" % dv.name, _tail(dv, 250)]
+        parts += ["", "--- ЖУРНАЛ DAVINCI (%s) ---" % dv.name, _tail(dv, 700)]
     if tpath:
         parts += ["", "--- ДЕТАЛЬНИЙ ЖУРНАЛ ВІКНА (%s, останні 1500 рядків; повний файл — у папці журналів) ---"
                   % tpath.name, _tail(tpath, 1500)]

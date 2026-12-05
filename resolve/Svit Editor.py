@@ -63,7 +63,7 @@ try:
     BRIDGE_VERSION = (HOME / "VERSION").read_text().strip()
 except Exception:
     BRIDGE_VERSION = "?"
-BRIDGE_REV = 37      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
+BRIDGE_REV = 38      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
 SCRIPT_PATH = SCRIPTS_DIR / "Svit Editor.py"
 LOG_PATH = LOG_DIR / ("davinci_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
 SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "4:3": (1440, 1080),
@@ -123,12 +123,181 @@ def trace_reset():
     _TCAP["n"] = {}
 
 
+_TQ = [False]          # стеження за діями в DaVinci — без детального журналу викликів (інакше він потоне)
+
+
+def _tc(f, fps):
+    try:
+        f = int(round(f))
+        fp = max(1, int(round(fps)))
+        return "%02d:%02d:%02d:%02d" % (f // (3600 * fp), f // (60 * fp) % 60, f // fp % 60, f % fp)
+    except Exception:
+        return str(f)
+
+
+class Watch:
+    """Що людина робить у DaVinci (поки Svit нічого не робить): сторінка, таймлайн, доріжки й кліпи на них
+    (додано / видалено / переміщено чи обрізано), властивості вибраного кліпу, курсор і відтворення, рендер.
+    Пишеться в журнал DaVinci рядками «DaVinci ·» — лише те, що повернув API, без здогадок."""
+
+    def __init__(self):
+        self.prev = None
+        self.next_t = 0.0
+        self.every = 2.0
+        self.moving = 0
+        self.play_from = None
+
+    def snap(self, resolve):
+        d = {}
+        pm = resolve.GetProjectManager()
+        pr = pm.GetCurrentProject() if pm else None
+        d["page"] = _try(resolve, "GetCurrentPage")
+        d["project"] = pr.GetName() if pr else None
+        tl = pr.GetCurrentTimeline() if pr else None
+        d["timeline"] = tl.GetName() if tl else None
+        d["timelines"] = pr.GetTimelineCount() if pr else 0
+        try:
+            d["render"] = bool(pr.IsRenderingInProgress()) if pr else False
+        except Exception:
+            d["render"] = None
+        try:
+            fld = pr.GetMediaPool().GetCurrentFolder()
+            d["mp"] = "%s: %d" % (fld.GetName(), len(fld.GetClipList() or []))
+        except Exception:
+            d["mp"] = None
+        d["tracks"] = {}
+        d["fps"] = 25.0
+        if tl:
+            try:
+                d["fps"] = float(tl.GetSetting("timelineFrameRate") or 25)
+            except Exception:
+                pass
+            for typ in ("video", "audio", "subtitle"):
+                for i in range(1, (tl.GetTrackCount(typ) or 0) + 1):
+                    key = "%s%d" % (typ[0].upper(), i)
+                    nm = tl.GetTrackName(typ, i)
+                    its = tl.GetItemListInTrack(typ, i) or []
+                    if len(its) <= 250:
+                        lst = []
+                        for it in its:
+                            try:
+                                lst.append((it.GetName(), int(it.GetStart()), int(it.GetEnd())))
+                            except Exception:
+                                pass
+                    else:
+                        lst = None
+                    d["tracks"][key] = (nm, len(its), lst)
+            try:
+                d["tc"] = tl.GetCurrentTimecode()
+            except Exception:
+                d["tc"] = None
+            try:
+                cur = tl.GetCurrentVideoItem()
+                d["cur"] = (cur.GetName(), int(cur.GetStart())) if cur else None
+                props = cur.GetProperty() if cur else None
+                d["props"] = {k: v for k, v in (props or {}).items() if not isinstance(v, (dict, list))}
+            except Exception:
+                d["cur"], d["props"] = None, {}
+        return d
+
+    def diff(self, a, b):
+        out = []
+        for k, lbl in (("project", "проєкт"), ("page", "сторінка"), ("timeline", "таймлайн"), ("timelines", "таймлайнів у проєкті"),
+                       ("mp", "Media Pool (папка: кліпів)"), ("render", "рендер іде")):
+            if a.get(k) != b.get(k):
+                out.append("%s: %s → %s" % (lbl, a.get(k), b.get(k)))
+        if a.get("timeline") != b.get("timeline"):
+            return out
+        fps = b.get("fps") or 25.0
+        ta, tb = a.get("tracks") or {}, b.get("tracks") or {}
+        for key in sorted(set(ta) | set(tb)):
+            if key not in ta:
+                out.append("доріжка %s «%s» додана" % (key, tb[key][0]))
+                continue
+            if key not in tb:
+                out.append("доріжка %s «%s» видалена" % (key, ta[key][0]))
+                continue
+            (na, ca, la), (nb, cb, lb) = ta[key], tb[key]
+            if na != nb:
+                out.append("доріжка %s: назва «%s» → «%s»" % (key, na, nb))
+            if la is None or lb is None:
+                if ca != cb:
+                    out.append("доріжка %s «%s»: кліпів %d → %d" % (key, nb, ca, cb))
+                continue
+            sa, sb = list(la), list(lb)
+            gone = [x for x in sa if x not in sb]
+            new = [x for x in sb if x not in sa]
+            used = set()
+            for g in gone:
+                m = next((j for j, x in enumerate(new) if j not in used and x[0] == g[0]), None)
+                if m is not None:
+                    used.add(m)
+                    x = new[m]
+                    what = "переміщено" if x[2] - x[1] == g[2] - g[1] else "обрізано/подовжено"
+                    out.append("доріжка %s: %s «%s» %s–%s → %s–%s" % (key, what, g[0], _tc(g[1], fps), _tc(g[2], fps),
+                                                                    _tc(x[1], fps), _tc(x[2], fps)))
+                else:
+                    out.append("доріжка %s: видалено «%s» %s–%s" % (key, g[0], _tc(g[1], fps), _tc(g[2], fps)))
+            for j, x in enumerate(new):
+                if j not in used:
+                    out.append("доріжка %s: додано «%s» %s–%s" % (key, x[0], _tc(x[1], fps), _tc(x[2], fps)))
+        if a.get("cur") != b.get("cur"):
+            c = b.get("cur")
+            out.append("вибраний кліп: %s" % (("«%s» з %s" % (c[0], _tc(c[1], fps))) if c else "немає"))
+        elif b.get("cur"):
+            pa, pb = a.get("props") or {}, b.get("props") or {}
+            ch = ["%s %s → %s" % (k, pa.get(k), pb.get(k)) for k in sorted(set(pa) | set(pb)) if pa.get(k) != pb.get(k)]
+            if ch:
+                out.append("властивості «%s» (Inspector): %s" % (b["cur"][0], "; ".join(ch[:12])))
+        if a.get("tc") != b.get("tc"):
+            self.moving += 1
+            if self.moving == 2:
+                self.play_from = a.get("tc")
+                out.append("відтворення/прокрутка від %s" % a.get("tc"))
+        else:
+            if self.moving >= 2:
+                out.append("зупинено на %s" % b.get("tc"))
+            elif self.moving == 1:
+                out.append("курсор: %s" % b.get("tc"))
+            self.moving = 0
+        return out
+
+    def tick(self, resolve, quiet=False):
+        now = time.time()
+        if now < self.next_t:
+            return
+        _TQ[0] = True
+        try:
+            t0 = time.time()
+            d = self.snap(resolve)
+            took = time.time() - t0
+            self.every = 2.0 if took < 0.4 else min(10.0, 2.0 + took * 8)
+            if self.prev is not None and not quiet:
+                lines = self.diff(self.prev, d)
+                for ln in lines[:25]:
+                    L("DaVinci · " + ln)
+                if len(lines) > 25:
+                    L("DaVinci · … ще %d змін" % (len(lines) - 25))
+            elif self.prev is None:
+                L("DaVinci · стежу за діями: сторінка %s, таймлайн «%s», доріжок %d" % (d.get("page"), d.get("timeline"),
+                                                                                  len(d.get("tracks") or {})))
+            self.prev = d
+        except Exception as e:
+            self.every = 10.0
+            T("стеження за DaVinci: %s" % e)
+        finally:
+            _TQ[0] = False
+            self.next_t = time.time() + self.every
+
+
 def start_tracer():
     """Стежимо за функціями цього скрипта (і викликами API DaVinci з них): аргументи, результат, час."""
     me = start_tracer.__code__.co_filename
     st = {"d": 0, "t": {}, "c": []}
 
     def prof(frame, event, arg):
+        if _TQ[0]:
+            return
         try:
             if event == "call" or event == "return":
                 co = frame.f_code
@@ -196,6 +365,7 @@ def L(msg):
 
 
 _CMD_T0 = {}
+WATCH = None
 
 
 def crash_report(title, details):
@@ -2594,6 +2764,9 @@ def setup_title(ti, tp, anim, n, label):
     return ", ".join(how)
 
 
+_EF = [0]          # на скільки кадрів DaVinci вкорочує титр з Media Pool (вимірюємо на першому титрі)
+
+
 def place_titles(sess, mp, tl, items, anim, tpl, track=None):
     """Рядки — справжні титри Text+ (з шаблону в Media Pool) на окремій верхній доріжці.
     Анімація «по словах»: кожне слово — свій титр; слова одного рядка — на сусідніх доріжках «Svit Text»."""
@@ -2624,11 +2797,33 @@ def place_titles(sess, mp, tl, items, anim, tpl, track=None):
                 n = min(n, t0 + int(round(lit[i + 1]["start"] * fps)) - rec)
             if n < 2:
                 continue
-            res = mp.AppendToTimeline([{"mediaPoolItem": tpl, "startFrame": 0, "endFrame": n - 1,
+            res = mp.AppendToTimeline([{"mediaPoolItem": tpl, "startFrame": 0, "endFrame": n - 1 + _EF[0],
                                         "trackIndex": tracks[layer], "recordFrame": rec}]) or []
             if not res:
                 L("  титр «%s» не став на таймлайн" % it.get("text", "")[:20])
                 continue
+            try:
+                got = int(res[0].GetEnd()) - int(res[0].GetStart())
+            except Exception:
+                got = n
+            if got < n:      # DaVinci поставив титр коротшим (між титрами з'являлись дірки) — підганяємо
+                add = n - got
+                L("  титр коротший на %d кадр(и) (%d замість %d) — ставлю заново довшим" % (add, got, n))
+                try:
+                    tl.DeleteClips(res, False)
+                except Exception:
+                    pass
+                _EF[0] += add
+                res = mp.AppendToTimeline([{"mediaPoolItem": tpl, "startFrame": 0, "endFrame": n - 1 + _EF[0],
+                                            "trackIndex": tracks[layer], "recordFrame": rec}]) or []
+                if not res:
+                    continue
+                try:
+                    got2 = int(res[0].GetEnd()) - int(res[0].GetStart())
+                    if got2 != n:
+                        L("  після підгонки: %d кадрів (треба %d)" % (got2, n))
+                except Exception:
+                    pass
             prev_end = rec + n
             ok += 1
             a = dict(anim or {})
@@ -3569,6 +3764,8 @@ def main():
     L("Старт. %s %s, проект «%s»" % (product_name(), resolve.GetVersionString() if hasattr(resolve, "GetVersionString") else "?",
                                          sess.project.GetName()))
     start_tracer()
+    global WATCH
+    WATCH = Watch()
     sess.write_sources()
     try:
         (sess.dir / "bridge.json").write_text(json.dumps({"version": BRIDGE_VERSION, "rev": BRIDGE_REV}),
@@ -3591,6 +3788,7 @@ def main():
                     L("Оновлення — перезавантажую DaVinci-частину")
                     return "reload"
                 break
+            did = False
             for f in sorted((sess.dir / "cmd").glob("*.json")):
                 try:
                     msg = json.loads(f.read_text(encoding="utf-8"))
@@ -3631,6 +3829,17 @@ def main():
                     tb = traceback.format_exc()
                     L("ПОМИЛКА в команді %s:\n%s" % (cmd, tb))
                     sess.respond(cid, {"ok": False, "error": str(e), "details": tb, "log": str(LOG_PATH)})
+                if cmd in ("build", "restyle", "retext", "text_anim", "add_paths", "clear_dropped"):
+                    did = True
+            try:
+                if did:          # зміни зробив сам Svit — не приписуємо їх людині
+                    WATCH.next_t = 0
+                    WATCH.tick(sess.resolve, quiet=True)
+                    did = False
+                else:
+                    WATCH.tick(sess.resolve)
+            except Exception:
+                pass
             time.sleep(0.25)
         if proc.returncode not in (0, None):
             log.close()

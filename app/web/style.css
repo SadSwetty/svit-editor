@@ -654,3 +654,8 @@ textarea.storyidea{min-height:64px}
 @keyframes fxshake{0%{transform:translate(1px,-1px)}50%{transform:translate(-1px,1px)}100%{transform:translate(1px,1px)}}
 .tpfx.fxtv::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(0,0,0,.22) 0 1px,transparent 1px 3px)}
 .sanote.busy{color:var(--accent,#2F3CFF)}
+
+.ctxmenu{position:fixed;z-index:9999;display:none;flex-direction:column;min-width:200px;background:var(--paper3,#fbfaf6);border:1.5px solid var(--ink,#141414);box-shadow:var(--sh,3px 3px 0 #141414);padding:4px}
+.ctxmenu.on{display:flex}
+.ctxmenu button{all:unset;cursor:pointer;padding:7px 10px;font:13px var(--sans,system-ui)}
+.ctxmenu button:hover{background:var(--ink,#141414);color:var(--paper3,#fbfaf6)}
