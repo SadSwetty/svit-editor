@@ -403,6 +403,8 @@
     "Налаштування": "Settings", "Ключ Claude": "Claude key", "не вставлено": "not set",
     "Витрачено цього місяця": "Spent this month",
     "Ретельніше думати": "Think harder",
+    "Пів рядка на титр": "Half a line per title",
+    "Довгий рядок пісні ділиться навпіл — текст міняється вдвічі частіше": "Long lyric lines are split in half — text changes twice as often",
     "Оновити текст на таймлайні": "Update text on the timeline",
     "Без Claude і без нового монтажу — $0. Бере поточні слова й стиль і заново ставить титри на останній монтаж (або на відкритий таймлайн Svit)": "No Claude and no re-edit — $0. Takes the current lyrics and style and re-places the titles on the last edit (or the open Svit timeline)",
     "Оновити": "Update",

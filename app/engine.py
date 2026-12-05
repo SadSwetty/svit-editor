@@ -1880,7 +1880,38 @@ def _place_line(ws, b, j, tm=None):
     return score, len(pairs), pairs[0][1], pairs[-1][1], pairs
 
 
-def _project_repeats(lines, L, heard, b, used, times, span_start, span_end):
+def _cadence_repeat(lines, run, times, span_start, span_end, bar_len):
+    """Повтор, з якого Whisper не почув жодного слова: ставимо його одразу після першого разу, у тому ж темпі
+    рядків (і з початку такту, якщо відомі такти). Лише для повтору ПІСЛЯ знайденого блоку."""
+    norm = lambda t: t.strip().lower()
+    for d in [x for x in range(-len(lines) + 1, len(lines)) if x]:
+        if not all(0 <= k - d < len(lines) and (k - d) in times and norm(lines[k - d]) == norm(lines[k]) for k in run):
+            continue
+        src = [k - d for k in run]
+        starts = [times[k][0] for k in src]
+        if len(starts) >= 2:
+            sp = sorted(b2 - a2 for a2, b2 in zip(starts, starts[1:]) if b2 > a2)
+            step = sp[len(sp) // 2] if sp else 3.0
+        else:
+            step = max(1.5, times[src[0]][1] - times[src[0]][0] + 0.4)
+        # повний блок, якому належить повтор (усі рядки-двійники першого разу), — від його першого рядка
+        blk = [k for k in times if any(norm(lines[k]) == norm(lines[r]) for r in run)]
+        first = min(times[k][0] for k in blk)
+        last_end = max(times[k][1] for k in times)
+        period = max(starts[-1] - first + step, last_end - first + 0.3)
+        if bar_len and bar_len > 0.3:
+            period = math.ceil(period / bar_len - 0.15) * bar_len
+        o = period
+        new = {k: [times[k - d][0] + o, times[k - d][1] + o] for k in run}
+        inside = {k: v for k, v in new.items() if v[0] < span_end - 0.8 and v[1] > span_start + 0.8}
+        clash = any(not (ne[1] <= t[0] + 0.05 or ne[0] >= t[1] - 0.05) for ne in inside.values() for t in times.values())
+        if inside and not clash:
+            _log(f"Слова пісні: повтор не почуто — ставлю {len(inside)} рядків за темпом першого разу (+{o:.1f} с)")
+            return (0, inside, o)
+    return None
+
+
+def _project_repeats(lines, L, heard, b, used, times, span_start, span_end, bar_len=None):
     N = len(lines)
     placed = set(times)
     i = 0
@@ -1926,6 +1957,8 @@ def _project_repeats(lines, L, heard, b, used, times, span_start, span_end):
                 continue
             if best is None or len(sup) > best[0]:
                 best = (len(sup), {k: new[k] for k in inside}, o)
+        if not best:
+            best = _cadence_repeat(lines, run, times, span_start, span_end, bar_len)
         if best:
             orig = dict(times)
             times.update(best[1])
@@ -1950,7 +1983,51 @@ def _project_repeats(lines, L, heard, b, used, times, span_start, span_end):
                  f"(почуто слів повтору: {best[0]})")
 
 
-def align_lyrics_segment(lines, heard, span_start, span_end):
+def bar_len(mi):
+    """Тривалість такту треку, с (для повтору приспіву з початку такту)."""
+    try:
+        g, bars = mi["grid"], mi["bars"]
+        d = sorted(g[b2] - g[b1] for b1, b2 in zip(bars, bars[1:]) if b2 < len(g))
+        return d[len(d) // 2] if d else None
+    except Exception:
+        return None
+
+
+def _hold_lines(res, span_end):
+    """Текст без «дірок»: рядок тримається, доки не почнеться наступний (якщо пауза до 6 с);
+    останній — ще трохи після слів."""
+    for k in range(len(res) - 1):
+        a, nxt = res[k], res[k + 1]["start"]
+        if nxt <= a["start"]:
+            continue
+        a["end"] = nxt if nxt - a["end"] <= 6.0 else min(nxt, a["end"] + 1.5)
+    if res:
+        res[-1]["end"] = min(max(res[-1]["end"] + 1.5, res[-1]["start"] + 1.0), span_end + 0.5)
+    return res
+
+
+def _split_halves(res):
+    """Довгий рядок — двома титрами по пів рядка (текст міняється вдвічі частіше), час — за довжиною слів."""
+    out = []
+    for r in res:
+        ws = r["text"].split()
+        if len(ws) < 4:
+            out.append(r)
+            continue
+        mid = len(ws) / 2.0
+        cands = [k for k in range(1, len(ws)) if ws[k - 1].endswith((",", ";", ":", "—", "-"))]
+        cut = min(cands, key=lambda k: abs(k - mid)) if cands and min(abs(k - mid) for k in cands) <= 1 else int(round(mid))
+        cut = max(1, min(len(ws) - 1, cut))
+        t1, t2 = " ".join(ws[:cut]), " ".join(ws[cut:])
+        dur = r["end"] - r["start"]
+        frac = len(t1) / float(len(t1) + len(t2))
+        m = r["start"] + max(0.4, min(dur - 0.4, dur * frac)) if dur > 0.8 else r["start"] + dur / 2
+        out.append(dict(r, end=m, text=t1))
+        out.append(dict(r, start=m, text=t2))
+    return out
+
+
+def align_lyrics_segment(lines, heard, span_start, span_end, bar_len=None, split=False):
     """Прив'язує рядки тексту до слів, які розпізнав Whisper у вибраному шматку треку (час — у секундах треку).
     Рядок за рядком шукаємо, де саме його проспівано (з урахуванням порядку): так рядки, яких немає у
     вибраному шматку, не потрапляють на екран, а повтори приспіву стають кожен на своє місце.
@@ -2051,7 +2128,7 @@ def align_lyrics_segment(lines, heard, span_start, span_end):
         del times[k]                    # проспівано до/після шматка — на екран не йде і не заважає повтору
     if not times:
         return [], 0.0
-    _project_repeats(lines, L, heard, b, used, times, span_start, span_end)
+    _project_repeats(lines, L, heard, b, used, times, span_start, span_end, bar_len)
     # рядок одразу перед першим / після останнього знайденого (за часом) — лише якщо там справді щось проспівано
     first = min(times, key=lambda k: times[k][0])
     last = max(times, key=lambda k: times[k][1])
@@ -2074,11 +2151,9 @@ def align_lyrics_segment(lines, heard, span_start, span_end):
            and times[i][1] > span_start + 0.8 and times[i][0] < span_end - 0.5
            and min(times[i][1], span_end) - max(times[i][0], span_start) >= 0.5 * (times[i][1] - times[i][0])]
     res.sort(key=lambda r: r["start"])      # однакові рядки (повтори) могли стати не в порядку номерів
-    for k in range(len(res) - 1):            # рядок висить до наступного (але не довше +1.2 с після слів)
-        res[k]["end"] = min(max(res[k]["end"], res[k]["start"] + 0.6), res[k + 1]["start"], res[k]["end"] + 1.2) \
-            if res[k + 1]["start"] > res[k]["start"] else res[k]["end"]
-    if res:
-        res[-1]["end"] = max(res[-1]["end"], res[-1]["start"] + 0.8)
+    res = _hold_lines(res, span_end)
+    if split:
+        res = _split_halves(res)
     words_placed = sum(len(L[i]) for i in placed) or 1
     ratio = sum(placed[i][1] for i in placed) / float(words_placed)
     return res, ratio
@@ -2522,7 +2597,8 @@ class Job:
                                             " ".join(dict.fromkeys(lines)),
                                             self.check)
                     timing, ratio = align_lyrics_segment(lines, heard, float(mu.get("start", 0)),
-                                                         float(mu.get("end", 30)))
+                                                         float(mu.get("end", 30)), bar_len(job.get("music_info")),
+                                                         bool(s.get("lyrics_half", True)))
                     job["lyrics_timing"] = timing
                     job["lyrics_ratio"] = round(ratio, 2)
                     job["lyrics_heard"] = heard          # для «Оновити текст» без нового монтажу
@@ -3152,7 +3228,7 @@ def retext(job_dir, st, check=lambda: None, report=lambda f, m: None):
     if not mu:
         raise RuntimeError("У цьому монтажі немає пісні — текст пісні нема до чого прив'язувати.")
     s = job["settings"]
-    for k in ("lyrics", "lyrics_upper", "text_mode", "text_style", "language", "whisper_model"):
+    for k in ("lyrics", "lyrics_upper", "lyrics_half", "text_mode", "text_style", "language", "whisper_model"):
         if k in st:
             s[k] = st[k]
     lyr = (s.get("lyrics") or "").strip()
@@ -3168,7 +3244,8 @@ def retext(job_dir, st, check=lambda: None, report=lambda f, m: None):
         job["lyrics_heard"], job["lyrics_heard_v"] = heard, 2
     report(0.6, "Прив'язую рядки")
     ms0, me0 = float(mu.get("start", 0)), float(mu.get("end", 30))
-    timing, ratio = align_lyrics_segment(lines, heard, ms0, me0)
+    timing, ratio = align_lyrics_segment(lines, heard, ms0, me0, bar_len(job.get("music_info")),
+                                         bool(s.get("lyrics_half", True)))
     job["lyrics_timing"], job["lyrics_ratio"] = timing, round(ratio, 2)
     _log(f"Оновити текст: рядків у тексті {len(lines)}, почуто слів {len(heard)}, знайдено рядків {len(timing)}: "
          + "; ".join(f"{ln['start'] - ms0:.1f}–{ln['end'] - ms0:.1f} с «{ln['text']}»" for ln in timing)[:1500])

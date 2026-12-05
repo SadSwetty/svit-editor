@@ -919,6 +919,7 @@ class Api:
             stx = dict(st or {})
             if stx.get("lyrics_upper") is not None:
                 stx["lyrics_upper"] = bool(stx["lyrics_upper"])
+            stx["lyrics_half"] = bool(stx.get("lyrics_half", True))
             res = engine.retext(job_dir, stx)
             resp = self.bridge.send("retext", {"plan": res, "layout": b.get("layout", "one"),
                                                "timelines": b.get("timelines") or []}, timeout=300)
@@ -1203,6 +1204,7 @@ class Api:
                     "take_sync": bool(st.get("take_sync", True)),
                     "lyrics": str(st.get("lyrics") or "")[:20000] if st.get("music_on") else "",
                     "lyrics_upper": bool(st.get("lyrics_upper", False)),
+                    "lyrics_half": bool(st.get("lyrics_half", True)),
                     "song_sync": bool(st.get("song_sync", True)),
                     "lipsync": [str(x) for x in (st.get("lipsync") or [])][:50] if st.get("music_on") else [],
                     "lip_auto": bool(st.get("lip_auto")) and bool(st.get("music_on")),
