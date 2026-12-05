@@ -57,6 +57,32 @@ def _face_name(path):
 # ---- які букви вміє шрифт: читаємо таблицю cmap прямо з файлу (без сторонніх бібліотек)
 UK_CHARS = "АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯабвгґдеєжзиіїйклмнопрстуфхцчшщьюя"
 LAT_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+CYR_BASE = "АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЬЮЯабвгдежзийклмнопрстуфхцчшщьюя"   # кирилиця без і, ї, є, ґ
+# укр. літера, якої немає в шрифті → схожа латинська (чи російська) з того ж шрифту
+UK_SUBST = {"і": "i", "І": "I", "ї": "ï", "Ї": "Ï", "ґ": "г", "Ґ": "Г"}
+_FIX = {}
+
+
+def fix_uk(text, path):
+    """У шрифті без «і», «ї», «ґ» ставимо латинські i, ï (або ґ → г), щоб текст не розсипався на квадратики."""
+    if not path or not text:
+        return text
+    have = _FIX.get(path)
+    if have is None:
+        have = _cmap_has(path, "".join(UK_SUBST) + "".join(UK_SUBST.values()) + "iI")
+        _FIX[path] = have if have is not None else False
+    if not have:
+        return text
+    out = []
+    for ch in text:
+        if ch in UK_SUBST and ord(ch) not in have:
+            sub = UK_SUBST[ch]
+            if ord(sub) not in have and ch in "їЇ":
+                sub = "i" if ch == "ї" else "I"
+            out.append(sub if ord(sub[0]) in have else ch)
+        else:
+            out.append(ch)
+    return "".join(out)
 
 
 def _cmap_has(path, chars):
@@ -161,13 +187,14 @@ def font_scripts(path):
     except Exception:
         key = None
     cache = _script_cache()
-    if key and key in cache:
+    if key and key in cache and "cyr" in cache[key]:
         return dict(cache[key])
     have = _cmap_has(path, UK_CHARS + LAT_CHARS)
     if have is None:
-        r = {"uk": True, "lat": True}
+        r = {"uk": True, "lat": True, "cyr": True}
     else:
-        r = {"uk": all(ord(c) in have for c in UK_CHARS), "lat": all(ord(c) in have for c in LAT_CHARS)}
+        r = {"uk": all(ord(c) in have for c in UK_CHARS), "lat": all(ord(c) in have for c in LAT_CHARS),
+             "cyr": all(ord(c) in have for c in CYR_BASE)}
     if key:
         cache[key] = r
         _SCRIPT_CACHE["dirty"] = True
@@ -402,6 +429,7 @@ def render(text, style, W, H):
     st = dict(DEFAULT_STYLE, **(style or {}))
     if st.get("upper"):
         text = text.upper()
+    text = fix_uk(text, st.get("font"))
     base = min(W, H)
     px = max(10, int(base * (0.035 + 0.075 * float(st["size"]) / 100.0)))
     stroke = int(round(px * 0.09 * float(st["outline"]) / 100.0))
@@ -475,6 +503,7 @@ def textplus_params(text, style, W, H):
     text = text.replace("*", "")
     if st.get("upper"):
         text = text.upper()
+    text = fix_uk(text, st.get("font"))
     base = min(W, H)
     px = max(10, int(base * (0.035 + 0.075 * float(st["size"]) / 100.0)))
     font, px, stroke, lines = _fit_line(ImageDraw.Draw(Image.new("L", (8, 8))), text, st, px, W * 0.84)

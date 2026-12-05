@@ -87,7 +87,7 @@ def web_root():
         return src
 UPDATE_REPO = "SadSwetty/svit-editor"   # GitHub: власник/репозиторій, звідки брати оновлення
 RESTART_CODE = 75
-BRIDGE_REV = 33        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
+BRIDGE_REV = 34        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
 URLS = {"keys": "https://platform.claude.com/settings/keys",
         "billing": "https://platform.claude.com/settings/billing",
         "usage": "https://platform.claude.com/usage"}
@@ -928,6 +928,29 @@ class Api:
                     "note": resp.get("text_note", "")}
         except Exception as e:      # noqa: BLE001
             svlog.log(f"Оновити текст: {e!r}")
+            return {"error": str(e)}
+
+    def text_anim(self, p):
+        """«Анімація тексту» після монтажу: нова анімація на титрах Text+ монтажу (без Claude)."""
+        try:
+            if not self.bridge.ok:
+                return {"error": "Немає зв'язку з DaVinci — відкрий Svit Editor з DaVinci (Workspace → Scripts)."}
+            if self.bridge.stale():
+                return {"error": "Svit Editor оновився — закрий вікно і знову відкрий його з DaVinci (Workspace → Scripts)."}
+            b = None
+            info = self.bridge.send("timeline_info", {}, timeout=20) or {}
+            if info.get("timeline"):
+                b = self._build_for(info["timeline"])
+            b = b or getattr(self, "_last_build", None)
+            names = (b or {}).get("timelines") or ([info["timeline"]] if info.get("timeline") else [])
+            anim = {"anim": str(p.get("anim") or "fade"), "anim_strength": float(p.get("anim_strength", 50)),
+                    "anim_smooth": float(p.get("anim_smooth", 50))}
+            resp = self.bridge.send("text_anim", {"timelines": names, "anim": anim}, timeout=300)
+            if not resp or not resp.get("ok"):
+                return {"error": (resp or {}).get("error", "DaVinci не зміг змінити анімацію.")}
+            return {"ok": True, "done": resp.get("done", 0), "fail": resp.get("fail", 0)}
+        except Exception as e:      # noqa: BLE001
+            svlog.log(f"Анімація тексту: {e!r}")
             return {"error": str(e)}
 
     # Живе налаштування: кожна зміна повзунка ставиться в чергу; якщо DaVinci ще оновлює попередню —

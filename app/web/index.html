@@ -261,7 +261,7 @@
             <div class="tctl">
               <div class="tpnote" id="tpnote">Перегляд на кадрі з твого відео — безкоштовно</div>
               <div class="fld"><label>Шрифт</label>
-                <div class="seg fontf" id="tfontf"><button data-v="all">Усі</button><button data-v="uk">Українські</button><button data-v="lat">Лише латиниця</button></div>
+                <div class="seg fontf" id="tfontf"><button data-v="all">Усі</button><button data-v="uk">Українські (кирилиця)</button><button data-v="lat">Англійські (латиниця)</button></div>
                 <div class="fontrow"><select id="tfont"><option value="">Стандартний (Arial Bold)</option></select><button class="btn" onclick="SV.importFont()">Імпортувати</button></div></div>
               <div class="stl"><label>Розмір <span class="val" id="tsv_size"></span></label><input type="range" min="0" max="100" step="5" data-ts="size"><div class="scale"><span>дрібний</span><span>величезний</span></div></div>
               <div class="fld"><label>Колір</label>
@@ -277,7 +277,7 @@
           <div class="subhead" style="margin-top:14px">Позиція <span class="tfmt" id="tfmtnote"></span></div>
           <div class="tposgrid" id="tpos"><div class="tpos" data-p="top"><i><b></b></i><span>Зверху</span></div><div class="tpos" data-p="center"><i><b></b></i><span>По центру</span></div><div class="tpos" data-p="bottom"><i><b></b></i><span>Знизу</span></div></div>
           <div class="subhead" style="margin-top:14px">Анімація</div>
-          <div class="seg" id="tanim"><button data-v="none">Без</button><button data-v="fade">Поява</button><button data-v="rise">Підйом</button><button data-v="pop">Поп</button><button data-v="blur">З розмиття</button></div>
+          <div class="animgrid" id="tanim"></div>
           <div class="stgrid" style="margin-top:8px"><div class="stl"><label>Сила <span class="val" id="tsv_anim_strength"></span></label><input type="range" min="0" max="100" step="5" data-ts="anim_strength"><div class="scale"><span>ледь</span><span>помітно</span></div></div><div class="stl"><label>Плавність <span class="val" id="tsv_anim_smooth"></span></label><input type="range" min="0" max="100" step="5" data-ts="anim_smooth"><div class="scale"><span>різко</span><span>плавно</span></div></div></div>
         </div>
       </div>
@@ -387,6 +387,12 @@
       <div class="lbl">Вигляд <span class="free">наживо · $0</span><i class="i" data-tip="Рухай повзунки — Svit одразу оновлює ефекти прямо на таймлайні в DaVinci, спершу шматок під курсором. Halation, дрімі, зерно, фантоми й контраст підкручуються миттєво; фактура, сила вінтажу, ефектів і переходів — перебудовуються. Монтаж не змінюється, Claude не викликається.">i</i></div>
       <div class="fld"><label>Фактура</label><select id="st_looktype"><option value="">як у монтажі</option><option value="none">без вінтажу</option><option value="vhs">Касета VHS</option><option value="camcorder">Камкордер 90-х</option><option value="film8">Плівка 8 мм</option><option value="film16">Плівка 16 мм</option><option value="crt">Телевізор</option><option value="lostwave">Lost wave</option><option value="bwfilm">Ч/Б кіно</option><option value="dream">Vaporwave</option></select></div>
       <div class="stgrid"><div class="stl"><label>Вінтаж <span class="val" id="stv_look"></span></label><input type="range" min="0" max="100" step="5" data-st="look"><div class="scale"><span>натяк</span><span>убита плівка</span></div></div><div class="stl"><label>Фантоми <span class="val" id="stv_ghost"></span></label><input type="range" min="0" max="200" step="5" data-st="ghost"><div class="scale"><span>без</span><span>подвійні</span></div></div><div class="stl"><label>Halation <span class="val" id="stv_halation"></span></label><input type="range" min="0" max="100" step="5" data-st="halation"><div class="scale"><span>вимк.</span><span>горить</span></div></div><div class="stl"><label>Дрімі-розмиття <span class="val" id="stv_dreamy"></span></label><input type="range" min="0" max="100" step="5" data-st="dreamy"><div class="scale"><span>вимк.</span><span>сон</span></div></div><div class="stl"><label>Зерно <span class="val" id="stv_grain"></span></label><input type="range" min="0" max="200" step="5" data-st="grain"><div class="scale"><span>без</span><span>густе</span></div></div><div class="stl"><label>Контраст <span class="val" id="stv_tone"></span></label><input type="range" min="0" max="100" step="5" data-st="tone"><div class="scale"><span>як знято</span><span>автоконтраст</span></div></div><div class="stl mono-only"><label>Сила ефектів <span class="val" id="stv_fx"></span></label><input type="range" min="0" max="100" step="5" data-st="fx"><div class="scale"><span>делікатно</span><span>на повну</span></div></div><div class="stl mono-only"><label>Швидкість переходів <span class="val" id="stv_speed"></span></label><input type="range" min="0" max="100" step="5" data-st="speed"><div class="scale"><span>повільно</span><span>блискавично</span></div></div></div>
+      <div class="sanim" id="sanimbox">
+        <div class="lbl" style="margin-top:14px">Анімація тексту <span class="free">$0</span></div>
+        <div class="animgrid sm" id="sanim"></div>
+        <div class="stl" style="margin-top:8px"><label>Ступінь ефекту <span class="val" id="sanim_kv"></span></label><input type="range" min="0" max="100" step="5" id="sanim_k"><div class="scale"><span>ледь</span><span>на повну</span></div></div>
+        <div class="strow" style="margin-top:6px"><button class="btn" id="sanimgo" onclick="SV.textAnimApply()">Застосувати до тексту</button><span class="sanote" id="sanimnote">Змінює анімацію на всіх титрах цього монтажу. Текст і стиль не чіпає</span></div>
+      </div>
       <div class="strow"><div class="stprog" id="stprog"><b></b><span></span></div>
         <button class="btn" id="stfit" onclick="SV.styleFit()" data-tip="Підрізав, подовжив, переставив чи розрізав кліпи? Натисни — Svit заново прорахує переходи на відкритому таймлайні: лише між кліпами, що стоять встик, однакові з обох боків склейки і не довші за третину коротшого кліпу.">Підлаштувати переходи</button>
         <button class="btn" id="stclear" onclick="SV.styleClear()">Прибрати ефекти</button><button class="btn" onclick="SV.styleReset()">Скинути</button></div>
@@ -577,7 +583,10 @@ const SV = {
     $("#mvol").addEventListener("change",()=>this.save());
     $("#lipq").addEventListener("input",()=>this.lipRender());
     $$("#tmode button").forEach(b=>b.onclick=()=>{ this.st.text_mode=b.dataset.v; this.paint(); this.save() });
+    $("#tanim").innerHTML=animButtons(); $("#sanim").innerHTML=animButtons();
     $$("#tanim button").forEach(b=>b.onclick=()=>{ this.ts().anim=b.dataset.v; this.textPaint(); this.save(); this.textAnimPlay() });
+    $$("#sanim button").forEach(b=>b.onclick=()=>{ this.sAnim=b.dataset.v; this.sAnimPaint() });
+    $("#sanim_k").oninput=e=>{ this.sAnimK=+e.target.value; this.sAnimPaint() };
     $$("#tpos .tpos").forEach(b=>b.onclick=()=>{ this.ts().pos=b.dataset.p; this.textPaint(); this.save(); this.textPreview() });
     $$("#tacc b").forEach(b=>b.onclick=()=>{ this.ts().accent=b.dataset.c; this.textPaint(); this.save(); this.textPreview() });
     $("#taccc").addEventListener("input",e=>{ this.ts().accent=e.target.value.toUpperCase(); this.textPaint(); this.textPreviewSoon() });
@@ -1082,7 +1091,7 @@ const SV = {
     (mode==="manual" ? $("#mytlhold") : $("#donestyle")).appendChild(box);
     box.classList.toggle("manual", mode==="manual"); box.style.display="block";
     this.style0=Object.assign({},st); this.style=Object.assign({},st); this.styleSent=Object.assign({},st);
-    $("#stprog").classList.remove("on"); this.stylePaint() },
+    $("#stprog").classList.remove("on"); this.sAnim=null; this.sAnimPaint(); this.stylePaint() },
   styleInit(r){
     const st=(r&&r.style)||null;
     if(!st){ $("#stylebox").style.display="none"; return }
@@ -1168,12 +1177,14 @@ const SV = {
   // Вибраний зараз шрифт лишається в списку завжди, навіть якщо фільтр його ховає.
   fontsRender(){
     const list=this.fontList||[], f=this.st.font_filter||"all", cur=this.ts().font||"";
-    const ok=x=> f==="uk" ? x.uk!==false : f==="lat" ? (x.lat!==false && x.uk===false) : true;
-    const cnt={all:list.length, uk:list.filter(x=>x.uk!==false).length, lat:list.filter(x=>x.lat!==false&&x.uk===false).length};
+    // українські — з усіма укр. буквами або з кирилицею без «і/ї/ґ» (ці букви Svit підставить латинськими)
+    const cyr=x=> x.uk!==false || !!x.cyr;
+    const ok=x=> f==="uk" ? cyr(x) : f==="lat" ? (x.lat!==false && !cyr(x)) : true;
+    const cnt={all:list.length, uk:list.filter(cyr).length, lat:list.filter(x=>x.lat!==false&&!cyr(x)).length};
     $$("#tfontf button").forEach(b=>{ b.classList.toggle("on",b.dataset.v===f); b.dataset.n=cnt[b.dataset.v] });
     const vis=list.filter(x=>ok(x)||x.path===cur);
     const mine=vis.filter(x=>x.user), sys=vis.filter(x=>!x.user);
-    const opt=x=>`<option value="${esc(x.path)}">${esc(x.name)}${x.uk===false&&f!=="lat"?" · без укр.":""}</option>`;
+    const opt=x=>`<option value="${esc(x.path)}">${esc(x.name)}${x.uk===false&&x.cyr?" · і, ї латиницею":(x.uk===false&&f!=="lat"?" · без кирилиці":"")}</option>`;
     $("#tfont").innerHTML='<option value="">Стандартний (Arial Bold)</option>'+(mine.length?'<optgroup label="Твої шрифти">'+mine.map(opt).join("")+'</optgroup>':"")+(sys.length?'<optgroup label="Шрифти системи">'+sys.map(opt).join("")+'</optgroup>':"");
     $("#tfont").value=cur;
     if(I18N && this.st.ui_lang==="en") I18N.set("en") },
@@ -1194,13 +1205,28 @@ const SV = {
     $("#tpnote").textContent = src&&src.path ? "Перегляд на кадрі з «"+src.name+"» — безкоштовно" : "Вибери матеріал — перегляд буде на кадрі з твого відео";
   },
   textAnimPlay(){
-    const t=this.ts(), el=$("#tptx"); if(!el) return; const k=(t.anim_strength||0)/100, sm=(t.anim_smooth||0)/100;
-    const dur=(3+20*sm)/30, ease = sm>0.5 ? "cubic-bezier(.2,.7,.2,1)" : "cubic-bezier(.4,0,.2,1)";
-    const from={none:{opacity:1},fade:{opacity:0},rise:{opacity:0,transform:`translateY(${(1+7*k)}%)`},
-      pop:{opacity:0,transform:`scale(${1-(0.08+0.32*k)})`},blur:{opacity:0,filter:`blur(${2+8*k}px)`}}[t.anim||"fade"];
-    el.getAnimations().forEach(a=>a.cancel());
-    if(t.anim==="none") return;
-    el.animate([from,{opacity:1,transform:"none",filter:"none"}],{duration:dur*1000,easing:ease,fill:"both"}) },
+    const t=this.ts(); this.animRun($("#tptx"), t.anim||"fade", (t.anim_strength||0)/100, (t.anim_smooth||0)/100) },
+  // перегляд анімації — ті самі формули, що й у DaVinci (anim_chain), 3 с: поява, «життя», зникнення
+  animRun(el, kind, k, sm){
+    if(!el) return; cancelAnimationFrame(this._animRaf||0);
+    const L=3.0, t0=performance.now();
+    const step=()=>{ const t=(performance.now()-t0)/1000; const f=animFrame(kind,k,sm,t,L);
+      el.style.opacity=f.o; el.style.transform=f.tr; el.style.filter=f.fi;
+      if(t<L+0.3) this._animRaf=requestAnimationFrame(step); else { el.style.opacity=1; el.style.transform=""; el.style.filter="" } };
+    step() },
+  sAnimPaint(){
+    if(this.sAnim==null){ const t=this.ts(); this.sAnim=t.anim||"fade"; this.sAnimK=t.anim_strength==null?50:t.anim_strength }
+    $$("#sanim button").forEach(b=>b.classList.toggle("on",b.dataset.v===this.sAnim));
+    $("#sanim_k").value=this.sAnimK; $("#sanim_kv").textContent=this.sAnimK+"%" },
+  async textAnimApply(){
+    const b=$("#sanimgo"); if(b.disabled) return; b.disabled=true; const old=b.textContent; b.textContent="…";
+    try{
+      const t=this.ts(); t.anim=this.sAnim; t.anim_strength=this.sAnimK; this.textPaint(); this.save();
+      const r=await this.api("text_anim", {anim:this.sAnim, anim_strength:this.sAnimK, anim_smooth:t.anim_smooth==null?50:t.anim_smooth});
+      if(!r||r.error) this.toast((r&&r.error)||"Не вдалося змінити анімацію");
+      else this.toast("Анімацію змінено на "+r.done+" "+plural(r.done,"титрі","титрах","титрах"));
+    } finally { b.disabled=false; b.textContent=old }
+  },
   async tpCheck(){
     $("#tpstxt").textContent="Перевіряю Media Pool…";
     const r=await this.api("textplus_status"); this.tpChecked=true;
@@ -1274,6 +1300,50 @@ let RATE=1000;
 function tokN(usd){ usd=usd||0; return usd>0 ? Math.max(1, Math.round(usd*RATE)) : 0 }
 // Поки що показуємо реальні витрати в доларах. Щоб повернути внутрішні токени — SHOW_USD=false.
 const SHOW_USD=true;
+// Анімації тексту: [ключ, назва]. Перші 13 — поява, далі — «живі» (рух увесь час, поки рядок на екрані)
+const ANIMS=[["none","Без"],["fade","Поява"],["rise","Підйом"],["drop","Падіння"],["slide_l","Зліва"],["slide_r","Справа"],
+  ["pop","Поп"],["zoom_in","З великого"],["blur","З розмиття"],["spin","Поворот"],["bounce","Пружина"],["flicker","Мерехтіння"],
+  ["stretch","Розтяг"],["float","Плавання"],["sway","Гойдання"],["drift","Дрейф"],["pulse","Пульс"],["breathe","Наближення"],
+  ["push","Віддалення"],["shake","Тремтіння"],["wave","Хвиля"],["glitch","Глітч"],["heartbeat","Серцебиття"],["neon","Неон"],
+  ["tilt","Нахил"],["rise_float","Підйом і плавання"],["fall_out","Падає в кінці"]];
+function animButtons(){ return ANIMS.map(([v,n],i)=>(i===13?'<span class="animsep">живі</span>':'')+`<button data-v="${v}">${n}</button>`).join("") }
+// стан кадру анімації в момент t (с): прозорість, CSS-трансформація, фільтр
+function animFrame(kind,k,sm,t,L){
+  const din=Math.max(2,3+20*sm)/30, dout=din*0.6, cl=x=>Math.max(0,Math.min(1,x));
+  const P=cl(t/din), INV=(1-P)**3, Q=cl((t-(L-dout))/dout), T=cl(t/L), fps=30, S=(w,ph)=>Math.sin(w*t*fps+(ph||0));
+  let x=0,y=0,sc=1,ang=0,asp=1,blur=0,o=P*cl((L-t)/dout);
+  const ws=2*Math.PI/75, wm=2*Math.PI/40, wf=2*Math.PI/20;
+  switch(kind){
+    case "none": o=1; break;
+    case "rise": y=-(0.01+0.07*k)*INV; break;
+    case "drop": y=(0.01+0.07*k)*INV; break;
+    case "slide_l": x=-(0.05+0.25*k)*INV; break;
+    case "slide_r": x=(0.05+0.25*k)*INV; break;
+    case "pop": sc=1-(0.08+0.32*k)*INV; break;
+    case "zoom_in": sc=1+(0.2+0.8*k)*INV; break;
+    case "blur": blur=(4+26*k)*INV; break;
+    case "spin": ang=-(10+50*k)*INV; break;
+    case "bounce": sc=1-(0.15+0.35*k)*(1-P)*(1-P)*Math.cos(P*3*Math.PI); break;
+    case "flicker": if(t<din*1.5) o*= S(1.7)>0?1:0.15; break;
+    case "stretch": asp=1+(0.5+1.5*k)*INV; break;
+    case "float": y=(0.004+0.02*k)*S(ws); break;
+    case "sway": ang=(2+8*k)*S(ws); break;
+    case "drift": x=(0.02+0.08*k)*(T-0.5); break;
+    case "pulse": sc=1+(0.02+0.08*k)*S(wf); break;
+    case "breathe": sc=1+(0.03+0.12*k)*T; break;
+    case "push": sc=1+(0.03+0.12*k)*(1-T); break;
+    case "shake": { const A=0.002+0.01*k; x=A*(S(1.9)+S(3.7,1))/2; y=A*(S(2.3,2)+S(4.1,0.5))/2; break }
+    case "wave": { const A=0.004+0.02*k; x=A*S(ws); y=A/2*S(2*ws); break }
+    case "glitch": { const j=S(0.9)*S(2.3,1.1)>0.6?1:0; x=(0.01+0.04*k)*j*S(5.7); o*=1-0.5*j; break }
+    case "heartbeat": { const b=Math.max(0,S(wm)); sc=1+(0.04+0.1*k)*b**4; break }
+    case "neon": o*=1-(0.3+0.5*k)*(S(1.3)*S(2.9,0.7)>0.55?1:0); break;
+    case "tilt": ang=(4+12*k)*(T-0.5); break;
+    case "rise_float": y=-(0.01+0.06*k)*INV+(0.003+0.015*k)*S(ws); break;
+    case "fall_out": y=-(0.03+0.12*k)*Q*Q; break;
+  }
+  // у Fusion вісь Y дивиться вгору, у браузері — вниз; Angle у Fusion — проти годинникової
+  return {o:o, tr:`translate(${(x*100).toFixed(2)}%,${(-y*100).toFixed(2)}%) rotate(${(-ang).toFixed(2)}deg) scale(${(sc*asp).toFixed(3)},${sc.toFixed(3)})`, fi: blur>0.05?`blur(${(blur/6).toFixed(1)}px)`:"none"};
+}
 function money(usd){
   if(!SHOW_USD) return tokN(usd).toLocaleString("uk-UA");
   usd=usd||0;

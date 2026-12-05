@@ -5,6 +5,7 @@ Svit Editor — запуск з DaVinci Resolve (Workspace → Scripts → Svit 
 і виконує його команди: показує, які кліпи вибрані, і збирає готовий таймлайн.
 """
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -62,7 +63,7 @@ try:
     BRIDGE_VERSION = (HOME / "VERSION").read_text().strip()
 except Exception:
     BRIDGE_VERSION = "?"
-BRIDGE_REV = 33      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
+BRIDGE_REV = 34      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
 SCRIPT_PATH = SCRIPTS_DIR / "Svit Editor.py"
 LOG_PATH = LOG_DIR / ("davinci_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
 SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "4:3": (1440, 1080),
@@ -1773,53 +1774,247 @@ def add_subs(mp, srt, tl=None):
 TEXT_COMP = "Svit Text"
 
 
+ANIM_KINDS = ("none", "fade", "rise", "drop", "slide_l", "slide_r", "pop", "zoom_in", "blur", "spin", "bounce",
+              "flicker", "stretch", "float", "sway", "drift", "pulse", "breathe", "push", "shake", "wave", "glitch",
+              "heartbeat", "neon", "tilt", "rise_float", "fall_out")
+_SIN = [None]          # множник для sin()/cos() у виразах Fusion: 1 — радіани, 57.3 — градуси
+
+
+def _sin_unit(tool):
+    """У виразах Fusion sin() може бути в градусах або радіанах — перевіряємо один раз на живому вузлі."""
+    if tool is None:
+        return _SIN[0] or 1.0
+    if _SIN[0] is None:
+        _SIN[0] = 1.0
+        try:
+            tool.Angle.SetExpression("sin(90)")
+            v = float(tool.GetInput("Angle", 0) or 0)
+            if abs(v - 1.0) < 0.02:
+                _SIN[0] = 180.0 / math.pi
+            tool.Angle.SetExpression(None)
+        except Exception:
+            pass
+        try:
+            tool.SetInput("Angle", 0.0)
+        except Exception:
+            pass
+    return _SIN[0]
+
+
 def anim_chain(comp, cur, anim, a, b):
-    """Вузли анімації рядка: поява/зникнення прозорістю + підйом, поп або розмиття. Повертає (вузол, опис)."""
+    """Вузли анімації рядка (усі з іменами Sv…, щоб «Анімація тексту» після монтажу могла їх замінити):
+    поява/зникнення прозорістю + рух, масштаб, поворот, розмиття, мерехтіння або «живі» петлі (плавання,
+    гойдання, пульс…). Сила k — амплітуда. Повертає (вузол, опис)."""
     kind = (anim or {}).get("anim", "fade")
+    if kind not in ANIM_KINDS:
+        kind = "fade"
     if kind == "none":
         return cur, "без анімації"
     k = max(0.0, min(1.0, float((anim or {}).get("anim_strength", 50)) / 100.0))
     sm = max(0.0, min(1.0, float((anim or {}).get("anim_smooth", 50)) / 100.0))
-    how = []
-    din = max(2.0, min(round(3 + 20 * sm), (b - a) / 2.5))        # тривалість появи
+    din = max(2.0, min(round(3 + 20 * sm), (b - a) / 2.5))        # тривалість появи (кадри)
     dout = max(2.0, min(round(din * 0.6), (b - a) / 3.0))
-    if kind in ("rise", "pop"):
+    L_ = max(1.0, b - a)
+    how = [kind]
+    P = "max(0, min(1, (time - %.2f)/%.2f))" % (a, din)                 # 0→1 під час появи
+    INV = "((1-%s)*(1-%s)*(1-%s))" % (P, P, P)                          # 1→0 з плавним гальмуванням
+    Q = "max(0, min(1, (time - %.2f)/%.2f))" % (b - dout, dout)         # 0→1 під час зникнення
+    T = "((time - %.2f)/%.2f)" % (a, L_)                                # 0→1 за весь рядок
+    env = "%s*max(0, min(1, (%.2f - time)/%.2f))" % (P, b, dout)        # прозорість: поява й зникнення
+    x = y = size = ang = blur = None
+    gain = env
+    aspect = None
+    tr = None
+
+    def S(f, ph=0.0):           # sin(частота·кадр + фаза), частота — у радіанах на кадр
+        u = _sin_unit(tr)
+        return "sin(%.5f*time + %.3f)" % (f * u, ph * u)
+    need_tr = kind not in ("fade", "blur", "flicker", "neon")
+    if need_tr:
         tr = _nm(_tool(comp, "Transform"), "SvTextMove")
         tr.ConnectInput("Input", cur)
         cur = tr
-        if kind == "pop":
-            s0 = 1.0 - (0.08 + 0.32 * k)
-            how.append("pop:" + keyframe(comp, tr, "Size", [(a, s0), (a + din, 1.0)], a, b))
-        else:
-            dy = 0.01 + 0.07 * k
-            ok = None
-            try:
-                tr.AddModifier("Center", "XYPath")
-                tr.SetInput("Center", {1: 0.5, 2: 0.5 - dy}, a)
-                tr.SetInput("Center", {1: 0.5, 2: 0.5}, a + din)
-                ok = "path"
-            except Exception:
-                ok = None
-            if not ok:
-                try:
-                    tr.Center.SetExpression("Point(0.5, 0.5 - %.4f*max(0, 1 - (time - %.1f)/%.1f))" % (dy, a, din))
-                    ok = "expr"
-                except Exception as e:
-                    ok = "не вдалось (%s)" % e
-            how.append("rise:" + ok)
+    w_slow, w_mid, w_fast = 2 * math.pi / 75.0, 2 * math.pi / 40.0, 2 * math.pi / 20.0
+    if kind == "rise":
+        y = "0.5 - %.4f*%s" % (0.01 + 0.07 * k, INV)
+    elif kind == "drop":
+        y = "0.5 + %.4f*%s" % (0.01 + 0.07 * k, INV)
+    elif kind == "slide_l":
+        x = "0.5 - %.4f*%s" % (0.05 + 0.25 * k, INV)
+    elif kind == "slide_r":
+        x = "0.5 + %.4f*%s" % (0.05 + 0.25 * k, INV)
+    elif kind == "pop":
+        size = "1 - %.4f*%s" % (0.08 + 0.32 * k, INV)
+    elif kind == "zoom_in":
+        size = "1 + %.4f*%s" % (0.2 + 0.8 * k, INV)
+    elif kind == "spin":
+        ang = "-%.3f*%s" % (10 + 50 * k, INV)
+    elif kind == "bounce":
+        size = "1 - %.4f*(1-%s)*(1-%s)*cos(%.5f*%s*%.3f)" % (0.15 + 0.35 * k, P, P, _sin_unit(tr), P, 3 * math.pi)
+    elif kind == "stretch":
+        aspect = "1 + %.4f*%s" % (0.5 + 1.5 * k, INV)
+    elif kind == "float":
+        y = "0.5 + %.4f*%s" % (0.004 + 0.02 * k, S(w_slow))
+    elif kind == "sway":
+        ang = "%.3f*%s" % (2 + 8 * k, S(w_slow))
+    elif kind == "drift":
+        x = "0.5 + %.4f*(%s - 0.5)" % (0.02 + 0.08 * k, T)
+    elif kind == "pulse":
+        size = "1 + %.4f*%s" % (0.02 + 0.08 * k, S(w_fast))
+    elif kind == "breathe":
+        size = "1 + %.4f*%s" % (0.03 + 0.12 * k, T)
+    elif kind == "push":
+        size = "1 + %.4f*(1 - %s)" % (0.03 + 0.12 * k, T)
+    elif kind == "shake":
+        A = 0.002 + 0.01 * k
+        x = "0.5 + %.4f*(%s + %s)/2" % (A, S(1.9), S(3.7, 1.0))
+        y = "0.5 + %.4f*(%s + %s)/2" % (A, S(2.3, 2.0), S(4.1, 0.5))
+    elif kind == "wave":
+        A = 0.004 + 0.02 * k
+        x = "0.5 + %.4f*%s" % (A, S(w_slow))
+        y = "0.5 + %.4f*%s" % (A / 2, S(2 * w_slow))
+    elif kind == "glitch":
+        A = 0.01 + 0.04 * k
+        jump = "iif(%s*%s > 0.6, 1, 0)" % (S(0.9), S(2.3, 1.1))
+        x = "0.5 + %.4f*%s*%s" % (A, jump, S(5.7))
+        gain = "%s*(1 - 0.5*%s)" % (env, jump)
+    elif kind == "heartbeat":
+        beat = "max(0, %s)" % S(w_mid)
+        size = "1 + %.4f*%s*%s*%s*%s" % (0.04 + 0.1 * k, beat, beat, beat, beat)
+    elif kind == "tilt":
+        ang = "%.3f*(%s - 0.5)" % (4 + 12 * k, T)
+    elif kind == "rise_float":
+        y = "0.5 - %.4f*%s + %.4f*%s" % (0.01 + 0.06 * k, INV, 0.003 + 0.015 * k, S(w_slow))
+    elif kind == "fall_out":
+        y = "0.5 - %.4f*%s*%s" % (0.03 + 0.12 * k, Q, Q)
+    if kind == "flicker":
+        gain = "%s*iif(time < %.2f, iif(%s > 0, 1, 0.15), 1)" % (env, a + din * 1.5, S(1.7))
+    if kind == "neon":
+        gain = "%s*(1 - %.3f*iif(%s*%s > 0.55, 1, 0))" % (env, 0.3 + 0.5 * k, S(1.3), S(2.9, 0.7))
     if kind == "blur":
-        bl = _tool(comp, "Blur")
-        bl.ConnectInput("Input", cur)
-        cur = bl
-        how.append("blur:" + keyframe(comp, bl, "XBlurSize", [(a, 4 + 26 * k), (a + din, 0.0)], a, b))
+        blur = "%.3f*%s" % (4 + 26 * k, INV)
+    try:
+        if tr is not None:
+            if x is not None or y is not None:
+                tr.Center.SetExpression("Point(%s, %s)" % (x or "0.5", y or "0.5"))
+            if size is not None:
+                tr.Size.SetExpression(size)
+            if ang is not None:
+                tr.Angle.SetExpression(ang)
+            if aspect is not None:
+                tr.Aspect.SetExpression(aspect)
+        if blur is not None:
+            bl = _nm(_tool(comp, "Blur"), "SvTextBlur")
+            bl.ConnectInput("Input", cur)
+            cur = bl
+            bl.XBlurSize.SetExpression(blur)
+        how.append("вирази")
+    except Exception as e:
+        how.append("рух не вдався (%s)" % e)
     fd = _nm(_tool(comp, "BrightnessContrast"), "SvTextFade")
     fd.ConnectInput("Input", cur)
     try:
         fd.SetInput("Alpha", 1)                 # прозорість теж, а не лише колір
     except Exception:
         pass
-    how.append("fade:" + keyframe(comp, fd, "Gain", [(a, 0.0), (a + din, 1.0), (b - dout, 1.0), (b, 0.0)], a, b))
+    try:
+        fd.Gain.SetExpression(gain)
+        how.append("fade:вираз")
+    except Exception:
+        how.append("fade:" + keyframe(comp, fd, "Gain", [(a, 0.0), (a + din, 1.0), (b - dout, 1.0), (b, 0.0)], a, b))
     return fd, ", ".join(how)
+
+
+ANIM_NODES = ("SvTextMove", "SvTextBlur", "SvTextFade")
+
+
+def retime_anim(ti, anim):
+    """Замінює анімацію на вже поставленому титрі Text+ (шрифт, колір, ефекти не чіпає)."""
+    comp = None
+    try:
+        comp = ti.GetFusionCompByIndex(1)
+    except Exception:
+        comp = None
+    if not comp:
+        return False, "немає Fusion"
+    try:
+        comp.Lock()
+        mo = list((comp.GetToolList(False, "MediaOut") or {}).values())
+        if not mo:
+            return False, "немає MediaOut"
+        mo = mo[0]
+        # від MediaOut угору: пропускаємо старі вузли анімації, доходимо до основи (текст / світіння / тінь)
+        base, olds, node = None, [], mo
+        for _ in range(12):
+            inp = node.FindMainInput(1)
+            out = inp.GetConnectedOutput() if inp else None
+            up = out.GetTool() if out else None
+            if up is None:
+                break
+            nm = str(up.GetAttrs().get("TOOLS_Name", ""))
+            if any(nm.startswith(x) for x in ANIM_NODES):
+                olds.append(up)
+                node = up
+                continue
+            base = up
+            break
+        if base is None:
+            return False, "не знайшов текст у композиції"
+        for t in olds:
+            try:
+                t.Delete()
+            except Exception:
+                pass
+        attrs = comp.GetAttrs() or {}
+        a = float(attrs.get("COMPN_RenderStart") or 0)
+        b = float(attrs.get("COMPN_RenderEnd") or 1)
+        if b <= a:
+            a, b = 0.0, float(max(1, int(ti.GetDuration() or 2) - 1))
+        cur, how = anim_chain(comp, base, anim, a, b)
+        mo.ConnectInput("Input", cur)
+        return True, how
+    except Exception as e:
+        return False, str(e)
+    finally:
+        try:
+            comp.Unlock()
+        except Exception:
+            pass
+
+
+def text_anim(sess, data):
+    """«Анімація тексту» після монтажу: нова анімація на всіх титрах доріжки «Svit Text» таймлайнів монтажу."""
+    project = sess.project
+    names = list(data.get("timelines") or [])
+    if not names:
+        tl = project.GetCurrentTimeline()
+        names = [tl.GetName()] if tl else []
+    by_name = {}
+    for i in range(1, (project.GetTimelineCount() or 0) + 1):
+        t = project.GetTimelineByIndex(i)
+        if t:
+            by_name[t.GetName()] = t
+    anim = data.get("anim") or {}
+    done = fail = 0
+    err = ""
+    for n in names:
+        tl = by_name.get(n)
+        if not tl:
+            continue
+        for idx in range(1, (tl.GetTrackCount("video") or 0) + 1):
+            if tl.GetTrackName("video", idx) != "Svit Text":
+                continue
+            for ti in tl.GetItemListInTrack("video", idx) or []:
+                ok, how = retime_anim(ti, anim)
+                if ok:
+                    done += 1
+                else:
+                    fail += 1
+                    err = err or how
+        L("Анімація тексту «%s»: %s, титрів %d%s" % (n, anim.get("anim"), done, (" · не вдалось %d: %s" % (fail, err)) if fail else ""))
+    if not done and not fail:
+        return {"ok": False, "error": "На таймлайнах монтажу немає титрів Text+ (доріжка «Svit Text»)."}
+    return {"ok": True, "done": done, "fail": fail, "error": err}
 
 
 _FONTS = {"list": None}
@@ -3108,6 +3303,8 @@ def main():
                         sess.respond(cid, restyle(sess, data))
                     elif cmd == "retext":
                         sess.respond(cid, retext(sess, data))
+                    elif cmd == "text_anim":
+                        sess.respond(cid, text_anim(sess, data))
                     elif cmd == "textplus_status":
                         sess.respond(cid, textplus_status(sess))
                     elif cmd == "timeline_info":
