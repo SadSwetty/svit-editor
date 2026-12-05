@@ -26,6 +26,19 @@ svlog.ssl_fix()
 import engine  # noqa: E402
 import textfx  # noqa: E402
 import music  # noqa: E402
+def _code_file(m):
+    for v in vars(m).values():
+        if callable(v) and getattr(v, "__module__", None) == m.__name__ and hasattr(v, "__code__"):
+            return v.__code__.co_filename
+    return m.__file__
+
+
+try:                                    # детальний журнал: виклики функцій Svit з аргументами й результатами
+    _TR = {_code_file(engine): "engine", _code_file(textfx): "textfx", _code_file(music): "music",
+           _code_file(plat): "plat", _code_file(sys.modules[__name__]): "ui"}
+    svlog.start_tracer(_TR, {_code_file(sys.modules[__name__]): 400})
+except Exception as _e:
+    svlog.log("Детальний журнал не запустився: %r" % _e)
 
 HOME = engine.HOME
 SHOTS = HOME / "shots"
@@ -766,7 +779,15 @@ class Api:
             pass
 
     # ---- монтаж
+    def ui_trace(self, lines):
+        """Дії у вікні (кліки, зміни налаштувань, помилки сторінки) — у детальний журнал."""
+        for ln in (lines or [])[:500]:
+            svlog.trace("ВІКНО: %s" % str(ln)[:2000])
+        return True
+
     def start(self, st):
+        svlog.trace_reset()
+        svlog.trace_block("НАЛАШТУВАННЯ МОНТАЖУ", json.dumps(st, ensure_ascii=False, indent=1, default=str), 40000)
         if self.worker and self.worker.is_alive():
             return {"ok": False}
         if getattr(self, "_text_busy", False):

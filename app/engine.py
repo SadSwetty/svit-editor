@@ -17,8 +17,10 @@ from pathlib import Path
 try:
     import svlog
     _log = svlog.log
+    _tblock = svlog.trace_block
 except Exception:   # pragma: no cover
     _log = print
+    _tblock = lambda *a, **k: None
 
 HOME = Path.home() / ".svit-editor"
 CONFIG = HOME / "config.json"
@@ -2050,6 +2052,10 @@ def align_lyrics_segment(lines, heard, span_start, span_end, bar_len=None, split
     вибраному шматку, не потрапляють на екран, а повтори приспіву стають кожен на своє місце.
     Нерозпізнані рядки між знайденими розставляємо в паузі між ними.
     Повертає ([{start,end,text}], частка впізнаних слів)."""
+    _tblock("СЛОВА ПІСНІ: вхід (шматок %.2f–%.2f с, такт %s, пів рядка %s)" % (span_start, span_end, bar_len, split),
+            "РЯДКИ:\n" + "\n".join("%d: %s" % (i, x) for i, x in enumerate(lines)) +
+            "\nПОЧУТО WHISPER (слово, початок, кінець — с треку):\n" +
+            "\n".join("%s\t%.2f\t%.2f" % (h.get("word"), float(h.get("start", 0)), float(h.get("end", 0))) for h in heard))
     L = [[w for w in (_norm_word(x) for x in ln.split()) if w] for ln in lines]
     b = [_norm_word(h["word"]) for h in heard]
     tm = [(float(h["start"]), float(h["end"])) for h in heard]
@@ -2173,6 +2179,10 @@ def align_lyrics_segment(lines, heard, span_start, span_end, bar_len=None, split
         res = _split_halves(res)
     words_placed = sum(len(L[i]) for i in placed) or 1
     ratio = sum(placed[i][1] for i in placed) / float(words_placed)
+    _tblock("СЛОВА ПІСНІ: результат",
+            "знайдено за словами (рядок: почуті слова j0–j1, збігів, бал): " +
+            "; ".join("%d: %d–%d, %d, %.2f" % (i, placed[i][2], placed[i][3], placed[i][1], placed[i][0]) for i in sorted(placed)) +
+            "\nтитри:\n" + "\n".join("%.2f–%.2f\t%s" % (r["start"], r["end"], r["text"]) for r in res))
     return res, ratio
 
 
@@ -2949,6 +2959,23 @@ def ask_claude(client, model, messages, check, on_progress, tin_hint=0, label="�
             time.sleep(0.7)
     th = threading.Thread(target=tick, daemon=True)
     th.start()
+    try:                        # детальний журнал: що саме пішло до Claude (текст як є, картинки — лише кількість)
+        parts = []
+        for mi, m in enumerate(messages):
+            cont = m.get("content")
+            if isinstance(cont, str):
+                parts.append("[%s] %s" % (m.get("role"), cont))
+                continue
+            imgs = 0
+            for c in cont or []:
+                if c.get("type") == "text":
+                    parts.append("[%s] %s" % (m.get("role"), c.get("text", "")))
+                elif c.get("type") == "image":
+                    imgs += 1
+            parts.append("[%s] картинок: %d" % (m.get("role"), imgs))
+        _tblock("ЗАПИТ ДО CLAUDE · %s · effort=%s · %s" % (label, effort, model), "\n".join(parts), 120000)
+    except Exception as e:
+        _log("Журнал запиту не записався: %r" % e)
     try:
         # extra_body — щоб працювало з будь-якою версією бібліотеки anthropic
         with client.messages.stream(model=model, max_tokens=MAX_OUT, system=SYSTEM_PROMPT,
@@ -2961,6 +2988,7 @@ def ask_claude(client, model, messages, check, on_progress, tin_hint=0, label="�
     finally:
         state["done"] = True
     stop = getattr(final, "stop_reason", None)
+    _tblock("ВІДПОВІДЬ CLAUDE · %s" % label, state["text"], 120000)
     _log(f"Claude відповів (effort={effort}): {len(state['text'])} символів, stop_reason={stop}, "
          f"usage={getattr(final, 'usage', None)}")
     return state["text"], final.usage, stop

@@ -132,6 +132,8 @@
     "Слова: з розмиття": "Words: blur in", "Слова: з великого": "Words: zoom in", "Слова: поворот": "Words: spin",
     "Слова: пружина": "Words: bounce", "Друкарка": "Typewriter", "Караоке": "Karaoke", "← Назад": "← Back",
     "Застосовую…": "Applying…",
+    "↺ Скинути все": "↺ Reset all",
+    "Усе вимкнено: ефекти, переходи, вінтаж, музика, субтитри, сюжет, «ретельніше думати». Лишились кадри для Claude і кадрування": "Everything is off: effects, transitions, vintage, music, subtitles, story, deep thinking. Only frames for Claude and reframing stay on",
     "Ефект тексту": "Text effect", "Без ефекту": "No effect", "Неон": "Neon", "Світіння": "Glow", "Промені світла": "Light rays",
     "RGB-розшарування": "RGB split", "Призма": "Prism", "Плівкове сяйво": "Film halation", "Тремтіння": "Shake", "Шлейф": "Echo trail",
     "Розмиття руху": "Motion blur", "Телевізор": "TV", "Двоїння": "Double", "Сон": "Dream", "Сила ефекту": "Effect strength",

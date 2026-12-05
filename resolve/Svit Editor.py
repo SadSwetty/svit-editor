@@ -71,8 +71,117 @@ SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "4:3": 
          "src": None}
 
 
+TRACE_PATH = LOG_DIR / ("davtrace_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
+_TRF = [None]
+
+
+def T(msg):
+    """Детальний журнал DaVinci-частини (davtrace_<час>.log): команди з вікна, виклики функцій скрипта
+    з аргументами й часом, виклики API DaVinci. Пише сам скрипт — нічого не домислюється."""
+    try:
+        if _TRF[0] is None:
+            LOG_DIR.mkdir(parents=True, exist_ok=True)
+            _TRF[0] = open(str(TRACE_PATH), "a", encoding="utf-8")
+        t = time.time()
+        _TRF[0].write("[%s.%03d] %s\n" % (time.strftime("%H:%M:%S", time.localtime(t)), int(t * 1000) % 1000, msg))
+        _TRF[0].flush()
+    except Exception:
+        pass
+
+
+_RP = [None]
+
+
+def short(v):
+    if _RP[0] is None:
+        import reprlib
+        r = reprlib.Repr()
+        r.maxlevel, r.maxlist, r.maxtuple, r.maxdict, r.maxstring, r.maxother = 3, 8, 8, 10, 160, 100
+        _RP[0] = r
+    try:
+        if isinstance(v, str) and v.startswith("data:"):
+            return "<data %d байт>" % len(v)
+        if not isinstance(v, (str, int, float, list, tuple, dict, set, type(None), bool)) and hasattr(v, "GetName"):
+            try:
+                return "<%s «%s»>" % (type(v).__name__, v.GetName())
+            except Exception:
+                pass
+        out = _RP[0].repr(v)
+        if isinstance(v, (list, tuple, dict)) and len(v) > 8:
+            out += " (усього %d)" % len(v)
+        return out
+    except Exception as e:
+        return "<%s: %s>" % (type(v).__name__, e)
+
+
+_TCAP = {"n": {}, "cap": 40}
+_TSKIP = {"L", "T", "short", "_set", "_nm", "_next_pos", "<lambda>", "<genexpr>", "<listcomp>", "<dictcomp>",
+          "<setcomp>", "_num", "_try", "tc_to_sec", "clamp_t", "_sin_unit", "same_path"}
+
+
+def trace_reset():
+    _TCAP["n"] = {}
+
+
+def start_tracer():
+    """Стежимо за функціями цього скрипта (і викликами API DaVinci з них): аргументи, результат, час."""
+    me = start_tracer.__code__.co_filename
+    st = {"d": 0, "t": {}, "c": []}
+
+    def prof(frame, event, arg):
+        try:
+            if event == "call" or event == "return":
+                co = frame.f_code
+                if co.co_filename != me or co.co_name in _TSKIP:
+                    return
+                if event == "call":
+                    n = _TCAP["n"].get(co.co_name, 0) + 1
+                    _TCAP["n"][co.co_name] = n
+                    if n > _TCAP["cap"]:
+                        if n == _TCAP["cap"] + 1 or n % 500 == 0:
+                            T("… %s: уже %d викликів у цій команді — далі не пишу кожен" % (co.co_name, n))
+                        return
+                    names = co.co_varnames[:co.co_argcount + co.co_kwonlyargcount]
+                    loc = frame.f_locals
+                    T("%s→ %s(%s)" % ("  " * min(st["d"], 10), co.co_name,
+                                      ", ".join("%s=%s" % (a, short(loc.get(a))) for a in names if a != "self")))
+                    st["t"][id(frame)] = time.perf_counter()
+                    st["d"] += 1
+                else:
+                    t0 = st["t"].pop(id(frame), None)
+                    if t0 is None:
+                        return
+                    st["d"] = max(0, st["d"] - 1)
+                    T("%s← %s %.0f мс → %s" % ("  " * min(st["d"], 10), co.co_name, (time.perf_counter() - t0) * 1000,
+                                               short(arg)))
+            elif event == "c_call":
+                nm = getattr(arg, "__name__", "") or ""
+                if nm[:1].isupper() and frame.f_code.co_filename == me:      # API DaVinci: GetTimeline, AddTool…
+                    key = "api:" + nm
+                    n = _TCAP["n"].get(key, 0) + 1
+                    _TCAP["n"][key] = n
+                    if n <= 80:
+                        st["c"].append((nm, time.perf_counter()))
+                    elif n == 81:
+                        T("… API %s: понад 80 викликів у цій команді — далі не пишу кожен" % nm)
+            elif event in ("c_return", "c_exception"):
+                nm = getattr(arg, "__name__", "") or ""
+                if st["c"] and st["c"][-1][0] == nm:
+                    _n, t0 = st["c"].pop()
+                    T("%s· API %s %.0f мс%s" % ("  " * min(st["d"], 10), nm, (time.perf_counter() - t0) * 1000,
+                                                " ПОМИЛКА" if event == "c_exception" else ""))
+        except Exception:
+            pass
+    try:
+        sys.setprofile(prof)
+        T("Детальний журнал DaVinci-частини: стежу за функціями скрипта і викликами API DaVinci")
+    except Exception as e:
+        L("Детальний журнал не запустився: %s" % e)
+
+
 def L(msg):
     """Журнал DaVinci-частини: ~/.svit-editor/logs/davinci_<час>.log (+ консоль DaVinci)."""
+    T("ЖУРНАЛ: %s" % msg)
     line = "[%s] %s" % (time.strftime("%H:%M:%S"), msg)
     try:
         print(line)
@@ -84,6 +193,9 @@ def L(msg):
             f.write(line + "\n")
     except Exception:
         pass
+
+
+_CMD_T0 = {}
 
 
 def crash_report(title, details):
@@ -396,6 +508,8 @@ class Session:
         tmp.replace(self.dir / "status.json")
 
     def respond(self, cid, data):
+        t0 = _CMD_T0.pop(cid, None)
+        T("ВІДПОВІДЬ на %s%s: %s" % (cid, (" за %.0f мс" % ((time.time() - t0) * 1000)) if t0 else "", short(data)))
         tmp = self.dir / "resp" / (".%s.tmp" % cid)
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         tmp.replace(self.dir / "resp" / ("%s.json" % cid))
@@ -3454,6 +3568,7 @@ def main():
     sess = Session(resolve)
     L("Старт. %s %s, проект «%s»" % (product_name(), resolve.GetVersionString() if hasattr(resolve, "GetVersionString") else "?",
                                          sess.project.GetName()))
+    start_tracer()
     sess.write_sources()
     try:
         (sess.dir / "bridge.json").write_text(json.dumps({"version": BRIDGE_VERSION, "rev": BRIDGE_REV}),
@@ -3483,6 +3598,13 @@ def main():
                     continue
                 f.unlink()
                 cid, cmd, data = msg["id"], msg["cmd"], msg.get("data") or {}
+                _CMD_T0[cid] = time.time()
+                trace_reset()
+                try:
+                    waited = time.time() * 1000 - int(str(cid).split("_")[0])
+                except Exception:
+                    waited = -1
+                T("КОМАНДА %s (id %s, чекала в черзі %.0f мс): %s" % (cmd, cid, waited, short(data)))
                 if cmd == "quit":
                     return
                 try:
