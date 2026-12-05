@@ -2107,7 +2107,7 @@ def anim_chain(comp, cur, anim, a, b):
     if kind == "none":
         return cur, "без анімації"
     k = max(0.0, min(1.0, float((anim or {}).get("anim_strength", 50)) / 100.0))
-    k = 0.25 + 0.75 * k                 # «ледь» — усе одно помітно (0% раніше давало нерухомий текст)
+    k = 0.12 + 0.88 * k ** 1.4          # плавна крива: «ледь» — легенько, але не нерухомо
     sm = max(0.0, min(1.0, float((anim or {}).get("anim_smooth", 50)) / 100.0))
     din = max(2.0, min(round(3 + 20 * sm), (b - a) / 2.5))        # тривалість появи (кадри)
     dout = max(2.0, min(round(din * 0.6), (b - a) / 3.0))
@@ -2263,7 +2263,10 @@ def fx_chain(comp, cur, anim, a, b):
     if kind not in TEXT_FX or kind == "none":
         return cur, ""
     k = max(0.0, min(1.0, float((anim or {}).get("text_fx_k", 60)) / 100.0))
-    k = 0.1 + 0.9 * k             # 0% — ледь помітно, 100% — на повну (раніше навіть 0% засвічував текст)
+    c = 0.02 + 0.98 * k ** 1.6    # крива сили: внизу повзунка — легесенько й плавно, угорі — на повну
+
+    def lp(lo, hi):               # однакова логіка для всіх ефектів: 0% → lo (ледь), 100% → hi
+        return lo + (hi - lo) * c
     how = []
     u = _sin_unit(None)
     cx, cy = 0.5, 0.5             # центр тексту — для променів
@@ -2292,50 +2295,63 @@ def fx_chain(comp, cur, anim, a, b):
         return g
     try:
         if kind == "neon":                       # трубка неону: тугий ореол + широке сяйво, легке мерехтіння
-            cur = glow(cur, "SvFxNeon1", 1.5 + 3 * k, 0.3 + 0.9 * k)
-            g2 = glow(cur, "SvFxNeon2", 4 + 14 * k, 0.25 + 1.0 * k)
+            cur = glow(cur, "SvFxNeon1", lp(1.0, 4.0), lp(0.1, 0.9))
+            g2 = glow(cur, "SvFxNeon2", lp(3.0, 16.0), lp(0.08, 1.0))
             try:
                 g2.Gain.SetExpression(X("%.3f*(1 + 0.12*sin(time*1.70000)*sin(time*0.43000) - 0.35*iif(sin(time*0.90000)>0.985, 1, 0))"
-                                      % (0.25 + 1.0 * k)))
+                                      % lp(0.08, 1.0)))
             except Exception:
                 pass
             cur = g2
             how.append("неон (Fusion)")
         elif kind == "glow":
-            cur, ok = _fx_ofx(comp, cur, "glow", 0.3 + 0.7 * k, "SvFxGlow", True)
+            cur, ok = _fx_ofx(comp, cur, "glow", lp(0.08, 0.9), "SvFxGlow", True)
             if not ok:
-                cur = glow(cur, "SvFxGlow", 4 + 14 * k, 0.3 + 1.0 * k)
+                cur = glow(cur, "SvFxGlow", lp(2.0, 14.0), lp(0.1, 1.2))
             how.append("світіння (%s)" % ("Resolve FX" if ok else "Fusion"))
         elif kind == "rays":                     # промені світла: текст «розмазаний» від свого центру + світло поверх
             r = _nm(_tool(comp, "DirectionalBlur"), "SvFxRays")
             r.ConnectInput("Input", cur)
             _set(r, "Type", 3)                   # Zoom — промені розходяться від центру
             _set(r, "Center", {1: cx, 2: cy}, [cx, cy])
-            _set(r, "Length", 0.12 + 0.3 * k)
+            _set(r, "Length", lp(0.03, 0.35))
             try:
-                r.Length.SetExpression(X("%.4f*(0.85 + 0.15*sin(time*0.08000))" % (0.12 + 0.3 * k)))
+                r.Length.SetExpression(X("%.4f*(0.85 + 0.15*sin(time*0.08000))" % lp(0.03, 0.35)))
             except Exception:
                 pass
             gn = _nm(_tool(comp, "BrightnessContrast"), "SvFxRaysGain")
             gn.ConnectInput("Input", r)
-            _set(gn, "Gain", 1.2 + 1.8 * k)
+            _set(gn, "Gain", lp(0.6, 2.4))
             m = _nm(_tool(comp, "Merge"), "SvFxRaysMerge")
             m.ConnectInput("Background", cur)
             m.ConnectInput("Foreground", gn)
             _set(m, "ApplyMode", "Screen")
-            _set(m, "Blend", 0.5 + 0.5 * k)
+            _set(m, "Blend", lp(0.15, 0.9))
             cur = m
             how.append("промені (Fusion)")
         elif kind in ("rgb", "prism", "halation", "shake"):
+            if kind == "shake":          # тремтіння — вузлом Fusion: сила = амплітуда (Blend у Resolve FX давав двоїння)
+                ok = False
+                t = _nm(_tool(comp, "Transform"), "SvFxShake")
+                t.ConnectInput("Input", cur)
+                amp = lp(0.0008, 0.012)
+                try:
+                    t.Center.SetExpression(X("Point(0.5 + %.4f*sin(time*2.30000)*sin(time*0.71000), 0.5 + %.4f*sin(time*1.90000+1.0000))"
+                                             % (amp, amp)))
+                except Exception:
+                    pass
+                cur = t
+                how.append("тремтіння (Fusion)")
+                return cur, ", ".join(how)
             key = {"rgb": "aberration", "prism": "prism", "halation": "halation", "shake": "shake"}[kind]
-            cur, ok = _fx_ofx(comp, cur, key, 0.3 + 0.7 * k, "SvFx" + kind.title(), kind == "halation")
+            cur, ok = _fx_ofx(comp, cur, key, lp(0.08, 0.9), "SvFx" + kind.title(), kind == "halation")
             if not ok and kind == "halation":
-                cur = glow(cur, "SvFxHalation", 6 + 14 * k, 0.8 + 1.4 * k, (1.0, 0.36, 0.16))
+                cur = glow(cur, "SvFxHalation", lp(3.0, 18.0), lp(0.1, 1.4), (1.0, 0.36, 0.16))
                 ok = True
             if not ok and kind == "shake":
                 t = _nm(_tool(comp, "Transform"), "SvFxShake")
                 t.ConnectInput("Input", cur)
-                amp = 0.004 + 0.012 * k
+                amp = lp(0.001, 0.012)
                 try:
                     t.Center.SetExpression(X("Point(0.5 + %.4f*sin(time*2.30000)*sin(time*0.71000), 0.5 + %.4f*sin(time*1.90000+1.0000))"
                                            % (amp, amp)))
@@ -2346,17 +2362,17 @@ def fx_chain(comp, cur, anim, a, b):
         elif kind == "echo":                     # шлейф: попередні кадри тягнуться за рухом тексту
             t = _nm(_tool(comp, "Trails"), "SvFxEcho")
             t.ConnectInput("Input", cur)
-            _set(t, "Gain", 0.55 + 0.35 * k)
-            _set(t, "BlurSize", 0.5 + 2 * k)
+            _set(t, "Gain", lp(0.2, 0.85))
+            _set(t, "BlurSize", lp(0.2, 2.5))
             cur = t
             how.append("шлейф (Fusion)")
         elif kind == "speed":                    # розмиття руху
             t = _nm(_tool(comp, "DirectionalBlur"), "SvFxSpeed")
             t.ConnectInput("Input", cur)
             _set(t, "Type", 0)
-            _set(t, "Length", 0.01 + 0.04 * k)
+            _set(t, "Length", lp(0.0015, 0.018))
             try:
-                t.Length.SetExpression(X("%.4f*(0.4 + 0.6*abs(sin(time*0.35000)))" % (0.01 + 0.04 * k)))
+                t.Length.SetExpression(X("%.4f*(0.4 + 0.6*abs(sin(time*0.35000)))" % lp(0.0015, 0.018)))
             except Exception:
                 pass
             cur = t
@@ -2364,17 +2380,17 @@ def fx_chain(comp, cur, anim, a, b):
         elif kind == "tv":                       # телевізор: рядки розгортки й легке «пливання»
             t = _nm(_tool(comp, "TV"), "SvFxTV")
             t.ConnectInput("Input", cur)
-            _set(t, "Blend", 0.4 + 0.6 * k)
+            _set(t, "Blend", lp(0.12, 0.9))
             cur = t
-            cur = glow(cur, "SvFxTVGlow", 3 + 6 * k, 0.5 + 0.6 * k)
+            cur = glow(cur, "SvFxTVGlow", lp(2.0, 8.0), lp(0.1, 0.9))
             how.append("телевізор (Fusion)")
         elif kind == "double":                   # двоїння: прозора копія зсунута й дихає
             t = _nm(_tool(comp, "Transform"), "SvFxDoubleMove")
             t.ConnectInput("Input", cur)
-            sh = 0.006 + 0.02 * k
+            sh = lp(0.002, 0.02)
             try:
                 t.Center.SetExpression(X("Point(0.5 + %.4f*sin(time*0.21000), 0.5 - %.4f*0.5*cos(time*0.17000))" % (sh, sh)))
-                t.Size.SetExpression(X("1 + %.4f*sin(time*0.13000)" % (0.02 + 0.04 * k)))
+                t.Size.SetExpression(X("1 + %.4f*sin(time*0.13000)" % lp(0.005, 0.05)))
             except Exception:
                 pass
             m = _nm(_tool(comp, "Merge"), "SvFxDouble")
@@ -2383,15 +2399,15 @@ def fx_chain(comp, cur, anim, a, b):
             _set(m, "Blend", 1.0)
             fd = _nm(_tool(comp, "BrightnessContrast"), "SvFxDoubleFade")
             fd.ConnectInput("Input", t)
-            _set(fd, "Gain", 0.35 + 0.3 * k)
+            _set(fd, "Gain", lp(0.12, 0.6))
             m.ConnectInput("Background", fd)
             cur = m
             how.append("двоїння (Fusion)")
         elif kind == "dream":                    # сон: м'яке розмите сяйво + легкий шлейф
-            cur = glow(cur, "SvFxDream", 15 + 35 * k, 0.6 + 1.2 * k, (1.0, 0.92, 1.05))
+            cur = glow(cur, "SvFxDream", lp(5.0, 40.0), lp(0.1, 1.4), (1.0, 0.92, 1.05))
             t = _nm(_tool(comp, "Trails"), "SvFxDreamTrail")
             t.ConnectInput("Input", cur)
-            _set(t, "Gain", 0.4 + 0.3 * k)
+            _set(t, "Gain", lp(0.15, 0.65))
             cur = t
             how.append("сон (Fusion)")
     except Exception as e:

@@ -1438,7 +1438,7 @@ function animButtons(){ return '<span class="animsep">по словах · як 
 const TFX=[["none","Без ефекту"],["neon","Неон"],["glow","Світіння"],["rays","Промені світла"],["rgb","RGB-розшарування"],["prism","Призма"],["halation","Плівкове сяйво"],["shake","Тремтіння"],["echo","Шлейф"],["speed","Розмиття руху"],["tv","Телевізор"],["double","Двоїння"],["dream","Сон"]];
 function fxButtons(){ return TFX.map(([v,n])=>`<button data-v="${v}">${n}</button>`).join("") }
 function fxName(v){ const x=TFX.find(a=>a[0]===v); return x?x[1]:v }
-function fxFilter(fx,k,col){ const q=0.1+0.9*k, p=x=>(x*q).toFixed(1)+"px";
+function fxFilter(fx,k,col){ const q=0.02+0.98*Math.pow(k,1.6), p=x=>(x*q).toFixed(1)+"px";
   switch(fx){
     case "neon": return `drop-shadow(0 0 ${p(2)} #fff) drop-shadow(0 0 ${p(8)} ${col}) drop-shadow(0 0 ${p(18)} ${col})`;
     case "glow": return `drop-shadow(0 0 ${p(10)} rgba(255,255,255,.85))`;
@@ -1454,6 +1454,7 @@ function fxFilter(fx,k,col){ const q=0.1+0.9*k, p=x=>(x*q).toFixed(1)+"px";
     default: return "" } }
 function animName(v){ const x=WANIMS.concat(ANIMS).find(a=>a[0]===v); return x?x[1]:v }
 function animFrame(kind,k,sm,t,L){
+  k=0.12+0.88*Math.pow(Math.max(0,Math.min(1,k)),1.4);   // та сама крива сили, що й у DaVinci
   const din=Math.max(2,3+20*sm)/30, dout=din*0.6, cl=x=>Math.max(0,Math.min(1,x));
   const P=cl(t/din), INV=(1-P)**3, Q=cl((t-(L-dout))/dout), T=cl(t/L), fps=30, S=(w,ph)=>Math.sin(w*t*fps+(ph||0));
   let x=0,y=0,sc=1,ang=0,asp=1,blur=0,o=P*cl((L-t)/dout);
