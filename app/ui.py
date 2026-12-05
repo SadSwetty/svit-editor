@@ -1161,6 +1161,52 @@ class Api:
         rp = svlog.report("Журнал на прохання користувача", "", "", None)
         return str(rp) if rp else None
 
+    def save_logs(self):
+        """«Завантажити журнал»: архів з усіма журналами — людина сама вибирає, куди зберегти."""
+        import zipfile
+        import webview
+        try:
+            rp = svlog.report("Журнал на прохання користувача", "", "", None, open_it=False)
+            name = "Svit Editor журнал %s.zip" % time.strftime("%Y-%m-%d %H-%M")
+            try:
+                start = str(Path.home() / "Desktop")
+                if not Path(start).exists():
+                    start = str(Path.home())
+                res = self._window.create_file_dialog(webview.SAVE_DIALOG, directory=start, save_filename=name,
+                                                      file_types=("Архів (*.zip)",))
+            except TypeError:
+                res = self._window.create_file_dialog(webview.SAVE_DIALOG, save_filename=name)
+            if not res:
+                return {"cancel": True}
+            dst = Path(res if isinstance(res, str) else res[0])
+            if dst.suffix.lower() != ".zip":
+                dst = dst.with_suffix(".zip")
+            day = time.time() - 36 * 3600
+            files = []
+            for pat in ("ui_*.log", "trace_*.log", "davinci_*.log", "davtrace_*.log", "subs_*.log"):
+                fs = sorted(svlog.LOG_DIR.glob(pat), key=lambda q: q.stat().st_mtime)
+                files += [f for f in fs[-6:] if f.stat().st_mtime >= day] or fs[-1:]
+            with zipfile.ZipFile(str(dst), "w", zipfile.ZIP_DEFLATED) as z:
+                if rp:
+                    z.write(str(rp), "00 ЗВІТ — почни з нього.txt")
+                for f in files:
+                    z.write(str(f), "журнали/" + f.name)
+                try:
+                    st = json.loads((HOME / "config.json").read_text(encoding="utf-8"))
+                    for k in list(st):
+                        if "key" in k.lower() or "token" in k.lower():
+                            st.pop(k)
+                    z.writestr("налаштування (без ключа API).json", json.dumps(st, ensure_ascii=False, indent=1))
+                except Exception:
+                    pass
+            svlog.log("Журнал збережено архівом: %s (%d файлів, %.1f МБ)" % (dst, len(files) + 1,
+                                                                          dst.stat().st_size / 1e6))
+            plat.reveal(dst)
+            return {"ok": True, "path": str(dst)}
+        except Exception as e:
+            svlog.log("Архів журналу не зберігся: %r" % e)
+            return {"error": str(e)}
+
     def reveal_log(self):
         """Правий клік на «Журнал роботи» → «Розташування файлу»: свіжий звіт, виділений у Провіднику / Finder."""
         rp = svlog.report("Журнал на прохання користувача", "", "", None, open_it=False)
