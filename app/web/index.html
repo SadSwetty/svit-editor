@@ -392,7 +392,7 @@
         <div class="lbl" style="margin-top:14px">Анімація тексту <span class="free">$0</span></div>
         <div class="animgrid sm" id="sanim"></div>
         <div class="stl" style="margin-top:8px"><label>Ступінь ефекту <span class="val" id="sanim_kv"></span></label><input type="range" min="0" max="100" step="5" id="sanim_k"><div class="scale"><span>ледь</span><span>на повну</span></div></div>
-        <div class="strow" style="margin-top:6px"><button class="btn" id="sanimgo" onclick="SV.textAnimApply()">Застосувати до тексту</button><span class="sanote" id="sanimnote">Змінює анімацію на всіх титрах цього монтажу. Текст і стиль не чіпає</span></div>
+        <div class="strow" style="margin-top:6px"><button class="btn" id="sanimgo" onclick="SV.textAnimApply()">Застосувати до тексту</button><button class="btn" id="sanimback" onclick="SV.textAnimBack()" title="Повернути попередню анімацію">← Назад</button><span class="sanote" id="sanimnote">Змінює анімацію на всіх титрах цього монтажу. Текст і стиль не чіпає</span></div>
       </div>
       <div class="strow"><div class="stprog" id="stprog"><b></b><span></span></div>
         <button class="btn" id="stfit" onclick="SV.styleFit()" data-tip="Підрізав, подовжив, переставив чи розрізав кліпи? Натисни — Svit заново прорахує переходи на відкритому таймлайні: лише між кліпами, що стоять встик, однакові з обох боків склейки і не довші за третину коротшого кліпу.">Підлаштувати переходи</button>
@@ -1092,7 +1092,9 @@ const SV = {
     (mode==="manual" ? $("#mytlhold") : $("#donestyle")).appendChild(box);
     box.classList.toggle("manual", mode==="manual"); box.style.display="block";
     this.style0=Object.assign({},st); this.style=Object.assign({},st); this.styleSent=Object.assign({},st);
-    $("#stprog").classList.remove("on"); this.sAnim=null; this.sAnimPaint(); this.stylePaint() },
+    $("#stprog").classList.remove("on"); this.sAnim=null;
+    const t0=this.ts(); this.animHist=[{anim:t0.anim||"fade", k:t0.anim_strength==null?50:t0.anim_strength}];
+    this.sAnimPaint(); this.stylePaint() },
   styleInit(r){
     const st=(r&&r.style)||null;
     if(!st){ $("#stylebox").style.display="none"; return }
@@ -1202,7 +1204,7 @@ const SV = {
     if(key!==this.tpKey) return; $("#tpload").classList.remove("on");
     if(!r||r.error){ $("#tpnote").textContent=(r&&r.error)||"Перегляд недоступний поза DaVinci"; return }
     const box=$("#tprev"); box.style.aspectRatio=r.w+" / "+r.h; box.classList.toggle("vert", r.h>r.w);
-    $("#tpbg").src=r.bg; $("#tptx").src=r.text;
+    $("#tpbg").src=r.bg; $("#tptx").src=r.text; this.tpWords=r.words||[];
     $("#tpnote").textContent = src&&src.path ? "Перегляд на кадрі з «"+src.name+"» — безкоштовно" : "Вибери матеріал — перегляд буде на кадрі з твого відео";
   },
   textAnimPlay(){
@@ -1210,24 +1212,56 @@ const SV = {
   // перегляд анімації — ті самі формули, що й у DaVinci (anim_chain), 3 с: поява, «життя», зникнення
   animRun(el, kind, k, sm){
     if(!el) return; cancelAnimationFrame(this._animRaf||0);
+    const box=el.parentElement; box.querySelectorAll(".wclone").forEach(x=>x.remove()); el.style.visibility="";
+    if(kind && kind.startsWith("w_") && (this.tpWords||[]).length) return this.wordRun(el, kind, k, sm);
     const L=3.0, t0=performance.now();
     const step=()=>{ const t=(performance.now()-t0)/1000; const f=animFrame(kind,k,sm,t,L);
       el.style.opacity=f.o; el.style.transform=f.tr; el.style.filter=f.fi;
       if(t<L+0.3) this._animRaf=requestAnimationFrame(step); else { el.style.opacity=1; el.style.transform=""; el.style.filter="" } };
     step() },
+  // перегляд «по словах»: кожне слово — копія картинки тексту, обрізана по слову, зі своєю появою
+  wordRun(el, kind, k, sm){
+    const box=el.parentElement, words=this.tpWords, L=3.2, step=Math.min(0.35+0.25*(1-k), L*0.6/Math.max(1,words.length));
+    const cl=words.map(b=>{ const c=el.cloneNode(); c.removeAttribute("id"); c.className="wclone";
+      c.style.clipPath=`inset(${b[1]*100}% ${(1-b[2])*100}% ${(1-b[3])*100}% ${b[0]*100}%)`;
+      c.style.transformOrigin=`${(b[0]+b[2])*50}% ${(b[1]+b[3])*50}%`; box.insertBefore(c, el.nextSibling); return c });
+    el.style.visibility="hidden";
+    const entry=WENTRY[kind]||"pop", t0=performance.now();
+    const go=()=>{ const t=(performance.now()-t0)/1000;
+      cl.forEach((c,j)=>{ const tj=t-j*step, out=Math.max(0,Math.min(1,(L-t)/0.25));
+        if(tj<0){ c.style.opacity = kind==="w_karaoke" ? 0.35*Math.min(1,t/0.2)*out : 0; c.style.transform=""; c.style.filter=""; return }
+        if(entry==="cut"){ c.style.opacity=out; c.style.transform=""; return }
+        const f=animFrame(entry,k,Math.min(sm,0.25),tj,99); let o=f.o;
+        if(kind==="w_karaoke" && j>0) o=0.35+0.65*o;
+        c.style.opacity=o*out; c.style.transform=f.tr; c.style.filter=f.fi });
+      if(t<L+0.2) this._animRaf=requestAnimationFrame(go); else { cl.forEach(c=>c.remove()); el.style.visibility="" } };
+    go() },
   sAnimPaint(){
     if(this.sAnim==null){ const t=this.ts(); this.sAnim=t.anim||"fade"; this.sAnimK=t.anim_strength==null?50:t.anim_strength }
     $$("#sanim button").forEach(b=>b.classList.toggle("on",b.dataset.v===this.sAnim));
-    $("#sanim_k").value=this.sAnimK; $("#sanim_kv").textContent=this.sAnimK+"%" },
-  async textAnimApply(){
-    const b=$("#sanimgo"); if(b.disabled) return; b.disabled=true; const old=b.textContent; b.textContent="…";
+    $("#sanim_k").value=this.sAnimK; $("#sanim_kv").textContent=this.sAnimK+"%";
+    const bb=$("#sanimback"); if(bb) bb.disabled=(this.animHist||[]).length<2 },
+  async textAnimApply(){ return this.textAnimSet({anim:this.sAnim, k:this.sAnimK}, true) },
+  async textAnimBack(){
+    if((this.animHist||[]).length<2) return;
+    const prev=this.animHist[this.animHist.length-2];
+    if(await this.textAnimSet(prev, false)){ this.animHist.pop(); this.sAnim=prev.anim; this.sAnimK=prev.k; this.sAnimPaint() } },
+  // змінює анімацію на титрах монтажу: «по словах» — через «Оновити текст» (нові титри), решта — на місці
+  async textAnimSet(a, push){
+    const b=$("#sanimgo"), bb=$("#sanimback"); if(b.disabled) return false;
+    b.disabled=true; bb.disabled=true; const old=b.textContent; b.textContent="Застосовую…";
+    let ok=false;
     try{
-      const t=this.ts(); t.anim=this.sAnim; t.anim_strength=this.sAnimK; this.textPaint(); this.save();
-      const r=await this.api("text_anim", {anim:this.sAnim, anim_strength:this.sAnimK, anim_smooth:t.anim_smooth==null?50:t.anim_smooth});
-      if(!r||r.error) this.toast((r&&r.error)||"Не вдалося змінити анімацію");
-      else this.toast("Анімацію змінено на "+r.done+" "+plural(r.done,"титрі","титрах","титрах"));
-    } finally { b.disabled=false; b.textContent=old }
-  },
+      const t=this.ts(), keep={anim:t.anim, k:t.anim_strength};
+      t.anim=a.anim; t.anim_strength=a.k; this.textPaint(); this.save();
+      let r=null;
+      if(!String(a.anim).startsWith("w_")) r=await this.api("text_anim", {anim:a.anim, anim_strength:a.k, anim_smooth:t.anim_smooth==null?50:t.anim_smooth});
+      if(String(a.anim).startsWith("w_") || (r && r.need_retext)) r=await this.api("retext", this.st);
+      if(!r||r.error){ this.toast((r&&r.error)||"Не вдалося змінити анімацію"); t.anim=keep.anim; t.anim_strength=keep.k; this.textPaint(); this.save() }
+      else { ok=true; if(push) this.animHist.push({anim:a.anim, k:a.k}); this.toast("Анімація тексту: "+animName(a.anim)) }
+    } finally { b.disabled=false; b.textContent=old; this.sAnimPaint() }
+    return ok },
+
   async tpCheck(){
     $("#tpstxt").textContent="Перевіряю Media Pool…";
     const r=await this.api("textplus_status"); this.tpChecked=true;
@@ -1307,8 +1341,14 @@ const ANIMS=[["none","Без"],["fade","Поява"],["rise","Підйом"],["d
   ["stretch","Розтяг"],["float","Плавання"],["sway","Гойдання"],["drift","Дрейф"],["pulse","Пульс"],["breathe","Наближення"],
   ["push","Віддалення"],["shake","Тремтіння"],["wave","Хвиля"],["glitch","Глітч"],["heartbeat","Серцебиття"],["neon","Неон"],
   ["tilt","Нахил"],["rise_float","Підйом і плавання"],["fall_out","Падає в кінці"]];
-function animButtons(){ return ANIMS.map(([v,n],i)=>(i===13?'<span class="animsep">живі</span>':'')+`<button data-v="${v}">${n}</button>`).join("") }
+const WANIMS=[["w_pop","Слова: поп"],["w_rise","Слова: підйом"],["w_drop","Слова: падіння"],["w_fade","Слова: поява"],
+  ["w_blur","Слова: з розмиття"],["w_zoom","Слова: з великого"],["w_spin","Слова: поворот"],["w_bounce","Слова: пружина"],
+  ["w_type","Друкарка"],["w_karaoke","Караоке"]];
+const WENTRY={w_pop:"pop",w_rise:"rise",w_drop:"drop",w_fade:"fade",w_blur:"blur",w_zoom:"zoom_in",w_spin:"spin",w_bounce:"bounce",w_type:"cut",w_karaoke:"pop"};
+function animButtons(){ return '<span class="animsep">по словах · як у CapCut</span>'+WANIMS.map(([v,n])=>`<button data-v="${v}">${n}</button>`).join("")
+  + '<span class="animsep">увесь рядок</span>' + ANIMS.map(([v,n],i)=>(i===13?'<span class="animsep">живі</span>':'')+`<button data-v="${v}">${n}</button>`).join("") }
 // стан кадру анімації в момент t (с): прозорість, CSS-трансформація, фільтр
+function animName(v){ const x=WANIMS.concat(ANIMS).find(a=>a[0]===v); return x?x[1]:v }
 function animFrame(kind,k,sm,t,L){
   const din=Math.max(2,3+20*sm)/30, dout=din*0.6, cl=x=>Math.max(0,Math.min(1,x));
   const P=cl(t/din), INV=(1-P)**3, Q=cl((t-(L-dout))/dout), T=cl(t/L), fps=30, S=(w,ph)=>Math.sin(w*t*fps+(ph||0));

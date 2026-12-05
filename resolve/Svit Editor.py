@@ -63,7 +63,7 @@ try:
     BRIDGE_VERSION = (HOME / "VERSION").read_text().strip()
 except Exception:
     BRIDGE_VERSION = "?"
-BRIDGE_REV = 35      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
+BRIDGE_REV = 36      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
 SCRIPT_PATH = SCRIPTS_DIR / "Svit Editor.py"
 LOG_PATH = LOG_DIR / ("davinci_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
 SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "4:3": (1440, 1080),
@@ -1774,7 +1774,7 @@ def add_subs(mp, srt, tl=None):
 TEXT_COMP = "Svit Text"
 
 
-ANIM_KINDS = ("none", "fade", "rise", "drop", "slide_l", "slide_r", "pop", "zoom_in", "blur", "spin", "bounce",
+ANIM_KINDS = ("none", "dim", "cut", "fade", "rise", "drop", "slide_l", "slide_r", "pop", "zoom_in", "blur", "spin", "bounce",
               "flicker", "stretch", "float", "sway", "drift", "pulse", "breathe", "push", "shake", "wave", "glitch",
               "heartbeat", "neon", "tilt", "rise_float", "fall_out")
 _SIN = [None]          # множник для sin()/cos() у виразах Fusion: 1 — радіани, 57.3 — градуси
@@ -1821,6 +1821,13 @@ def anim_chain(comp, cur, anim, a, b):
     Q = "max(0, min(1, (time - %.2f)/%.2f))" % (b - dout, dout)         # 0→1 під час зникнення
     T = "((time - %.2f)/%.2f)" % (a, L_)                                # 0→1 за весь рядок
     env = "%s*max(0, min(1, (%.2f - time)/%.2f))" % (P, b, dout)        # прозорість: поява й зникнення
+    g0 = float((anim or {}).get("gain_from") or 0)
+    if g0 > 0:                   # караоке: слово вже видно приглушеним — «загоряється», а не з'являється з нуля
+        env = "(%.3f + %.3f*%s)*max(0, min(1, (%.2f - time)/%.2f))" % (g0, 1 - g0, P, b, dout)
+    if kind == "dim":            # караоке: ще не заспіване слово — приглушене, з'являється разом з рядком
+        env = "0.35*%s" % P
+    elif kind == "cut":          # друкарка: слово з'являється одразу, зникає разом з рядком
+        env = "max(0, min(1, (%.2f - time)/%.2f))" % (b, dout)
     x = y = size = ang = blur = None
     gain = env
     aspect = None
@@ -1829,7 +1836,7 @@ def anim_chain(comp, cur, anim, a, b):
     def S(f, ph=0.0):           # sin(частота·кадр + фаза), частота — у радіанах на кадр
         u = _sin_unit(tr)
         return "sin(%.5f*time + %.3f)" % (f * u, ph * u)
-    need_tr = kind not in ("fade", "blur", "flicker", "neon")
+    need_tr = kind not in ("fade", "blur", "flicker", "neon", "dim", "cut")
     if need_tr:
         tr = _nm(_tool(comp, "Transform"), "SvTextMove")
         tr.ConnectInput("Input", cur)
@@ -1997,10 +2004,19 @@ def text_anim(sess, data):
     anim = data.get("anim") or {}
     done = fail = 0
     err = ""
+    for n in names:                 # текст «по словах» (кілька доріжок) міняємо через «Оновити текст»
+        tl = by_name.get(n)
+        if not tl:
+            continue
+        busy = [i for i in range(1, (tl.GetTrackCount("video") or 0) + 1)
+                if tl.GetTrackName("video", i) == "Svit Text" and (tl.GetItemListInTrack("video", i) or [])]
+        if len(busy) > 1:
+            return {"ok": False, "need_retext": True}
     for n in names:
         tl = by_name.get(n)
         if not tl:
             continue
+        d0, f0 = done, fail
         for idx in range(1, (tl.GetTrackCount("video") or 0) + 1):
             if tl.GetTrackName("video", idx) != "Svit Text":
                 continue
@@ -2011,7 +2027,8 @@ def text_anim(sess, data):
                 else:
                     fail += 1
                     err = err or how
-        L("Анімація тексту «%s»: %s, титрів %d%s" % (n, anim.get("anim"), done, (" · не вдалось %d: %s" % (fail, err)) if fail else ""))
+        L("Анімація тексту «%s»: %s, титрів %d%s" % (n, anim.get("anim"), done - d0,
+                                                    (" · не вдалось %d: %s" % (fail - f0, err)) if fail > f0 else ""))
     if not done and not fail:
         return {"ok": False, "error": "На таймлайнах монтажу немає титрів Text+ (доріжка «Svit Text»)."}
     return {"ok": True, "done": done, "fail": fail, "error": err}
@@ -2308,35 +2325,53 @@ def setup_title(ti, tp, anim, n, label):
 
 
 def place_titles(sess, mp, tl, items, anim, tpl, track=None):
-    """Рядки — справжні титри Text+ (з шаблону в Media Pool) на окремій верхній доріжці."""
-    if not track:
-        tl.AddTrack("video")
-        track = tl.GetTrackCount("video")
-    try:
-        tl.SetTrackName("video", track, "Svit Text")
-    except Exception:
-        pass
+    """Рядки — справжні титри Text+ (з шаблону в Media Pool) на окремій верхній доріжці.
+    Анімація «по словах»: кожне слово — свій титр; слова одного рядка — на сусідніх доріжках «Svit Text»."""
+    have = list(track) if isinstance(track, (list, tuple)) else ([track] if track else [])
+    layers = sorted({int(it.get("layer", 0)) for it in items})
+    tracks = {}
+    for li, layer in enumerate(layers):
+        if li < len(have):
+            tracks[layer] = have[li]
+        else:
+            tl.AddTrack("video")
+            tracks[layer] = tl.GetTrackCount("video")
+        try:
+            tl.SetTrackName("video", tracks[layer], "Svit Text")
+        except Exception:
+            pass
     fps = timeline_fps(tl)
     t0 = tl.GetStartFrame()
-    ok, prev_end = 0, -1
-    for i, it in enumerate(items):
-        rec = max(t0 + int(round(it["start"] * fps)), prev_end)
-        n = int(round(it["end"] * fps)) + t0 - rec
-        if i + 1 < len(items):
-            n = min(n, t0 + int(round(items[i + 1]["start"] * fps)) - rec)
-        if n < 2:
-            continue
-        res = mp.AppendToTimeline([{"mediaPoolItem": tpl, "startFrame": 0, "endFrame": n - 1,
-                                    "trackIndex": track, "recordFrame": rec}]) or []
-        if not res:
-            L("  титр #%d не став на таймлайн" % (i + 1))
-            continue
-        prev_end = rec + n
-        ok += 1
-        how = setup_title(res[0], it["tp"], anim, n, "title#%d" % (i + 1))
-        if i < 2 or "помилка" in how:
-            L("  титр #%d: %s" % (i + 1, how))
-    L("Svit-текст: титрів Text+ %d з %d на доріжці V%d (правляться в Inspector на Edit)" % (ok, len(items), track))
+    ok, shown = 0, 0
+    for layer in layers:
+        lit = [it for it in items if int(it.get("layer", 0)) == layer]
+        lit.sort(key=lambda it: it["start"])
+        prev_end = -1
+        for i, it in enumerate(lit):
+            rec = max(t0 + int(round(it["start"] * fps)), prev_end)
+            n = int(round(it["end"] * fps)) + t0 - rec
+            if i + 1 < len(lit):
+                n = min(n, t0 + int(round(lit[i + 1]["start"] * fps)) - rec)
+            if n < 2:
+                continue
+            res = mp.AppendToTimeline([{"mediaPoolItem": tpl, "startFrame": 0, "endFrame": n - 1,
+                                        "trackIndex": tracks[layer], "recordFrame": rec}]) or []
+            if not res:
+                L("  титр «%s» не став на таймлайн" % it.get("text", "")[:20])
+                continue
+            prev_end = rec + n
+            ok += 1
+            a = dict(anim or {})
+            if it.get("anim"):
+                a.update(it["anim"])
+                if it["anim"].get("word"):
+                    a["anim_smooth"] = min(float(a.get("anim_smooth", 50)), 25)    # слова — швидко
+            how = setup_title(res[0], it["tp"], a, n, "title")
+            if shown < 2 or "помилка" in how:
+                shown += 1
+                L("  титр «%s»: %s" % (it.get("text", "")[:20], how))
+    L("Svit-текст: титрів Text+ %d з %d на доріжках %s (правляться в Inspector на Edit)"
+      % (ok, len(items), ", ".join("V%d" % tracks[x] for x in layers)))
     return ok
 
 
@@ -3073,7 +3108,7 @@ def retext(sess, data):
                 if its:
                     tl.DeleteClips(its, False)
                     removed += len(its)
-                keep = keep or idx              # порожню доріжку лишаємо й ставимо текст туди ж
+                keep = (keep or []) + [idx]     # порожні доріжки лишаємо й ставимо текст туди ж
             except Exception as e:
                 L("  «%s»: не вдалося прибрати старий текст: %s" % (tl.GetName(), e))
         try:                       # запасні субтитри DaVinci теж прибираємо, щоб не було двох текстів
@@ -3084,7 +3119,7 @@ def retext(sess, data):
                     removed += len(its)
         except Exception:
             pass
-        tracks[tl.GetName()] = keep
+        tracks[tl.GetName()] = sorted(keep or [])
         L("  «%s»: прибрано старих титрів %d" % (tl.GetName(), removed))
     done = 0
     for n, (tl, items) in enumerate(jobs, 1):

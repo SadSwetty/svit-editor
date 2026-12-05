@@ -526,6 +526,68 @@ def textplus_params(text, style, W, H):
             "glow": float(st["glow"]) / 100.0, "halation": float(st["halation"]) / 100.0}
 
 
+# анімації «по словах» (як у CapCut): кожне слово — окремий титр Text+ на своєму місці, слова з'являються по черзі
+WORD_ANIMS = ("w_pop", "w_rise", "w_drop", "w_fade", "w_blur", "w_zoom", "w_spin", "w_bounce", "w_type", "w_karaoke")
+WORD_ENTRY = {"w_pop": "pop", "w_rise": "rise", "w_drop": "drop", "w_fade": "fade", "w_blur": "blur",
+              "w_zoom": "zoom_in", "w_spin": "spin", "w_bounce": "bounce", "w_type": "cut", "w_karaoke": "pop"}
+
+
+def word_layout(text, style, W, H):
+    """Місця слів рядка так, як їх ставить render/Text+: [{word, cx, cy (Fusion: 0..1, низ=0), box (0..1, верх=0)}]."""
+    from PIL import Image, ImageDraw
+    st = dict(DEFAULT_STYLE, **(style or {}))
+    text = text.replace("*", "")
+    if st.get("upper"):
+        text = text.upper()
+    text = fix_uk(text, st.get("font"))
+    base = min(W, H)
+    px = max(10, int(base * (0.035 + 0.075 * float(st["size"]) / 100.0)))
+    draw = ImageDraw.Draw(Image.new("L", (8, 8)))
+    font, px, stroke, lines = _fit_line(draw, text, st, px, W * 0.84)
+    asc, desc = font.getmetrics() if hasattr(font, "getmetrics") else (px, px // 4)
+    lh = int((asc + desc) * 1.12)
+    y0 = position_box(st.get("pos", "bottom"), W, H, lh * len(lines))
+    out = []
+    for i, ln in enumerate(lines):
+        tw = draw.textlength(ln, font=font)
+        x = (W - tw) / 2.0
+        yc = y0 + i * lh + lh / 2.0
+        pos = 0
+        for w in ln.split(" "):
+            if not w:
+                pos += 1
+                continue
+            a = x + draw.textlength(ln[:pos], font=font)
+            b = a + draw.textlength(w, font=font)
+            out.append({"word": w, "cx": round((a + b) / 2.0 / W, 4), "cy": round(1.0 - yc / H, 4),
+                        "box": [round(a / W, 4), round((yc - lh / 2.0) / H, 4), round(b / W, 4), round((yc + lh / 2.0) / H, 4)]})
+            pos += len(w) + 1
+    return out
+
+
+def word_items(it, st, W, H, k=0.5):
+    """Один рядок → титри-слова: слово з'являється у свій час і тримається до кінця рядка."""
+    kind = st.get("anim")
+    words = word_layout(it["text"], st, W, H)
+    if not words:
+        return [it]
+    base = textplus_params(it["text"], st, W, H)
+    dur = max(0.3, it["end"] - it["start"])
+    step = min(0.35 + 0.25 * (1 - k), dur * 0.7 / max(1, len(words)))   # слова — швидко, але встигають до кінця
+    out = []
+    for j, w in enumerate(words):
+        t0 = it["start"] + j * step
+        tp = dict(base, text=w["word"], cx=w["cx"], cy=w["cy"])
+        if kind == "w_karaoke" and j > 0:          # караоке: слово видно одразу, але приглушене, поки не заспівали
+            out.append({"start": it["start"], "end": round(t0, 3), "text": w["word"], "tp": tp, "layer": j,
+                        "anim": {"anim": "dim"}})
+        an = {"anim": WORD_ENTRY.get(kind, "pop"), "word": True}
+        if kind == "w_karaoke" and j > 0:
+            an["gain_from"] = 0.35
+        out.append({"start": round(t0, 3), "end": it["end"], "text": w["word"], "tp": tp, "layer": j, "anim": an})
+    return out
+
+
 def render_items(chunks, style, W, H, out_dir, upper=False):
     """[{start,end,text}] → рядки для таймлайну. Звичайний стиль — редагований Text+ (картинка лише прозора
     «основа» кліпу); реперський стиль — кожен рядок картинкою. Сусідні рядки не перекриваються."""
@@ -546,6 +608,9 @@ def render_items(chunks, style, W, H, out_dir, upper=False):
         if end - c["start"] < 0.15:
             continue
         it = {"start": round(c["start"], 3), "end": round(end, 3), "text": c["text"]}
+        if editable and st.get("anim") in WORD_ANIMS:
+            res += word_items(it, st, W, H, float(st.get("anim_strength", 50)) / 100.0)
+            continue
         if editable:
             it["tp"] = textplus_params(c["text"], st, W, H)     # жодних картинок — справжній Text+
         else:
@@ -613,7 +678,12 @@ def preview(style, text, fmt, resolution="", bg_path=None, height=440):
     rw, rh = int(W / k), int(H / k)
     txt = render(text or "Приклад тексту на відео", style, rw, rh).resize((pw, ph))
     bg = _frame(bg_path, rw, rh).resize((pw, ph))
-    return {"bg": _url(bg, "JPEG"), "text": _url(txt), "w": pw, "h": ph, "vertical": H > W}
+    words = []
+    try:
+        words = [w["box"] for w in word_layout(text or "Приклад тексту на відео", style, rw, rh)]
+    except Exception:
+        words = []
+    return {"bg": _url(bg, "JPEG"), "text": _url(txt), "w": pw, "h": ph, "vertical": H > W, "words": words}
 
 
 if __name__ == "__main__":
