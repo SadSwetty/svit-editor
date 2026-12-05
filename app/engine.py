@@ -1880,6 +1880,76 @@ def _place_line(ws, b, j, tm=None):
     return score, len(pairs), pairs[0][1], pairs[-1][1], pairs
 
 
+def _project_repeats(lines, L, heard, b, used, times, span_start, span_end):
+    N = len(lines)
+    placed = set(times)
+    i = 0
+    while i < N:
+        if i in placed:
+            i += 1
+            continue
+        j = i
+        while j < N and j not in placed:
+            j += 1
+        run = list(range(i, j))                       # рядки, яких немає на екрані
+        i = j
+        best = None
+        for d in range(-N + 1, N):                    # двійник рядка k — рядок k-d з тим самим текстом
+            if d == 0:
+                continue
+            if not all(0 <= k - d < N and (k - d) in placed and lines[k - d].strip().lower() == lines[k].strip().lower()
+                       for k in run):
+                continue
+            src = [k - d for k in run]
+            p0, p1 = times[src[0]][0], times[src[-1]][1]
+            pdur = max(1.0, p1 - p0)
+            offs = []
+            for jj, h in enumerate(heard):
+                if jj in used or h["start"] < span_start - 1 or h["start"] > span_end + 1:
+                    continue
+                for k in run:
+                    ws = L[k]
+                    for q, w in enumerate(ws):
+                        if len(w) >= 3 and _wsim(w, b[jj]) >= 0.75:
+                            a, e = times[k - d]
+                            offs.append(h["start"] - (a + (e - a) * q / max(1, len(ws))))
+            offs = [o for o in offs if abs(o) >= 0.8 * pdur]
+            if not offs:
+                continue
+            o = max(offs, key=lambda x: sum(1 for y in offs if abs(y - x) <= 0.8))
+            sup = [y for y in offs if abs(y - o) <= 0.8]
+            o = sum(sup) / len(sup)
+            new = {k: [times[k - d][0] + o, times[k - d][1] + o] for k in run}
+            clash = any(not (ne[1] <= t[0] + 0.05 or ne[0] >= t[1] - 0.05) for ne in new.values() for t in times.values())
+            inside = [k for k in run if new[k][0] < span_end - 0.5 and new[k][1] > span_start + 0.8]
+            if clash or not inside:
+                continue
+            if best is None or len(sup) > best[0]:
+                best = (len(sup), {k: new[k] for k in inside}, o)
+        if best:
+            orig = dict(times)
+            times.update(best[1])
+            o_best = best[2]
+            # сусідні рядки того самого повтору, які окремо не знайшлись (напр. останній рядок приспіву)
+            for k in range(N):
+                if k in times:
+                    continue
+                for t, (a, e) in orig.items():
+                    if t in best[1] or lines[t].strip().lower() != lines[k].strip().lower():
+                        continue
+                    ne = [a + o_best, e + o_best]
+                    blk_lo = min(v[0] for v in best[1].values())
+                    blk_hi = max(v[1] for v in best[1].values())
+                    near = ne[0] - blk_hi <= 4.0 and blk_lo - ne[1] <= 4.0
+                    clash = any(not (ne[1] <= v[0] + 0.05 or ne[0] >= v[1] - 0.05) for v in times.values())
+                    if near and not clash and ne[0] < span_end - 0.5 and ne[1] > span_start + 0.8:
+                        times[k] = ne
+                        best[1][k] = ne
+                        break
+            _log(f"Слова пісні: повтор «{lines[run[0]][:24]}…» — {len(best[1])} рядків поставлено за темпом першого разу "
+                 f"(почуто слів повтору: {best[0]})")
+
+
 def align_lyrics_segment(lines, heard, span_start, span_end):
     """Прив'язує рядки тексту до слів, які розпізнав Whisper у вибраному шматку треку (час — у секундах треку).
     Рядок за рядком шукаємо, де саме його проспівано (з урахуванням порядку): так рядки, яких немає у
@@ -1971,16 +2041,28 @@ def align_lyrics_segment(lines, heard, span_start, span_end):
             s0 = t0 + (t1 - t0) * acc / tot
             acc += ww
             times[k] = [s0, t0 + (t1 - t0) * acc / tot]
-    # рядок одразу перед першим / після останнього знайденого — лише якщо там справді щось проспівано
-    first, last = keys[0], keys[-1]
-    first_j = placed[first][2]
-    if first > 0 and L[first - 1]:
+    # повтор (той самий приспів ще раз): Whisper часто чує з нього лише кілька слів. Якщо рядки повтору
+    # не знайшлись, а їхні двійники вже стоять — переносимо весь блок з тим самим темпом туди, де чути
+    # хоч одне-два слова повтору
+    def _outside(t):
+        return not (t[1] > span_start + 0.8 and t[0] < span_end - 0.5
+                    and min(t[1], span_end) - max(t[0], span_start) >= 0.5 * (t[1] - t[0]))
+    for k in [k for k, t in times.items() if _outside(t)]:
+        del times[k]                    # проспівано до/після шматка — на екран не йде і не заважає повтору
+    if not times:
+        return [], 0.0
+    _project_repeats(lines, L, heard, b, used, times, span_start, span_end)
+    # рядок одразу перед першим / після останнього знайденого (за часом) — лише якщо там справді щось проспівано
+    first = min(times, key=lambda k: times[k][0])
+    last = max(times, key=lambda k: times[k][1])
+    first_j = placed[first][2] if first in placed else len(heard)
+    if first > 0 and L[first - 1] and (first - 1) not in times:
         before = [h for h in heard[:first_j] if h["end"] <= times[first][0] + 0.05
                   and h["start"] >= times[first][0] - 6.0]
         if len(before) >= max(2, int(0.4 * len(L[first - 1]) + 0.5)):
             take = before[-min(len(before), len(L[first - 1])):]
             times[first - 1] = [take[0]["start"], min(take[-1]["end"], times[first][0])]
-    if last + 1 < N and L[last + 1]:
+    if last + 1 < N and L[last + 1] and (last + 1) not in times:
         after = [h for h in heard[used_hi + 1:] if h["start"] >= times[last][1] - 0.05
                  and h["end"] <= times[last][1] + 6.0]
         if len(after) >= max(2, int(0.4 * len(L[last + 1]) + 0.5)):
@@ -1991,6 +2073,7 @@ def align_lyrics_segment(lines, heard, span_start, span_end):
            for i in sorted(times) if times[i][1] > times[i][0]
            and times[i][1] > span_start + 0.8 and times[i][0] < span_end - 0.5
            and min(times[i][1], span_end) - max(times[i][0], span_start) >= 0.5 * (times[i][1] - times[i][0])]
+    res.sort(key=lambda r: r["start"])      # однакові рядки (повтори) могли стати не в порядку номерів
     for k in range(len(res) - 1):            # рядок висить до наступного (але не довше +1.2 с після слів)
         res[k]["end"] = min(max(res[k]["end"], res[k]["start"] + 0.6), res[k + 1]["start"], res[k]["end"] + 1.2) \
             if res[k + 1]["start"] > res[k]["start"] else res[k]["end"]
@@ -2077,15 +2160,41 @@ def transcribe_song(path, start, end, model_name, language, prompt="", check=lam
     seg = audio[int(a0 * 16000): int((float(end) + 3.0) * 16000)]
     if len(seg) < 1600:
         return []
-    segments, _, _ = whisper_segments(whisper_model(model_name), seg, language=language or None,
-                                      word_timestamps=True, vad_filter=False,
-                                      initial_prompt=(prompt or "")[:220] or None, condition_on_previous_text=False)
-    words = []
-    for sg in segments:
-        check()
-        for w in sg.words or []:
-            if w.word.strip():
-                words.append({"start": a0 + float(w.start), "end": a0 + float(w.end), "word": w.word.strip()})
+    model = whisper_model(model_name)
+
+    def run(chunk, base):
+        segs, _, _ = whisper_segments(model, chunk, language=language or None, word_timestamps=True,
+                                      vad_filter=False, initial_prompt=(prompt or "")[:220] or None,
+                                      condition_on_previous_text=False)
+        out = []
+        for sg in segs:
+            check()
+            for w in sg.words or []:
+                if w.word.strip():
+                    out.append({"start": base + float(w.start), "end": base + float(w.end), "word": w.word.strip()})
+        return out
+    words = run(seg, a0)
+    # Whisper у піснях часто «проковтує» повтор (той самий приспів ще раз) — довгі тихі для нього місця
+    # слухаємо ще раз окремо: на короткому шматку він їх зазвичай чує
+    s0, e0 = float(start), float(end)
+    gaps, prev = [], s0
+    for h in words + [{"start": e0, "end": e0}]:
+        if h["start"] - prev > 6.0:
+            gaps.append((max(0.0, prev - 0.5), min(e0 + 1.0, h["start"] + 0.5)))
+        prev = max(prev, h["end"])
+    extra = []
+    for g0, g1 in gaps[:4]:
+        ch = audio[int(g0 * 16000): int(g1 * 16000)]
+        if len(ch) < 16000:
+            continue
+        try:
+            got = [w for w in run(ch, g0) if g0 <= w["start"] <= g1]
+        except Exception:
+            got = []
+        extra += got
+    if extra:
+        _log(f"Спів: дослухав {len(extra)} слів у {len(gaps)} місцях, які Whisper спершу пропустив")
+        words = sorted(words + extra, key=lambda w: w["start"])
     return words
 
 

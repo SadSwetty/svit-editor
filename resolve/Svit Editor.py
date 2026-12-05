@@ -62,7 +62,7 @@ try:
     BRIDGE_VERSION = (HOME / "VERSION").read_text().strip()
 except Exception:
     BRIDGE_VERSION = "?"
-BRIDGE_REV = 32      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
+BRIDGE_REV = 33      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
 SCRIPT_PATH = SCRIPTS_DIR / "Svit Editor.py"
 LOG_PATH = LOG_DIR / ("davinci_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
 SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "4:3": (1440, 1080),
@@ -1925,9 +1925,10 @@ def build_text_comp(ti, anim, n, label, tp=None):
             if tp.get("outline", 0) > 0.01:
                 dark = sum(tp["rgb"]) > 1.5
                 _set(tx, "Enabled2", 1)
-                _set(tx, "Thickness2", 0.02 + 0.08 * tp["outline"])
-                for c in ("Red2", "Green2", "Blue2"):
-                    _set(tx, c, 0.0 if dark else 1.0)
+                _set(tx, "Thickness2", 0.1 * tp["outline"])
+                orgb = tp.get("orgb") or ([0.0] * 3 if dark else [1.0] * 3)
+                for i2, c in enumerate(("Red2", "Green2", "Blue2")):
+                    _set(tx, c, float(orgb[i2]))
             got = {}
             for k in ("StyledText", "Font", "Style", "Size", "Center"):
                 try:
@@ -2057,9 +2058,10 @@ def setup_title(ti, tp, anim, n, label):
         if tp.get("outline", 0) > 0.01:
             dark = sum(tp["rgb"]) > 1.5
             _set(tx, "Enabled2", 1)
-            _set(tx, "Thickness2", 0.02 + 0.08 * tp["outline"])
-            for c in ("Red2", "Green2", "Blue2"):
-                _set(tx, c, 0.0 if dark else 1.0)
+            _set(tx, "Thickness2", 0.1 * tp["outline"])          # як у перегляді: 5% — ледь помітне
+            orgb = tp.get("orgb") or ([0.0] * 3 if dark else [1.0] * 3)
+            for i2, c in enumerate(("Red2", "Green2", "Blue2")):
+                _set(tx, c, float(orgb[i2]))
         how.append("шрифт %s %s (%s)" % (fam, sty, how_f))
         cur = tx
         if tp.get("glow", 0) > 0.01:

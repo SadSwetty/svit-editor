@@ -147,3 +147,22 @@ def app_id(name="SadSvit.SvitEditor"):
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(name)
     except Exception:
         pass
+
+
+def webview_storage(version, name="webview"):
+    """Окрема тека даних вбудованого браузера (WebView2 на Windows). Інтерфейс завжди відкривається
+    за тією самою адресою (http://127.0.0.1:порт/...), і WebView2 віддавав сторінку з кешу — після оновлення
+    вікно показувало старий інтерфейс. Коли версія змінилась, кеш браузера видаляємо (налаштування Svit лежать
+    окремо, в ~/.svit-editor/config.json, і не зачіпаються)."""
+    import shutil
+    root = Path.home() / ".svit-editor" / name
+    mark = root / ".version"
+    try:
+        old = mark.read_text(encoding="utf-8").strip() if mark.exists() else ""
+        if old != str(version):
+            shutil.rmtree(root, ignore_errors=True)
+        root.mkdir(parents=True, exist_ok=True)
+        mark.write_text(str(version), encoding="utf-8")
+    except Exception:
+        pass
+    return str(root)

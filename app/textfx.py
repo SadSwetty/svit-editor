@@ -245,6 +245,32 @@ def _wrap(draw, text, font, max_w, stroke):
     return lines or [""]
 
 
+def _fit_line(draw, text, st, px, max_w):
+    """Рядок пісні — одним рядком на екрані: якщо не влазить, трохи зменшуємо шрифт (до 60%),
+    і лише коли й тоді не влазить — переносимо. Повертає (шрифт, px, обведення, рядки)."""
+    o = float(st["outline"]) / 100.0
+    p = px
+    while True:
+        stroke = int(round(p * 0.09 * o))
+        font = _font(st.get("font"), p)
+        lines = _wrap(draw, text, font, max_w, stroke)
+        if len(lines) <= 1 or p <= px * 0.6:
+            break
+        p = max(int(px * 0.6), int(p * 0.95))
+    if len(lines) > 1:                       # не влазить і дрібнішим — переносимо, але повним розміром
+        p = px
+        stroke = int(round(p * 0.09 * o))
+        font = _font(st.get("font"), p)
+        lines = _wrap(draw, text, font, max_w, stroke)
+    return font, p, stroke, lines
+
+
+def outline_rgb(color):
+    """Обведення — темне (як тінь), лише для майже чорного тексту — світле."""
+    r, g, b = color
+    return (255, 255, 255) if 0.2126 * r + 0.7152 * g + 0.0722 * b < 45 else (0, 0, 0)
+
+
 def position_box(pos, W, H, block_h):
     vertical = H > W
     top_m, bot_m = (0.14, 0.21) if vertical else (0.08, 0.09)
@@ -385,9 +411,8 @@ def render(text, style, W, H):
         fill, mask = _rap_layout(text, st, W, H, px, stroke, rap)
     else:
         text = text.replace("*", "")
-        font = _font(st.get("font"), px)
         probe = ImageDraw.Draw(Image.new("L", (8, 8)))
-        lines = _wrap(probe, text, font, W * 0.84, stroke)
+        font, px, stroke, lines = _fit_line(probe, text, st, px, W * 0.84)
         asc, desc = font.getmetrics() if hasattr(font, "getmetrics") else (px, px // 4)
         lh = int((asc + desc) * 1.12)
         y0 = position_box(st.get("pos", "bottom"), W, H, lh * len(lines))
@@ -431,7 +456,7 @@ def render(text, style, W, H):
         out = Image.alpha_composite(out, boost(fill.filter(ImageFilter.GaussianBlur(r)), 0.6 + 1.6 * gl))
         out = Image.alpha_composite(out, boost(fill.filter(ImageFilter.GaussianBlur(max(1, int(px * 0.06)))), 0.5 * gl))
     if stroke:
-        out = Image.alpha_composite(out, layer((0, 0, 0) if sum(color) > 380 else (255, 255, 255), mask, 1.0))
+        out = Image.alpha_composite(out, layer(outline_rgb(color), mask, 1.0))
     out = Image.alpha_composite(out, fill)
     return out
 
@@ -452,9 +477,7 @@ def textplus_params(text, style, W, H):
         text = text.upper()
     base = min(W, H)
     px = max(10, int(base * (0.035 + 0.075 * float(st["size"]) / 100.0)))
-    stroke = int(round(px * 0.09 * float(st["outline"]) / 100.0))
-    font = _font(st.get("font"), px)
-    lines = _wrap(ImageDraw.Draw(Image.new("L", (8, 8))), text, font, W * 0.84, stroke)
+    font, px, stroke, lines = _fit_line(ImageDraw.Draw(Image.new("L", (8, 8))), text, st, px, W * 0.84)
     asc, desc = font.getmetrics() if hasattr(font, "getmetrics") else (px, px // 4)
     lh = int((asc + desc) * 1.12)
     y0 = position_box(st.get("pos", "bottom"), W, H, lh * len(lines))
@@ -469,6 +492,7 @@ def textplus_params(text, style, W, H):
             "size": round(px * 1.0 / W, 4),                # Text+ Size — частка ширини кадру
             "cx": 0.5, "cy": round(1.0 - cy, 4),           # у Fusion (0,0) — лівий нижній кут
             "rgb": [round(r / 255.0, 4), round(g / 255.0, 4), round(b / 255.0, 4)],
+            "orgb": [round(c / 255.0, 4) for c in outline_rgb((r, g, b))],
             "outline": float(st["outline"]) / 100.0, "shadow": float(st["shadow"]) / 100.0,
             "glow": float(st["glow"]) / 100.0, "halation": float(st["halation"]) / 100.0}
 

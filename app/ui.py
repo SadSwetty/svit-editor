@@ -87,7 +87,7 @@ def web_root():
         return src
 UPDATE_REPO = "SadSwetty/svit-editor"   # GitHub: власник/репозиторій, звідки брати оновлення
 RESTART_CODE = 75
-BRIDGE_REV = 32        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
+BRIDGE_REV = 33        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
 URLS = {"keys": "https://platform.claude.com/settings/keys",
         "billing": "https://platform.claude.com/settings/billing",
         "usage": "https://platform.claude.com/usage"}
@@ -1358,7 +1358,10 @@ def main():
             pass
         hard_exit(1.0)
     win.events.closed += on_closed
-    webview.start(macos_polish, (win, api), private_mode=False)
+    kw = {}
+    if plat.IS_WIN:
+        kw["storage_path"] = plat.webview_storage(VERSION)
+    webview.start(macos_polish, (win, api), private_mode=False, **kw)
     if api.restart_requested:
         sys.exit(RESTART_CODE)
     import os

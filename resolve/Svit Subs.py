@@ -348,7 +348,7 @@ def style_from_title(st, W, H):
     except Exception:
         pass
     if st.get("thick") is not None:
-        out["outline"] = int(max(0, min(100, (float(st["thick"]) - 0.02) / 0.08 * 100)))
+        out["outline"] = int(max(0, min(100, float(st["thick"]) / 0.1 * 100)))
     if st.get("glow_gain") is not None:
         out["glow"] = int(max(0, min(100, (float(st["glow_gain"]) - 0.4) / 2.2 * 100)))
     if st.get("hal_gain") is not None:

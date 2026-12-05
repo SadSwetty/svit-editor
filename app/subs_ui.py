@@ -611,7 +611,15 @@ def main():
             AppHelper.callAfter(apply)
         except Exception:
             pass
-    webview.start(ready, (win,), private_mode=False, http_server=True, http_port=PORT)
+    kw = {}
+    try:
+        import plat
+        if plat.IS_WIN:
+            ver = (HERE / "VERSION").read_text().strip() if (HERE / "VERSION").exists() else "dev"
+            kw["storage_path"] = plat.webview_storage(ver, "webview-subs")
+    except Exception:
+        kw = {}
+    webview.start(ready, (win,), private_mode=False, http_server=True, http_port=PORT, **kw)
     import os
     os._exit(0)
 
