@@ -880,6 +880,38 @@ def phrase_segments(words, max_len=9.0):
     return out
 
 
+FILLERS_1 = {"ну", "типу", "коротше", "е", "ее", "еее", "ееее", "ем", "емм", "мм", "ммм", "хм", "значить", "блін"}
+FILLERS_2 = {("скажімо", "так"), ("в", "принципі"), ("як", "би"), ("так", "от"), ("от", "так"), ("ну", "от"),
+             ("ну", "типу"), ("так", "сказати")}
+
+
+def mark_fillers(words):
+    """Слова-паразити («ну», «типу», «скажімо так», «в принципі», «коротше», «еее»): позначаємо, щоб розмовне
+    відео їх вирізало. Лише там, де вони відокремлені (комою, паузою чи стоять на початку фрази) — «такого типу»
+    чи «ну а що» в середині думки не чіпаємо. Повертає вирізані."""
+    ws = [w for w in words if str(w.get("word", "")).strip()]
+    nw = [_norm_word(w["word"]) for w in ws]
+    raw = [str(w["word"]).strip() for w in ws]
+    out = []
+
+    def isolated(i, j):          # слова ws[i..j]
+        before = i == 0 or raw[i - 1][-1:] in ",.!?…;:" or ws[i]["start"] - word_end(ws[i - 1]) > 0.25
+        after = j == len(ws) - 1 or raw[j][-1:] in ",.!?…;:" or ws[j + 1]["start"] - word_end(ws[j]) > 0.25
+        return before and after or (before and raw[j][-1:] == ",")
+    i = 0
+    while i < len(ws):
+        if i + 1 < len(ws) and (nw[i], nw[i + 1]) in FILLERS_2 and isolated(i, i + 1):
+            ws[i]["filler"] = ws[i + 1]["filler"] = True
+            out.append(raw[i] + " " + raw[i + 1])
+            i += 2
+            continue
+        if nw[i] in FILLERS_1 and isolated(i, i):
+            ws[i]["filler"] = True
+            out.append(raw[i])
+        i += 1
+    return out
+
+
 def talk_sentences(segs, words):
     """Розмовне відео: шматок не може починатися чи закінчуватися посеред речення. Межі розширюються до
     найближчих розділових знаків (до 6 с), шматки, що після цього перекрились, зливаються."""
@@ -1116,6 +1148,7 @@ TALK_RULES = """РОЗМОВНЕ ВІДЕО (головне правило ць�
 - кожен ролик — ЗАКІНЧЕНА думка: має початок і кінець, глядач розуміє, про що мова, без контексту;
 - шматки йдуть У ТОМУ ПОРЯДКУ, у якому автор це сказав (програма сама відсортує); лише ПЕРШИМ шматком можна
   поставити найсильнішу закінчену фразу з будь-якого місця як зачіпку — і далі думка з початку;
+- привітання й представлення на початку («Привіт!», «Мене звати…») — це не фальстарт, лишай їх;
 - ріж тільки на межах фраз зі списку; не обривай речення; не склеюй шматки так, що змінюється сенс;
 - НІКОЛИ не викидай частину речення: підмет, присудок, заперечення («не»), «я зробив», «тому що» — без них
   сенс змінюється. Пауза чи запинка посеред речення — не привід його різати: tighten сам прибере паузу;
@@ -1298,9 +1331,32 @@ def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_video
 
 def tighten(seg, words, max_gap=0.45, pad=0.08, lead=0.18):
     s, e = seg["start"], seg["end"]
-    inside = [w for w in words if w["start"] >= s - 0.2 and w["start"] < e - 0.05]
+    allw = [w for w in words if w["start"] >= s - 0.2 and w["start"] < e - 0.05]
+    inside = [w for w in allw if not w.get("filler")]
     if not inside:
-        return [seg]
+        return [seg] if not allw else []
+    if len(inside) < len(allw):
+        # вирізані слова-паразити — примусова склейка: група рветься там, де стояло зайве слово
+        cut = [(w["start"], word_end(w)) for w in allw if w.get("filler")]
+        res = []
+        grp = []
+        for w in inside:
+            if grp and any(word_end(grp[-1]) <= a + 0.01 and b <= w["start"] + 0.01 for a, b in cut):
+                res.append(grp)
+                grp = []
+            grp.append(w)
+        if grp:
+            res.append(grp)
+        if len(res) > 1:
+            out = []
+            for g in res:
+                a0 = max(s - lead, g[0]["start"] - lead, 0.0)
+                f_before = [b for a, b in cut if b <= g[0]["start"] + 0.01]
+                if f_before:
+                    a0 = max(a0, max(f_before) + 0.02)
+                sub = dict(seg, start=a0, end=min(e, word_end(g[-1]) + pad))
+                out += tighten(sub, g, max_gap, pad, lead=min(lead, g[0]["start"] - a0))
+            return out
     # кінець слова — реальний (не розтягнутий Whisper на кашель/повтор), інакше паузи й «сміття» лишались
     groups, cur = [], [inside[0]["start"], word_end(inside[0])]
     for w in inside[1:]:
@@ -1613,7 +1669,7 @@ def clean_segments(raw, job, data, used, beat_from=0, beat_to=None):
         if it.pop("tighten", False) and data[it["source"]]["words"]:
             talk = bool(job.get("settings", {}).get("talk_mode"))
             pieces = [dict(p, start=round(p["start"], 3), end=round(p["end"], 3))
-                      for p in tighten(it, data[it["source"]]["words"], max_gap=0.7 if talk else 0.45)
+                      for p in tighten(it, data[it["source"]]["words"], max_gap=0.55 if talk else 0.45)
                       if p["end"] - p["start"] >= 0.2]
             if len(pieces) > 1 and it.get("zoom_end") is not None:
                 # наїзд іде крізь усі мікросклейки одного шматка, а не починається заново на кожній («смикання»)
@@ -1926,6 +1982,13 @@ def clean_plan(plan, job, data, prev_videos=None):
     except Exception as e:      # noqa: BLE001
         _log(f"Різні ролики: {e!r}")
     talk = bool(s.get("talk_mode")) and not job.get("music_info")
+    if talk and s.get("talk_tight", True):
+        for sid, d in (data or {}).items():
+            if d.get("words") and not d.get("_fill"):
+                d["_fill"] = True
+                got = mark_fillers(d["words"])
+                if got:
+                    _log("Розмовне відео: слова-паразити до вирізання (джерело %s): %s" % (sid, ", ".join(got)[:400]))
     for n, v in enumerate(plan.get("videos", [])):
         if talk:
             v["segments"] = talk_order(v.get("segments", []), s)
@@ -2750,9 +2813,9 @@ def caption_chunks(segs, data, offset, n=3):
     mapped, pos = [], offset
     for sg in segs:
         for w in data[sg["source"]]["words"]:
-            if w["start"] >= sg["start"] and w["end"] <= sg["end"] + 0.05:
-                mapped.append({"start": pos + w["start"] - sg["start"],
-                               "end": pos + min(w["end"], sg["end"]) - sg["start"],
+            if w["start"] >= sg["start"] - 0.02 and word_end(w) <= sg["end"] + 0.05 and not w.get("filler"):
+                mapped.append({"start": pos + max(0.0, w["start"] - sg["start"]),
+                               "end": pos + min(word_end(w), sg["end"]) - sg["start"],
                                "word": w["word"]})
         pos += sg["end"] - sg["start"]
     chunks, cur = [], []
@@ -2955,6 +3018,9 @@ class Job:
                                 f"Слухаю слова · відео {k} з {n}", file=name)
                 segs, words = window_words(*tr.run(src["path"], lp, self.check), src)
             data[src["id"]] = {"segs": segs, "words": words, "energy": []}
+            if words:
+                _tblock("СЛОВА WHISPER · джерело %s «%s»" % (src["id"], src["name"]),
+                        "\n".join("%.2f\t%.2f\t%s" % (w["start"], w["end"], w["word"]) for w in words), 200000)
             done_sec += src["duration"]
 
         done_sec = 0.0

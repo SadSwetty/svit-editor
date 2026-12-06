@@ -416,7 +416,7 @@ def report(title, error="", details="", extra=None, open_it=True):
     if dv:
         parts += ["", "--- ЖУРНАЛ DAVINCI (%s) ---" % dv.name, _tail(dv, 700)]
     if tpath:
-        bl = _last_blocks(tpath, ("СЛОВА ПІСНІ: вхід", "СЛОВА ПІСНІ: результат", "ВІДПОВІДЬ CLAUDE"))
+        bl = _last_blocks(tpath, ("СЛОВА ПІСНІ: вхід", "СЛОВА ПІСНІ: результат", "СЛОВА WHISPER", "ВІДПОВІДЬ CLAUDE"))
         if bl:
             parts += ["", "--- ОСТАННІ СЛОВА ПІСНІ Й ВІДПОВІДЬ CLAUDE (з детального журналу) ---", bl]
         parts += ["", "--- ДЕТАЛЬНИЙ ЖУРНАЛ ВІКНА (%s, останні 1500 рядків; повний файл — у папці журналів) ---"
