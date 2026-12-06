@@ -544,6 +544,28 @@ def visual_groups_text(job):
     return "; ".join("група %d: №%s" % (g, ", №".join(str(x) for x in sorted(m))) for g, m in sorted(by.items()))
 
 
+_SEEN = {"dir": None}
+
+
+def _save_seen(sid, k, jpg):
+    """Кадри, які бачив Claude, — у папку журналів (frames_<час>/), щоб їх було видно в «Надіслати розробнику».
+    Тримаємо лише кадри останнього монтажу."""
+    try:
+        import svlog
+        import shutil
+        if _SEEN["dir"] is None or not _SEEN["dir"].exists():
+            for old in svlog.LOG_DIR.glob("frames_*"):
+                shutil.rmtree(str(old), ignore_errors=True)
+            _SEEN["dir"] = svlog.LOG_DIR / ("frames_" + time.strftime("%Y%m%d_%H%M%S"))
+            _SEEN["dir"].mkdir(parents=True, exist_ok=True)
+        if isinstance(jpg, (bytes, bytearray)):
+            (_SEEN["dir"] / ("src%s_%02d.jpg" % (sid, k))).write_bytes(jpg)
+        else:
+            shutil.copy(str(jpg), str(_SEEN["dir"] / ("src%s_%02d.jpg" % (sid, k))))
+    except Exception:
+        pass
+
+
 def contact_sheet(items):
     """До 4 кадрів в одному зображенні 2×2 з підписом часу — більше кадрів для Claude без перевищення лімітів."""
     from PIL import Image, ImageDraw
@@ -826,7 +848,7 @@ def soundtrack_text(job):
 def word_end(w):
     """Реальний кінець слова: Whisper інколи «розтягує» слово на паузу, кашель чи невдалий дубль після нього."""
     t = str(w.get("word", "")).strip()
-    return min(float(w["end"]), float(w["start"]) + 0.25 + 0.09 * max(1, len(t)))
+    return min(float(w["end"]), float(w["start"]) + max(0.5, 0.25 + 0.09 * max(1, len(t))))
 
 
 def phrase_segments(words, max_len=9.0):
@@ -894,7 +916,7 @@ def talk_sentences(segs, words):
 def snap_words(st, en, words, sdur):
     """Межі шматка — не посеред слова: слово, яке перетинає межу, лишається там, де його більша частина."""
     for w in words or []:
-        a, b = w["start"], w["end"]
+        a, b = w["start"], word_end(w)        # розтягнуте Whisper слово не «відрізає» кінець фрази
         if a < st < b:
             st = a - 0.12 if (b - st) > (st - a) else b
         if a < en < b:
@@ -1174,6 +1196,9 @@ def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_video
         f"- переходи: {tr_text(s)}",
         f"- вінтаж / фактура (look): {look_text(s)}",
     ]
+    if s.get("frames"):
+        head += ["", "Додай у JSON верхнього рівня поле \"seen\": {\"<номер джерела>\": \"1–2 речення: що в кадрі — "
+                 "хто/що, де, план, світло, що відбувається\"} — для журналу автора, коротко."]
     if s.get("talk_mode"):
         head += ["", TALK_RULES + ("" if s.get("talk_hook", True) else
                                    "\n- зачіпку з середини не став: ролик іде від початку думки.")]
@@ -1210,7 +1235,9 @@ def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_video
             content.append({"type": "text", "text": f"Кадри джерела {src['id']} (зліва направо, згори вниз): "
                             + ", ".join(f"{k + 1}) {t:.1f} с" for k, (t, _) in enumerate(chunk))})
             try:
-                content.append(b64img(contact_sheet(chunk) if len(chunk) > 1 else chunk[0][1]))
+                sheet = contact_sheet(chunk) if len(chunk) > 1 else chunk[0][1]
+                content.append(b64img(sheet))
+                _save_seen(src["id"], i0 // 4, sheet)
             except Exception:
                 for _, jpg in chunk:
                     content.append(b64img(jpg))
@@ -1584,8 +1611,20 @@ def clean_segments(raw, job, data, used, beat_from=0, beat_to=None):
     out = []
     for it in segs:
         if it.pop("tighten", False) and data[it["source"]]["words"]:
+            talk = bool(job.get("settings", {}).get("talk_mode"))
             pieces = [dict(p, start=round(p["start"], 3), end=round(p["end"], 3))
-                      for p in tighten(it, data[it["source"]]["words"]) if p["end"] - p["start"] >= 0.2]
+                      for p in tighten(it, data[it["source"]]["words"], max_gap=0.7 if talk else 0.45)
+                      if p["end"] - p["start"] >= 0.2]
+            if len(pieces) > 1 and it.get("zoom_end") is not None:
+                # наїзд іде крізь усі мікросклейки одного шматка, а не починається заново на кожній («смикання»)
+                z0, z1 = float(it.get("zoom", 1.0)), float(it["zoom_end"])
+                tot = sum(p["end"] - p["start"] for p in pieces) or 1.0
+                acc = 0.0
+                for p in pieces:
+                    d = p["end"] - p["start"]
+                    p["zoom"] = round(z0 + (z1 - z0) * acc / tot, 4)
+                    acc += d
+                    p["zoom_end"] = round(z0 + (z1 - z0) * acc / tot, 4)
             for p in pieces[1:]:
                 p.pop("tr", None)
                 p.pop("fx", None)
@@ -1858,9 +1897,10 @@ def talk_order(raw, s):
 
 
 def talk_punch(segs):
-    """Склейка «план сам із собою» (jump cut) у розмовному відео ховається зміною крупності: 1.0 ↔ ~1.25."""
+    """Склейка «план сам із собою» (jump cut) у розмовному відео ховається зміною крупності: 1.0 ↔ ~1.25.
+    Лише між різними думками (стрибок у джерелі > 1.5 с); мікросклейки, де вирізано паузу, — без зміни крупності."""
     for a, b in zip(segs, segs[1:]):
-        if a["source"] != b["source"]:
+        if a["source"] != b["source"] or float(b["start"]) - float(a["end"]) < 1.5:
             continue
         za, zb = float(a.get("zoom", 1.0)), float(b.get("zoom", 1.0))
         if abs(za - zb) < 0.12:
@@ -1877,6 +1917,9 @@ def clean_plan(plan, job, data, prev_videos=None):
         job["lyric_accents"] = [str(x).strip() for x in plan["lyric_accents"] if str(x).strip()][:6]
         _log("Сильні слова від Claude: " + ", ".join(job["lyric_accents"]))
     s = job.get("settings", {})
+    if isinstance(plan.get("seen"), dict):
+        for k, v in list(plan["seen"].items())[:40]:
+            _log("Claude бачить у джерелі %s: %s" % (k, str(v)[:300]))
     rot = plan_rotation(plan, job)
     try:
         diversify_videos(plan, job)
@@ -2889,6 +2932,7 @@ class Job:
         return out
 
     def run(self):
+        _SEEN["dir"] = None      # кадри цього монтажу — у нову папку журналів
         job, s = self.job, self.s
         cfg = load_cfg()
         _log(f"Глибина роздумів Claude: {set_effort(s)}")

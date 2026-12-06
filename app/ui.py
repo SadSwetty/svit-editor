@@ -1222,6 +1222,10 @@ class Api:
                 z.write(str(rp), "00_zvit.txt")
             for f in files:
                 z.write(str(f), "logs/" + f.name)
+            fr = sorted(svlog.LOG_DIR.glob("frames_*"), key=lambda q: q.stat().st_mtime)
+            if fr:                                  # кадри, які бачив Claude в останньому монтажі
+                for f in sorted(fr[-1].glob("*.jpg"))[:60]:
+                    z.write(str(f), "frames/" + f.name)
             try:
                 st = json.loads((HOME / "config.json").read_text(encoding="utf-8"))
                 for k in list(st):
