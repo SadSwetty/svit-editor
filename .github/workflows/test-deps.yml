@@ -7,6 +7,8 @@ on:
         description: "Моделі HF через кому (порожньо — лише пакети)"
         required: false
         default: ""
+permissions:
+  contents: write
 jobs:
   deps:
     runs-on: ubuntu-latest
@@ -29,5 +31,14 @@ jobs:
             python -c "from huggingface_hub import snapshot_download as s; print(s('$m', local_dir='out/models/'+'$m'.replace('/','__')))"
           done
           du -sh out/models/* || true
-      - uses: actions/upload-artifact@v4
-        with: { name: test-deps, path: out, retention-days: 3 }
+      - name: draft release (не публічний — лише для пісочниці розробника)
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release delete test-deps -R ${{ github.repository }} -y --cleanup-tag || true
+          tar -C out -cf whl.tar whl $( [ -d out/src ] && echo src )
+          files="whl.tar"
+          if [ -d out/models ]; then
+            for d in out/models/*; do n=$(basename $d); tar -C out/models -cf "m_$n.tar" "$n"; split -b 1900m "m_$n.tar" "m_$n.tar.part"; rm "m_$n.tar"; done
+            files="$files $(ls m_*.part*)"
+          fi
+          gh release create test-deps -R ${{ github.repository }} --draft --title "test-deps (пісочниця)" --notes "Тимчасово" $files
