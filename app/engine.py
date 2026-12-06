@@ -823,29 +823,65 @@ def soundtrack_text(job):
     )
 
 
-def phrase_segments(words, max_len=5.0, gap=0.3):
-    """Фрази для Claude за словами Whisper: межа — пауза ≥ gap, кінець речення/коми, або фраза задовга.
-    Whisper сам дає шматки по 20+ секунд — по них Claude різав посеред речень і слів."""
-    out, cur = [], None
+def phrase_segments(words, max_len=9.0):
+    """Фрази для Claude за словами Whisper — по РЕЧЕННЯХ: межа там, де кінець речення, кома з паузою, або довга
+    пауза (≥1.5 с). Пауза посеред речення («я зробив … свого монтажера») фразу не рве — інакше Claude бачив
+    «обірване» і викидав шматок речення, змінюючи сенс."""
+    out, cur, last = [], None, None
     for w0 in words or []:
         t = str(w0.get("word", "")).strip()
         if not t:
             continue
-        # Whisper інколи «розтягує» слово на всю паузу після нього — для меж фраз беремо реальну довжину
         w = {"start": w0["start"], "end": min(w0["end"], w0["start"] + 0.25 + 0.09 * len(t))}
-        if cur and (w["start"] - cur["end"] >= gap or cur["end"] - cur["start"] >= max_len):
-            out.append(cur)
-            cur = None
+        if cur:
+            gap = w["start"] - cur["end"]
+            if gap >= 1.5 or (gap >= 0.3 and last[-1:] == ",") or cur["end"] - cur["start"] >= max_len:
+                out.append(cur)
+                cur = None
         if cur is None:
             cur = {"start": w["start"], "end": w["end"], "text": t}
         else:
             cur["end"] = w["end"]
             cur["text"] += " " + t
-        if t[-1:] in ".!?;:…" or (t[-1:] == "," and cur["end"] - cur["start"] >= 0.9):
+        last = t
+        if t[-1:] in ".!?;:…":
             out.append(cur)
             cur = None
     if cur:
         out.append(cur)
+    return out
+
+
+def talk_sentences(segs, words):
+    """Розмовне відео: шматок не може починатися чи закінчуватися посеред речення. Межі розширюються до
+    найближчих розділових знаків (до 6 с), шматки, що після цього перекрились, зливаються."""
+    if not words:
+        return segs
+    ws = [w for w in words if str(w.get("word", "")).strip()]
+    end_p = lambda w: str(w["word"]).strip()[-1:] in ".!?…,;:"
+    out = []
+    for x in segs:
+        st, en = float(x["start"]), float(x["end"])
+        idx = [i for i, w in enumerate(ws) if w["end"] > st + 0.05 and w["start"] < en - 0.05]
+        if idx:
+            i0, i1 = idx[0], idx[-1]
+            while i0 > 0 and not end_p(ws[i0 - 1]) and st - ws[i0 - 1]["start"] < 6.0 \
+                    and ws[i0]["start"] - ws[i0 - 1]["end"] < 4.0:
+                i0 -= 1
+            while i1 < len(ws) - 1 and not end_p(ws[i1]) and ws[i1 + 1]["end"] - en < 6.0 \
+                    and ws[i1 + 1]["start"] - ws[i1]["end"] < 4.0:
+                i1 += 1
+            nst, nen = min(st, ws[i0]["start"] - 0.05), max(en, ws[i1]["end"] + 0.08)
+            if st - nst > 0.3 or nen - en > 0.3:
+                _log("Розмовне відео: шматок %.1f–%.1f → %.1f–%.1f, щоб речення було цілим (%s)" % (
+                    st, en, nst, nen, " ".join(str(w["word"]).strip() for w in ws[i0:i1 + 1])[:90]))
+            x = dict(x, start=round(max(0.0, nst), 3), end=round(nen, 3))
+        if out and out[-1]["source"] == x["source"] and x["start"] < out[-1]["end"] + 0.05 \
+                and x["end"] > out[-1]["start"]:
+            out[-1]["end"] = max(out[-1]["end"], x["end"])
+            out[-1]["start"] = min(out[-1]["start"], x["start"])
+            continue
+        out.append(x)
     return out
 
 
@@ -1053,6 +1089,8 @@ TALK_RULES = """РОЗМОВНЕ ВІДЕО (головне правило ць�
 - шматки йдуть У ТОМУ ПОРЯДКУ, у якому автор це сказав (програма сама відсортує); лише ПЕРШИМ шматком можна
   поставити найсильнішу закінчену фразу з будь-якого місця як зачіпку — і далі думка з початку;
 - ріж тільки на межах фраз зі списку; не обривай речення; не склеюй шматки так, що змінюється сенс;
+- НІКОЛИ не викидай частину речення: підмет, присудок, заперечення («не»), «я зробив», «тому що» — без них
+  сенс змінюється. Пауза чи запинка посеред речення — не привід його різати: tighten сам прибере паузу;
 - прибирай повтори, фальстарти, «ееее», довгі паузи (tighten: true на кожному шматку);
 - якщо роликів більше, ніж закінчених думок у матеріалі, — зроби менше роликів, а не повтори тих самих фраз;
 - жодних переходів, ефектів, «кліпового» нелінійного монтажу; кадрування — середній / крупний план на обличчі
@@ -1840,6 +1878,25 @@ def clean_plan(plan, job, data, prev_videos=None):
     for n, v in enumerate(plan.get("videos", [])):
         if talk:
             v["segments"] = talk_order(v.get("segments", []), s)
+            try:
+                byw = {}
+                for x in v["segments"]:
+                    byw.setdefault(int(_f(x.get("source"), 1)), []).append(x)
+                fixed = []
+                for x in v["segments"]:          # порядок лишаємо; розширюємо кожен у межах свого джерела
+                    sid = int(_f(x.get("source"), 1))
+                    fixed += talk_sentences([dict(x, source=sid, start=_f(x.get("start")), end=_f(x.get("end")))],
+                                            (data.get(sid) or {}).get("words"))
+                merged = []
+                for x in fixed:                  # сусідні шматки з одного джерела, що тепер стикуються, — один шматок
+                    if merged and merged[-1]["source"] == x["source"] and x["start"] < merged[-1]["end"] + 0.05 \
+                            and x["end"] > merged[-1]["start"]:
+                        merged[-1]["end"] = max(merged[-1]["end"], x["end"])
+                        continue
+                    merged.append(x)
+                v["segments"] = merged
+            except Exception as e:      # noqa: BLE001
+                _log(f"Розмовне відео: межі речень — {e!r}")
         segs = clean_segments(v.get("segments", []), job, data, used)
         if talk and segs and s.get("talk_punch", True):
             talk_punch(segs)
