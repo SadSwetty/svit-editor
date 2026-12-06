@@ -701,3 +701,63 @@ def preview(style, text, fmt, resolution="", bg_path=None, height=440):
 if __name__ == "__main__":
     st = json.loads(sys.argv[1]) if len(sys.argv) > 1 else {}
     render(sys.argv[2] if len(sys.argv) > 2 else "Привіт, світе", st, 1080, 1920).save("/tmp/t.png")
+
+
+# ------------------------------------------------------------------ емодзі біля акцентів
+EMOJI_FONTS = [("C:/Windows/Fonts/seguiemj.ttf", (109, 128, 96)),
+               ("/System/Library/Fonts/Apple Color Emoji.ttc", (160, 96, 64)),
+               ("/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf", (109,)),
+               ("/usr/share/fonts/noto/NotoColorEmoji.ttf", (109,))]
+
+
+def emoji_image(ch):
+    """Кольорове емодзі системним шрифтом (Windows — Segoe UI Emoji, Mac — Apple Color Emoji). None, якщо нема."""
+    from PIL import Image, ImageDraw, ImageFont
+    for path, sizes in EMOJI_FONTS:
+        if not Path(path).exists():
+            continue
+        for sz in sizes:
+            try:
+                f = ImageFont.truetype(path, sz)
+                box = ImageDraw.Draw(Image.new("RGBA", (4, 4))).textbbox((0, 0), ch, font=f, embedded_color=True)
+                w, h = box[2] - box[0], box[3] - box[1]
+                if w < 4 or h < 4:
+                    continue
+                im = Image.new("RGBA", (w + 8, h + 8), (0, 0, 0, 0))
+                ImageDraw.Draw(im).text((4 - box[0], 4 - box[1]), ch, font=f, embedded_color=True)
+                bb = im.getbbox()
+                if not bb or (im.getextrema()[3][1] == 0):
+                    continue
+                return im.crop(bb)
+            except Exception:
+                continue
+    return None
+
+
+def render_emojis(lines, style, W, H, out_dir):
+    """Емодзі над субтитром на час слова-акценту: прозора картинка на весь кадр (окрема доріжка)."""
+    out_dir = Path(out_dir)
+    st = dict(DEFAULT_STYLE, **(style or {}))
+    base = min(W, H)
+    px = max(10, int(base * (0.035 + 0.075 * float(st["size"]) / 100.0)))
+    res = []
+    for i, c in enumerate(lines, 1):
+        e = c.get("emoji")
+        if not e or c["end"] - c["start"] < 0.15:
+            continue
+        em = emoji_image(e)
+        if em is None:
+            continue
+        from PIL import Image
+        side = int(px * 1.6)
+        sc = side / float(max(em.size))
+        em = em.resize((max(1, int(em.size[0] * sc)), max(1, int(em.size[1] * sc))), Image.LANCZOS)
+        y_text = position_box(st.get("pos", "bottom"), W, H, int(px * 1.5))
+        y = y_text - em.size[1] - int(px * 0.35) if st.get("pos") != "top" else y_text + int(px * 1.9)
+        canvas = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        canvas.alpha_composite(em, ((W - em.size[0]) // 2, max(0, y)))
+        out_dir.mkdir(parents=True, exist_ok=True)
+        p = out_dir / ("svit_emoji_%s.png" % _letters(i))
+        canvas.save(p, optimize=True)
+        res.append({"start": round(c["start"], 3), "end": round(c["end"], 3), "text": e, "png": str(p)})
+    return res

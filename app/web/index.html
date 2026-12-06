@@ -323,9 +323,14 @@
         <div class="fld" style="margin:4px 0 12px"><label>Стиснути думку <span class="val" id="tcval"></span></label>
           <input type="range" id="tcond" min="0" max="100" step="10">
           <div class="scale"><span>як сказав</span><span>без повторів</span><span>коротка вижимка</span></div></div>
+        <div class="fld" style="margin:4px 0 12px"><label>Темп склейок <span class="val" id="tpval"></span></label>
+          <input type="range" id="tpace" min="0" max="100" step="10">
+          <div class="scale"><span>щільно</span><span>природно</span><span>з повітрям</span></div></div>
         <div class="sw" data-k="talk_tight"><div class="lb">Прибирати паузи й «ееее»<small>Вирізає мовчання між словами всередині фраз</small></div><div class="tog"></div></div>
         <div class="sw" data-k="talk_hook"><div class="lb">Почати з найсильнішої фрази<small>Перший шматок — зачіпка з будь-якого місця, далі думка по порядку</small></div><div class="tog"></div></div>
         <div class="sw" data-k="talk_accent"><div class="lb">Акценти в субтитрах<small>Ключові слова думки виходять окремо й більшими — як у CapCut</small></div><div class="tog"></div></div>
+        <div class="sw" data-k="talk_emoji"><div class="lb">Емодзі біля акцентів<small>Claude ставить до 3 доречних емодзі над ключовими словами</small></div><div class="tog"></div></div>
+        <div class="sw" data-k="talk_bleep"><div class="lb">Запікувати мат<small>Лайка звучить як «пі-ік», у субтитрах — «б###». TikTok менше ріже охоплення</small></div><div class="tog"></div></div>
         <div class="sw" data-k="talk_punch"><div class="lb">Наближення на склейках<small>Середній ↔ крупний план, щоб сховати стрибок, коли ріжеться один кадр</small></div><div class="tog"></div></div>
         <div class="sw" data-k="subtitles"><div class="lb">Субтитри<small>Розпізнана мова — стилем з вкладки «Текст»</small></div><div class="tog"></div></div>
         <div class="sw" data-k="transcribe"><div class="lb">Слухати слова<small>Без цього розмовне відео не змонтувати</small></div><div class="tog"></div></div>
@@ -543,7 +548,7 @@ const STEPS = [["listen","Слухаю слова"],["sound","Шукаю най�
 const DEFAULT_ST = {prompt:"",source_mode:"selected",num:"",len:0,format:"9:16",layout:"one",subtitles:true,
       auto_render:false,transcribe:true,frames:true,language:"",whisper_model:"medium",model:"claude-sonnet-5-5",
       fps:"30",pace:"normal",zoom_crop:true,zoom_dynamic:true,zoom_strength:35,adv_open:false,adv_tab:"frame",
-      music_on:false,music:null,fx_on:true,fx_allowed:["shake","flash","blur_in","glow"],fx_strength:50,abstract:25,look:"none",look_strength:60,tr_on:true,tr_allowed:["zoom","whip","dip","glitch"],ov_blur:false,ov_blur_strength:30,ov_hal:false,ov_hal_strength:40,tr_speed:60,auto_tone:true,auto_tone_strength:70,lyrics:"",lyrics_upper:false,text_mode:"svit",text_style:{font:"",size:50,color:"#FFFFFF",outline:0,shadow:40,glow:0,halation:0,pos:"bottom",anim:"fade",anim_strength:50,anim_smooth:50,rap:0,accent:"#E0352B",text_fx:"none",text_fx_k:60},dur_mode:"auto",dur_custom:20,song_sync:true,beta_updates:false,cinematic:false,cinematic_level:60,take_sync:true,match_exposure:false,adjust_fx:false,story_on:false,story_arc:"auto",story_idea:"",story_weight:70,story_whole:true,story_voice:true,music_more:[],music_multi:false,music_all:true,music_detect:true,res:"hd",upscale:false,denoise:"",music_vol:80,font_filter:"all",cut_bad:true,think_deep:false,lyrics_half:true,lyrics_punch:true,text_dyn_color:false,talk_mode:false,talk_tight:true,talk_hook:true,talk_punch:true,talk_condense:30,talk_accent:true};
+      music_on:false,music:null,fx_on:true,fx_allowed:["shake","flash","blur_in","glow"],fx_strength:50,abstract:25,look:"none",look_strength:60,tr_on:true,tr_allowed:["zoom","whip","dip","glitch"],ov_blur:false,ov_blur_strength:30,ov_hal:false,ov_hal_strength:40,tr_speed:60,auto_tone:true,auto_tone_strength:70,lyrics:"",lyrics_upper:false,text_mode:"svit",text_style:{font:"",size:50,color:"#FFFFFF",outline:0,shadow:40,glow:0,halation:0,pos:"bottom",anim:"fade",anim_strength:50,anim_smooth:50,rap:0,accent:"#E0352B",text_fx:"none",text_fx_k:60},dur_mode:"auto",dur_custom:20,song_sync:true,beta_updates:false,cinematic:false,cinematic_level:60,take_sync:true,match_exposure:false,adjust_fx:false,story_on:false,story_arc:"auto",story_idea:"",story_weight:70,story_whole:true,story_voice:true,music_more:[],music_multi:false,music_all:true,music_detect:true,res:"hd",upscale:false,denoise:"",music_vol:80,font_filter:"all",cut_bad:true,think_deep:false,lyrics_half:true,lyrics_punch:true,text_dyn_color:false,talk_mode:false,talk_tight:true,talk_hook:true,talk_punch:true,talk_condense:30,talk_accent:true,talk_pace:40,talk_emoji:true,talk_bleep:false};
 // «Скинути налаштування»: усе додаткове вимкнено, щоб нічого не витратити випадково.
 // Лишаються тільки кадри для Claude (без них він монтує наосліп) і кадрування під формат (безкоштовне).
 const OFF_ST = {subtitles:false,transcribe:false,fx_on:false,fx_allowed:[],tr_on:false,tr_allowed:[],zoom_dynamic:false,
@@ -690,6 +695,7 @@ const SV = {
     });
     $("#zstr").addEventListener("input",e=>{this.st.zoom_strength=+e.target.value; this.paint(); this.save()});
     $("#tcond").addEventListener("input",e=>{this.st.talk_condense=+e.target.value; this.paint(); this.save()});
+    $("#tpace").addEventListener("input",e=>{this.st.talk_pace=+e.target.value; this.paint(); this.save()});
     $("#fxstr").addEventListener("input",e=>{this.st.fx_strength=+e.target.value; this.paint(); this.save()});
     $("#zstr2").addEventListener("input",e=>{this.st.zoom_strength=+e.target.value; this.paint(); this.save()});
     $$("#stylebox input[data-st]").forEach(r=>{
@@ -760,6 +766,8 @@ const SV = {
     const z=$("#zstr"); z.value=s.zoom_strength; z.style.setProperty("--p",s.zoom_strength+"%");
     const tc=$("#tcond"); if(tc){ const v=s.talk_condense==null?30:s.talk_condense; tc.value=v; tc.style.setProperty("--p",v+"%");
       $("#tcval").textContent = v<15?"як сказав":v<45?"без повторів":v<75?"стисло":"вижимка" }
+    const tp=$("#tpace"); if(tp){ const v=s.talk_pace==null?40:s.talk_pace; tp.value=v; tp.style.setProperty("--p",v+"%");
+      $("#tpval").textContent = v<25?"щільно":v<65?"природно":"з повітрям" }
     $("#zval").textContent = "до ±" + Math.round(motionMax(s.zoom_strength)*100) + "%";
     $("#zoomopts").classList.toggle("off",!s.zoom_dynamic);
     $$(".fxcard[data-fx]").forEach(c=>c.classList.toggle("on",(s.fx_allowed||[]).includes(c.dataset.fx)));
@@ -1104,7 +1112,7 @@ const SV = {
       this.styleInit(r);
       $("#editchips").innerHTML = EDIT_CHIPS.map((c,i)=>`<span class="chip" onclick="SV.editChip(${i})">${c}</span>`).join("");
       $("#dones").innerHTML = "Витрачено " + coin(15) + " <b>" + money(r.cost) + "</b> · цього місяця " + money(r.month_total) + (ver>1 ? " · нова версія таймлайну вже в DaVinci" : " · таймлайн уже в DaVinci");
-      $("#vids").innerHTML = r.videos.map((v,i)=>`<div class="vid" style="animation-delay:${.1+i*.06}s"><div class="n">${i+1}</div><div><div class="t noi">${esc(v.title)}</div><div class="w noi">${esc(v.why||"")}</div>${(v.soundtrack||[]).length?`<div class="w noi stline">♪ ${v.soundtrack.map(q=>tfmt(q.at)+" "+esc(q.name.replace(/\.[^.]+$/,""))).join(" → ")}</div>`:""}</div><div class="d">${dur(v.duration)}</div></div>`).join("");
+      $("#vids").innerHTML = r.videos.map((v,i)=>`<div class="vid" style="animation-delay:${.1+i*.06}s"><div class="n">${i+1}</div><div><div class="t noi">${esc(v.title)}${v.score!=null?` <span class="score" title="${esc(v.score_why||"")}">${v.score}/99</span>`:""}</div><div class="w noi">${esc(v.why||"")}</div>${(v.soundtrack||[]).length?`<div class="w noi stline">♪ ${v.soundtrack.map(q=>tfmt(q.at)+" "+esc(q.name.replace(/\.[^.]+$/,""))).join(" → ")}</div>`:""}</div><div class="d">${dur(v.duration)}</div></div>`).join("");
       const nt=[r.notes?I18N.t("Коментар монтажера: ")+r.notes:"", I18N.t(r.fusion_line||"")].filter(Boolean).join("\n\n");
       if(nt){ $("#note").style.display="block"; $("#note").textContent=nt } else $("#note").style.display="none";
       $("#spend").innerHTML=coin(16)+" "+money(r.month_total);

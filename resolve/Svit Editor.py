@@ -63,7 +63,7 @@ try:
     BRIDGE_VERSION = (HOME / "VERSION").read_text().strip()
 except Exception:
     BRIDGE_VERSION = "?"
-BRIDGE_REV = 42      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
+BRIDGE_REV = 43      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
 SCRIPT_PATH = SCRIPTS_DIR / "Svit Editor.py"
 LOG_PATH = LOG_DIR / ("davinci_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
 SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "4:3": (1440, 1080),
@@ -1945,6 +1945,49 @@ def place_song(sess, mp, tl, mus, start):
                           "recordFrame": start}])
 
 
+CUT_COLORS = {"pause": "Yellow", "filler": "Yellow", "phrase": "Red", "move": "Purple"}
+
+
+def cut_marks(tl, vi, metas):
+    """Як у Gling: на кожній склейці — позначка, що саме вирізано (пауза, «ееее», фраза-дубль). Кліп має «ручки»
+    у джерелі, тож повернути вирізане — просто потягнути його край."""
+    n, t0 = 0, tl.GetStartFrame()
+    for ti, (src, sg) in zip(vi, metas):
+        c = sg.get("cut")
+        if not c:
+            continue
+        try:
+            if tl.AddMarker(int(ti.GetStart()) - t0, CUT_COLORS.get(c.get("kind"), "Yellow"),
+                            str(c.get("name", "✂"))[:60], str(c.get("note", "")), 1):
+                n += 1
+        except Exception:
+            pass
+    if n:
+        L("  позначок вирізаного: %d" % n)
+
+
+def place_bleeps(sess, mp, tl, vi, metas):
+    jobs = [(ti, sg) for ti, (src, sg) in zip(vi, metas) if sg.get("mute") and sg.get("bleep_wav")]
+    if not jobs:
+        return
+    bl = find_or_import(sess, jobs[0][1]["bleep_wav"])
+    if bl is None:
+        L("  «пі-ік»: файл звуку не імпортувався")
+        return
+    try:
+        bfps = float(str(bl.GetClipProperty("FPS") or "").split()[0])
+    except Exception:
+        bfps = timeline_fps(tl)
+    ok = 0
+    for ti, sg in jobs:
+        n = max(1, int(ti.GetEnd()) - int(ti.GetStart()))
+        k = bfps / timeline_fps(tl)
+        res = mp.AppendToTimeline([{"mediaPoolItem": bl, "mediaType": 2, "trackIndex": 1, "startFrame": 0,
+                                    "endFrame": max(1, int(round(n * k))) - 1, "recordFrame": int(ti.GetStart())}]) or []
+        ok += 1 if res else 0
+    L("  запікано слів: %d з %d" % (ok, len(jobs)))
+
+
 def append_video(mp, tl, video, by_id, size, sess=None, at=None, fx_strength=0.5, stats=None, look_strength=0.6,
                  defer_song=None, overlay=None, tone=None, speed=0.6):
     """Кладе шматки ролика встик: перший — у задану позицію, решта — один за одним у кінець таймлайну.
@@ -1961,6 +2004,8 @@ def append_video(mp, tl, video, by_id, size, sess=None, at=None, fx_strength=0.5
         info = {"mediaPoolItem": src["item"], "startFrame": sf, "endFrame": ef, "trackIndex": 1}
         if mus and not sg.get("voice"):
             info["mediaType"] = 1   # тільки картинка — звучить трек (а де говорять — лишаємо їхній звук)
+        if sg.get("mute"):
+            info["mediaType"] = 1   # запікане слово: картинка без звуку, звук — «пі-ік» нижче
         infos.append(info)
         metas.append((src, sg))
     if not infos:
@@ -1979,6 +2024,14 @@ def append_video(mp, tl, video, by_id, size, sess=None, at=None, fx_strength=0.5
       (video.get("title", ""), len(infos), len(items), len(vi), start, end_frame, gaps))
     if len(vi) < len(infos):
         L("  УВАГА: DaVinci додав менше шматків, ніж у плані")
+    try:
+        cut_marks(tl, vi, metas)
+    except Exception as e:
+        L("  позначки вирізаного: %s" % e)
+    try:
+        place_bleeps(sess, mp, tl, vi, metas)
+    except Exception as e:
+        L("  «пі-ік»: %s" % e)
     rotated = []
     for ti, (src, sg) in zip(vi, metas):
         r0 = sg.get("rot")
@@ -3092,6 +3145,17 @@ def place_text(sess, mp, tl, items, anim, tpl=None, track=None):
                                                       " (редагований Text+ — правиться у Fusion)" if items[0].get("tp") else ""))
 
 
+def place_emoji(sess, mp, tl, items, anim):
+    """Емодзі над словами-акцентами — окремою доріжкою картинок (поява «поп», без текст-ефектів)."""
+    if not items:
+        return
+    try:
+        a = dict(anim or {}, anim="pop" if (anim or {}).get("anim") not in (None, "none") else "fade", text_fx="none")
+        place_text(sess, mp, tl, items, a)
+    except Exception as e:
+        L("Емодзі: %s" % e)
+
+
 def style_params(data, plan):
     """Параметри вигляду з налаштувань (спільні для монтажу, «Вигляду» після монтажу і «Мого таймлайну»)."""
     fxs = float(data.get("fx_strength", 0.5))
@@ -3838,7 +3902,8 @@ def build(sess, data):
             pos = b + gap
             name = ("%02d %s" % (i, v["title"]))[:60]
             try:
-                tl.AddMarker(a - tl.GetStartFrame(), "Blue", name, v.get("why", ""), 1)
+                tl.AddMarker(a - tl.GetStartFrame(), "Blue", (name + (" · %d/99" % v["score"] if "score" in v else ""))[:60],
+                             v.get("why", "") + ("\nОцінка: " + v.get("score_why", "") if v.get("score_why") else ""), 1)
             except Exception:
                 pass
             ranges.append((name, tl, a, b - 1))
@@ -3846,6 +3911,7 @@ def build(sess, data):
             place_song(sess, mp, tl, mus, st)
         add_subs(mp, plan.get("srt_all"), tl)
         place_text(sess, mp, tl, plan.get("text_all"), plan.get("text_anim"), TPL[0])
+        place_emoji(sess, mp, tl, plan.get("emoji_all"), plan.get("text_anim"))
     else:
         for i, v in enumerate(videos, 1):
             sess.status(0.1 + 0.8 * (i - 1) / len(videos), "Монтую ролик %d з %d" % (i, len(videos)))
@@ -3861,11 +3927,13 @@ def build(sess, data):
             a, b = append_video(mp, tl, v, by_id, size, sess, at=tl.GetStartFrame(), fx_strength=fxs, stats=stats,
                                 look_strength=lks, overlay=ov, tone=tone, speed=spd)
             try:
-                tl.AddMarker(0, "Blue", "Чому це спрацює", v.get("why", ""), 1)
+                tl.AddMarker(0, "Blue", "Чому це спрацює" + (" · оцінка %d/99" % v["score"] if "score" in v else ""),
+                             v.get("why", "") + ("\nОцінка: " + v.get("score_why", "") if v.get("score_why") else ""), 1)
             except Exception:
                 pass
             add_subs(mp, v.get("srt"), tl)
             place_text(sess, mp, tl, v.get("text"), plan.get("text_anim"), TPL[0])
+            place_emoji(sess, mp, tl, v.get("emoji"), plan.get("text_anim"))
             ranges.append((name, tl, a, b - 1))
 
     if data.get("auto_render") and ranges:

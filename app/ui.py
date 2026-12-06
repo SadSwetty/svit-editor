@@ -144,7 +144,7 @@ def web_root():
         return src
 UPDATE_REPO = "SadSwetty/svit-editor"   # GitHub: власник/репозиторій, звідки брати оновлення
 RESTART_CODE = 75
-BRIDGE_REV = 42        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
+BRIDGE_REV = 43        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
 URLS = {"keys": "https://platform.claude.com/settings/keys",
         "billing": "https://platform.claude.com/settings/billing",
         "usage": "https://platform.claude.com/usage"}
@@ -1406,6 +1406,9 @@ class Api:
                     "talk_punch": bool(st.get("talk_punch", True)),
                     "talk_condense": int(st.get("talk_condense", 30) or 0),
                     "talk_accent": bool(st.get("talk_accent", True)),
+                    "talk_pace": int(st.get("talk_pace", 40) if st.get("talk_pace") is not None else 40),
+                    "talk_emoji": bool(st.get("talk_emoji", True)),
+                    "talk_bleep": bool(st.get("talk_bleep", False)),
                 },
             }
             if job["settings"]["talk_mode"]:      # розмовне відео: монтаж за змістом, без «кліпових» прийомів

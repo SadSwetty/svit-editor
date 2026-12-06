@@ -429,24 +429,77 @@ def quiet_spans(a, rate, step=0.02, min_len=0.55, w0=0.0):
     return out
 
 
-def talk_pieces(seg, words, quiet, pad=0.1):
+import re as _re
+PROFANITY = _re.compile(
+    r"(ху[йяєїюе]|нахуй|хулі|пізд|пизд|^(за|від|на|по|у|з|ви|до|роз|при|об|пере|недо|від)?(є|е|ї|йо|ё)б(а|у|л|н|и|ат)|"
+    r"^бля(дь|ть)?$|^бляд|^сук(а|и|у|ою|ам)$|мудак|мудил|залуп|підор|підар|пидор|пидар|гандон|"
+    r"fuck|shit|bitch)", _re.I)
+
+
+def is_profane(word):
+    w = _re.sub(r"[^\w']", "", str(word).lower().replace("’", "'"))
+    return bool(w) and bool(PROFANITY.search(w))
+
+
+def mask_word(word):
+    """«Запікане» слово в субтитрах: перша літера + ###, розділові знаки лишаються."""
+    m = _re.match(r"^(\W*)(\w)(\w*)(\W*)$", str(word))
+    return (m.group(1) + m.group(2) + "#" * max(2, len(m.group(3))) + m.group(4)) if m else "###"
+
+
+def talk_pieces(seg, words, quiet, pad=0.2, bleep=False):
     """Розмовне відео: шматок мінус (тиша ≥ 0,55 с за звуком) мінус (слова-паразити). Слова Whisper тут потрібні
-    лише для паразитів — межі мови беруться зі звуку, тому склади не обрізаються."""
+    лише для паразитів — межі мови беруться зі звуку, тому склади не обрізаються. pad — запас «повітря» біля
+    мови, як --margin в auto-editor. Кожен шматок після вирізаного знає, що вирізано (позначки на таймлайні);
+    з bleep лайка стає окремим шматком без звуку (програма підкладе «пі-ік»)."""
     s, e = float(seg["start"]), float(seg["end"])
-    cuts = [(max(s, a + pad), min(e, b - pad)) for a, b in quiet if b > s and a < e]
+    cuts = [(max(s, a + pad), min(e, b - pad), "пауза %.1f с" % (b - a), "") for a, b in quiet if b > s and a < e]
     for w in words or []:
         if w.get("filler") and w["start"] >= s - 0.05 and w["start"] < e:
             a, b = w["start"] - 0.03, word_end(w) + 0.03
-            cuts.append((max(s, a), min(e, b)))
-    cuts = sorted((a, b) for a, b in cuts if b - a > 0.05)
-    out, cur = [], s
-    for a, b in cuts:
+            cuts.append((max(s, a), min(e, b), "«%s»" % str(w["word"]).strip(" ,.!?…"), str(w["word"]).strip()))
+    cuts = sorted(c for c in cuts if c[1] - c[0] > 0.05)
+    out, cur, why = [], s, []
+    for a, b, lab, txt in cuts:
         if a > cur + 0.05:
-            out.append(dict(seg, start=cur, end=a))
+            p = dict(seg, start=cur, end=a)
+            if why:
+                p["cut"] = {"kind": "pause", "name": "✂ " + ", ".join(dict.fromkeys(why)), "note": ""}
+            out.append(p)
+            why = []
+        why.append(lab)
         cur = max(cur, b)
     if e > cur + 0.05:
-        out.append(dict(seg, start=cur, end=e))
-    return [p for p in out if p["end"] - p["start"] >= 0.25] or [seg]
+        p = dict(seg, start=cur, end=e)
+        if why:
+            p["cut"] = {"kind": "pause", "name": "✂ " + ", ".join(dict.fromkeys(why)), "note": ""}
+        out.append(p)
+    out = [p for p in out if p["end"] - p["start"] >= 0.25] or [dict(seg)]
+    if bleep:
+        bad = [(w["start"] - 0.02, word_end(w) + 0.02, w["word"]) for w in words or []
+               if s - 0.05 <= w["start"] < e and is_profane(w["word"])]
+        if bad:
+            res = []
+            for p in out:
+                cur = p["start"]
+                for a, b, wd in bad:
+                    a, b = max(a, p["start"]), min(b, p["end"])
+                    if b - a < 0.05 or a < cur:
+                        continue
+                    if a - cur >= 0.04:
+                        res.append(dict(p, start=cur, end=a))
+                    q = dict(p, start=a, end=b, mute=True)
+                    q.pop("cut", None)
+                    res.append(q)
+                    _log("Запікано слово «%s» %.2f–%.2f" % (wd, a, b))
+                    cur = b
+                if p["end"] - cur >= 0.04:
+                    q = dict(p, start=cur, end=p["end"])
+                    if cur > p["start"]:
+                        q.pop("cut", None)
+                    res.append(q)
+            out = res
+    return out
 
 
 def audio_energy(path, on_pct, check, duration):
@@ -852,6 +905,7 @@ SYSTEM_PROMPT = """Ти — досвідчений монтажер відео �
  "videos": [
   {"title": "коротка назва", "caption": "підпис для посту", "hashtags": ["#..."],
    "why": "чому це спрацює (1 речення)", "look": "none",
+   "score": 0, "score_why": "оцінка 0–99: зачіпка + цілісність думки + цінність + емоція/тренд; чесно, не завищуй",
    "segments": [
      [1, 125.4, 131.0, "wide", 1.0, 1.06, 0, 0, ["shake"], "zoom"],
      [2, 40.2, 42.0, "close", 1.2, 1.25, 0.3, -0.2, [], ""]
@@ -1326,7 +1380,9 @@ def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_video
         if s.get("subtitles") and s.get("talk_accent", True):
             head += ["АКЦЕНТИ: додай у JSON верхнього рівня поле \"talk_accents\": 3–8 ключових слів зі сказаного — "
                      "на яких тримається думка (нове, важливе, емоційне; не службові «і», «я», «так», «що»). Пиши "
-                     "точно в тій формі, як у розпізнаному тексті. Програма виділить ці слова в субтитрах."]
+                     "точно в тій формі, як у розпізнаному тексті. Програма виділить ці слова в субтитрах."
+                     + (" Де емодзі справді доречне (не більше 3 на ролик), пиши елемент як пару [\"слово\", \"😮\"], "
+                        "інакше просто рядком." if s.get("talk_emoji", True) else "")]
         cd = int(s.get("talk_condense", 30) or 0)
         if cd >= 15:
             head += ["СТИСНУТИ ДУМКУ (%d/100): спершу для себе визнач план думки автора (про що, що хоче, чому, як). "
@@ -1360,6 +1416,13 @@ def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_video
             parts.append(energy_text(d["energy"]))
         content.append({"type": "text", "text": "\n".join(parts)})
         fr0 = frames.get(src["id"], [])
+        if not s.get("talk_mode") and len(fr0) >= 3:
+            try:
+                mt = motion_text(fr0)
+                if mt:
+                    content.append({"type": "text", "text": mt})
+            except Exception as e:      # noqa: BLE001
+                _log(f"Рух у кадрі: {e!r}")
         fr = dedupe_frames(fr0)[::frame_step]
         _DEDUP["in"] += len(fr0)
         _DEDUP["out"] += len(fr)
@@ -1778,7 +1841,10 @@ def clean_segments(raw, job, data, used, beat_from=0, beat_to=None):
                     _log(f"Тиша за звуком: {e!r}")
                 _log("Розмовне відео: пауз за звуком (≥0,55 с) у джерелі %s — %d" % (it["source"], len(d_["quiet"])))
             if talk and d_.get("quiet") is not None and (d_["quiet"] or any(w.get("filler") for w in d_["words"])):
-                raw_p = talk_pieces(it, d_["words"], d_["quiet"])
+                ss_ = job.get("settings", {})
+                pace = float(ss_.get("talk_pace", 40) if ss_.get("talk_pace") is not None else 40)
+                raw_p = talk_pieces(it, d_["words"], d_["quiet"], pad=round(0.08 + 0.32 * pace / 100.0, 3),
+                                    bleep=bool(ss_.get("talk_bleep")))
             else:
                 raw_p = tighten(it, d_["words"], max_gap=0.45)
             pieces = [dict(p, start=round(p["start"], 3), end=round(p["end"], 3)) for p in raw_p
@@ -2064,6 +2130,83 @@ def talk_order(raw, s):
     return order
 
 
+def write_bleep(path, sec=3.0, rate=48000, hz=1000.0):
+    """Класичний «пі-ік» 1 кГц, −14 dBFS, з м'якими краями 5 мс (без клацань)."""
+    import math
+    import struct
+    import wave
+    n = int(sec * rate)
+    amp = 32767 * 10 ** (-14 / 20.0)
+    fade = int(0.005 * rate)
+    fr = bytearray()
+    for i in range(n):
+        k = min(1.0, i / fade, (n - 1 - i) / fade)
+        v = int(amp * k * math.sin(2 * math.pi * hz * i / rate))
+        fr += struct.pack("<hh", v, v)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(bytes(fr))
+    return path
+
+
+def motion_text(frames, min_still=4.0):
+    """Рух між сусідніми кадрами 0–9 (як «енергія звуку») + довгі нерухомі шматки — як --edit motion в auto-editor."""
+    from PIL import Image, ImageChops, ImageStat
+    if len(frames) < 3:
+        return ""
+    prev, lv = None, []
+    for t, j in frames:
+        try:
+            im = Image.open(io.BytesIO(j)).convert("L").resize((48, 48))
+        except Exception:
+            continue
+        if prev is not None:
+            d = ImageStat.Stat(ImageChops.difference(im, prev[1])).mean[0]
+            lv.append((prev[0], t, min(9, int(d / 4.0))))
+        prev = (t, im)
+    if not lv:
+        return ""
+    still, a = [], None
+    for t0, t1, l in lv + [(lv[-1][1], lv[-1][1], 9)]:
+        if l == 0 and a is None:
+            a = t0
+        elif l > 0 and a is not None:
+            if t0 - a >= min_still:
+                still.append("%.0f–%.0f с" % (a, t0))
+            a = None
+    out = "Рух у кадрі між сусідніми кадрами (0 — нерухомо, 9 — різкий рух/тряска): " + "".join(str(l) for _, _, l in lv)
+    if still:
+        out += ("\nНерухомо (камера стоїть, нічого не відбувається): " + ", ".join(still[:20]) +
+                " — якщо там ще й тихо, не бери.")
+    return out
+
+
+def annotate_cuts(segs, data):
+    """Позначки для таймлайну: що вирізано між сусідніми шматками (фраза, дубль, перестановка)."""
+    for a, b in zip(segs, segs[1:]):
+        if b.get("cut") or b.get("mute"):
+            continue
+        if a["source"] != b["source"]:
+            continue
+        ws = (data.get(a["source"]) or {}).get("words") or []
+        if b["start"] > a["end"] + 0.3:
+            gone = [w for w in ws if a["end"] - 0.05 <= w["start"] < b["start"] - 0.05]
+            txt = " ".join(str(w["word"]).strip() for w in gone)
+            if not gone:
+                continue
+            fill = all(w.get("filler") for w in gone)
+            b["cut"] = {"kind": "filler" if fill else "phrase",
+                        "name": ("✂ «%s»" % txt[:40]) if fill or len(gone) <= 3 else "✂ вирізано %d слів (%.1f с)" % (
+                            len(gone), b["start"] - a["end"]),
+                        "note": "Вирізано: «%s» (%.1f–%.1f с джерела). Щоб повернути — потягни край кліпу." % (
+                            txt[:400], a["end"], b["start"])}
+        elif b["start"] < a["start"]:
+            b["cut"] = {"kind": "move", "name": "↺ зачіпка / перестановка",
+                        "note": "Цей шматок узято з іншого місця запису (%.1f с джерела)." % b["start"]}
+
+
 def talk_punch(segs):
     """Склейка «план сам із собою» (jump cut) у розмовному відео ховається зміною крупності: 1.0 ↔ ~1.25.
     Лише між різними думками (стрибок у джерелі > 1.5 с); мікросклейки, де вирізано паузу, — без зміни крупності."""
@@ -2082,8 +2225,18 @@ def talk_punch(segs):
 def clean_plan(plan, job, data, prev_videos=None):
     videos, used = [], {}
     if isinstance(plan.get("talk_accents"), list):
-        job["talk_accents"] = [str(x).strip() for x in plan["talk_accents"] if str(x).strip()][:10]
-        _log("Акценти в розмові від Claude: " + ", ".join(job["talk_accents"]))
+        acc, emo = [], {}
+        for x in plan["talk_accents"][:10]:
+            if isinstance(x, (list, tuple)) and x:
+                w = str(x[0]).strip()
+                if len(x) > 1 and str(x[1]).strip():
+                    emo[_wkey(w)] = str(x[1]).strip()[:8]
+            else:
+                w = str(x).strip()
+            if w:
+                acc.append(w)
+        job["talk_accents"], job["talk_emoji"] = acc, emo
+        _log("Акценти в розмові від Claude: " + ", ".join(acc) + (" · емодзі " + " ".join(emo.values()) if emo else ""))
     if isinstance(plan.get("lyric_accents"), list):
         job["lyric_accents"] = [str(x).strip() for x in plan["lyric_accents"] if str(x).strip()][:6]
         _log("Сильні слова від Claude: " + ", ".join(job["lyric_accents"]))
@@ -2142,6 +2295,17 @@ def clean_plan(plan, job, data, prev_videos=None):
                            "caption": v.get("caption", ""), "hashtags": v.get("hashtags", []),
                            "why": v.get("why", ""), "segments": segs, "look": pick_look(v.get("look"), s, prev),
                            "duration": round(sum(x["end"] - x["start"] for x in segs), 2)})
+            try:
+                sc = int(round(float(v.get("score"))))
+                videos[-1]["score"] = max(0, min(99, sc))
+                videos[-1]["score_why"] = str(v.get("score_why", ""))[:300]
+            except (TypeError, ValueError):
+                pass
+            if s.get("talk_mode"):
+                annotate_cuts(segs, data)
+    if len(videos) > 1 and all("score" in v for v in videos):
+        videos.sort(key=lambda v: -v["score"])      # найсильніший ролик — першим (як в OpusClip)
+        _log("Оцінки роликів: " + ", ".join("%d «%s»" % (v["score"], v["title"][:30]) for v in videos))
     raw_n = len(plan.get("videos", []))
     _log(f"План: Claude дав відео {raw_n}, після чистки {len(videos)}; "
          f"шматків {[len(v['segments']) for v in videos]}; переходів "
@@ -2929,17 +3093,24 @@ def _wkey(t):
     return re.sub(r"[^\w']", "", str(t).lower().replace("’", "'").replace("ʼ", "'"))
 
 
-def caption_chunks(segs, data, offset, n=3, accents=None):
+def caption_chunks(segs, data, offset, n=3, accents=None, emoji=None, mask=False):
     acc = {_wkey(w) for a in (accents or []) for w in str(a).split() if len(_wkey(w)) > 2}
+    emoji, used_e = emoji or {}, set()
     mapped, pos = [], offset
     for sg in segs:
         for w in data[sg["source"]]["words"]:
             if sg["start"] - 0.05 <= w["start"] < sg["end"] - 0.08 and not w.get("filler"):
                 mapped.append({"start": pos + max(0.0, w["start"] - sg["start"]),
                                "end": pos + min(word_end(w), sg["end"]) - sg["start"],
-                               "word": w["word"]})
-                if acc and _wkey(w["word"]) in acc:
+                               "word": mask_word(w["word"]) if mask and is_profane(w["word"]) else w["word"]})
+                k_ = _wkey(w["word"])
+                if acc and k_ in acc:
                     mapped[-1].update(punch=True, accent=True)
+                    e_ = emoji.get(k_) or next((v for kk, v in emoji.items() if kk in acc and kk.startswith(k_[:4])
+                                                and len(k_) > 3), None) if emoji else None
+                    if e_ and e_ not in used_e:
+                        mapped[-1]["emoji"] = e_
+                        used_e.add(e_)
         pos += sg["end"] - sg["start"]
     chunks, cur = [], []
     for w in mapped:
@@ -3922,6 +4093,28 @@ def finalize_videos(job, data, videos, notes, out, version):
     tag = "" if version == 1 else f"_v{version}"
     srt_all = None
     text_all = None
+    emoji_all = None
+    if any(sg.get("mute") for v in videos for sg in v["segments"]):
+        bw = out / "svit_bleep.wav"
+        try:
+            write_bleep(bw)
+            for v in videos:
+                for sg in v["segments"]:
+                    if sg.get("mute"):
+                        sg["bleep_wav"] = str(bw)
+        except Exception as e:      # noqa: BLE001
+            _log(f"Звук «пі-ік» не створився: {e!r}")
+
+    def _emoji_items(lines, style, W, H, d):
+        try:
+            import textfx
+            r = textfx.render_emojis(lines, style, W, H, d)
+            if r:
+                _log("Емодзі в субтитрах: %d" % len(r))
+            return r or None
+        except Exception as e:      # noqa: BLE001
+            _log(f"Емодзі не намалювались: {e!r}")
+            return None
     lt = job.get("lyrics_timing")
     up = bool(s.get("lyrics_upper", False))
     # шматки тексту для кожного ролика: слова пісні (з музикою) або розпізнана мова (без музики)
@@ -3936,7 +4129,9 @@ def finalize_videos(job, data, videos, notes, out, version):
         per_video = lambda v, off: lyric_chunks(lt, ms, off, v["duration"])
     elif s.get("subtitles") and s.get("transcribe") and not job.get("music_info"):
         _acc = job.get("talk_accents") if s.get("talk_mode") and s.get("talk_accent", True) else None
-        per_video = lambda v, off: caption_chunks(v["segments"], data, off, accents=_acc)
+        _emo = job.get("talk_emoji") if _acc and s.get("talk_emoji", True) else None
+        _msk = bool(s.get("talk_mode") and s.get("talk_bleep"))
+        per_video = lambda v, off: caption_chunks(v["segments"], data, off, accents=_acc, emoji=_emo, mask=_msk)
     if per_video:
         svit_text = s.get("text_mode", "svit") in ("svit", "img")
         style = dict(s.get("text_style") or {})
@@ -3958,7 +4153,8 @@ def finalize_videos(job, data, videos, notes, out, version):
         def as_lines(chunks):
             return [dict({"start": c[0]["start"], "end": c[-1]["end"], "text": " ".join(w["word"] for w in c)},
                          **{k: True for k in ("punch", "accent") if c[0].get(k)},
-                         **({"color": c[0]["color"]} if c[0].get("color") else {})) for c in chunks]
+                         **({"color": c[0]["color"]} if c[0].get("color") else {}),
+                         **({"emoji": c[0]["emoji"]} if c[0].get("emoji") else {})) for c in chunks]
         if svit_text and style.get("dyn_color"):
             _pv, _dc = per_video, {}
 
@@ -3978,6 +4174,7 @@ def finalize_videos(job, data, videos, notes, out, version):
                 try:
                     text_all = textfx.render_items([x for cl in lists for x in as_lines(cl)], style, W, H,
                                                    out / f"text{tag}")
+                    emoji_all = _emoji_items([x for cl in lists for x in as_lines(cl)], style, W, H, out / f"emoji{tag}")
                     if text_all and text_all[0].get("tp"):   # запасні субтитри, якщо Text+ у Media Pool немає
                         p = out / f"subtitles_all{tag}.srt"
                         if write_srt(p, [strip_marks(c) for c in lists], style.get("upper", False)):
@@ -3995,6 +4192,7 @@ def finalize_videos(job, data, videos, notes, out, version):
                 if svit_text:
                     try:
                         v["text"] = textfx.render_items(as_lines(chunks), style, W, H, out / f"text{tag}_{i:02}")
+                        v["emoji"] = _emoji_items(as_lines(chunks), style, W, H, out / f"emoji{tag}_{i:02}")
                         if v["text"] and v["text"][0].get("tp"):
                             p = out / f"subtitles_{i:02}{tag}.srt"
                             if write_srt(p, [strip_marks(chunks)], style.get("upper", False)):
@@ -4005,7 +4203,9 @@ def finalize_videos(job, data, videos, notes, out, version):
                 if not done:
                     p = out / f"subtitles_{i:02}{tag}.srt"
                     v["srt"] = str(p) if write_srt(p, [strip_marks(chunks)], up or not lt) else None
-    posts = [f"=== {i}. {v['title']} ({v['duration']:.0f} с) ===\n{v.get('why', '')}\n\n"
+    posts = [f"=== {i}. {v['title']} ({v['duration']:.0f} с)"
+             + (f" · оцінка {v['score']}/99" if "score" in v else "") + f" ===\n{v.get('why', '')}\n"
+             + (f"Оцінка: {v.get('score_why', '')}\n" if v.get("score_why") else "") + "\n"
              f"{v.get('caption', '')}\n{' '.join(v.get('hashtags', []))}\n" for i, v in enumerate(videos, 1)]
     if notes:
         posts.insert(0, f"Коментар монтажера: {notes}\n")
@@ -4013,7 +4213,7 @@ def finalize_videos(job, data, videos, notes, out, version):
     cap.write_text("\n".join(posts), encoding="utf-8")
     (out / "current_plan.json").write_text(json.dumps({"notes": notes, "videos": videos, "version": version},
                                                       ensure_ascii=False), encoding="utf-8")
-    return {"notes": notes, "videos": videos, "srt_all": srt_all, "text_all": text_all,
+    return {"notes": notes, "videos": videos, "srt_all": srt_all, "text_all": text_all, "emoji_all": emoji_all,
             "text_anim": {k: (s.get("text_style") or {}).get(k, d) for k, d in
                           (("anim", "fade"), ("anim_strength", 50), ("anim_smooth", 50), ("text_fx", "none"),
                            ("text_fx_k", 60))},

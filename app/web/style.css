@@ -665,3 +665,5 @@ textarea.storyidea{min-height:64px}
 .sendlog .sendbox{background:var(--paper3,#fbfaf6);border:1.5px solid var(--ink,#141414);box-shadow:var(--sh,4px 4px 0 #141414);padding:18px;width:min(440px,90vw);display:flex;flex-direction:column;gap:8px}
 .sendlog input,.sendlog textarea{font:14px var(--sans,system-ui);padding:8px;border:1.5px solid var(--ink,#141414);background:#fff;resize:vertical}
 .sendlog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:6px}
+
+.vid .score{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:9px;background:#141414;color:#FBFAF6;font-size:11px;font-weight:600;vertical-align:1px}
