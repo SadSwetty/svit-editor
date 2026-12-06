@@ -289,7 +289,29 @@ class Api:
         self.last = None   # (папка роботи, кліпи, налаштування) — для правок
 
     # ---- стан
+    def _cleanup_after_update(self):
+        """Один раз на кожну нову версію: прибрати старі середовища, залишки оновлень і непотрібні моделі."""
+        try:
+            cfg = engine.load_cfg()
+            if cfg.get("cleaned_version") == VERSION:
+                return
+            import cleanup
+            total, items = cleanup.run(vlabel(VERSION), svlog.log, engine.UALIGN_DIR.name)
+            cfg = engine.load_cfg()
+            cfg["cleaned_version"] = VERSION
+            engine.save_cfg(cfg)
+            if total > 20 * 1048576:
+                time.sleep(3)
+                self._js("toast", "Прибрав старі файли попередніх версій: звільнено %.1f ГБ" % (total / 1073741824)
+                         if total > 1073741824 else "Прибрав старі файли попередніх версій: звільнено %d МБ"
+                         % (total // 1048576))
+        except Exception as e:      # noqa: BLE001
+            svlog.log("Прибирання після оновлення: %r" % (e,))
+
     def init(self):
+        if not getattr(self, "_cleanup_started", False):
+            self._cleanup_started = True
+            threading.Thread(target=self._cleanup_after_update, daemon=True).start()
         cfg = engine.load_cfg()
         key = cfg.get("api_key", "")
         shots = []
