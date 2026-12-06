@@ -7,6 +7,10 @@ on:
         description: "Моделі HF через кому (порожньо — лише пакети)"
         required: false
         default: ""
+      pkgs:
+        description: "Додаткові пакети pip через пробіл"
+        required: false
+        default: ""
 permissions:
   contents: write
 jobs:
