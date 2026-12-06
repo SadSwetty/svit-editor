@@ -827,10 +827,12 @@ def phrase_segments(words, max_len=5.0, gap=0.3):
     """Фрази для Claude за словами Whisper: межа — пауза ≥ gap, кінець речення/коми, або фраза задовга.
     Whisper сам дає шматки по 20+ секунд — по них Claude різав посеред речень і слів."""
     out, cur = [], None
-    for w in words or []:
-        t = str(w.get("word", "")).strip()
+    for w0 in words or []:
+        t = str(w0.get("word", "")).strip()
         if not t:
             continue
+        # Whisper інколи «розтягує» слово на всю паузу після нього — для меж фраз беремо реальну довжину
+        w = {"start": w0["start"], "end": min(w0["end"], w0["start"] + 0.25 + 0.09 * len(t))}
         if cur and (w["start"] - cur["end"] >= gap or cur["end"] - cur["start"] >= max_len):
             out.append(cur)
             cur = None
@@ -839,7 +841,7 @@ def phrase_segments(words, max_len=5.0, gap=0.3):
         else:
             cur["end"] = w["end"]
             cur["text"] += " " + t
-        if t[-1:] in ".!?;:…" or (t[-1:] == "," and cur["end"] - cur["start"] >= 1.6):
+        if t[-1:] in ".!?;:…" or (t[-1:] == "," and cur["end"] - cur["start"] >= 0.9):
             out.append(cur)
             cur = None
     if cur:
@@ -1046,6 +1048,17 @@ def snap_phrase(st, en, spans, sdur, slack=1.2, end_slack=10.0):
 # ---- невдалі дублі: підказки з розшифровки (самі рішення — за Claude, він ще й бачить кадри)
 RETAKE_CUES = ("ще раз", "ще разок", "заново", "спочатку давай", "стоп", "дубль", "давай ще", "не те",
                "перезапиш", "запиши ще", "one more time", "let me start", "start over", "take two", "redo")
+TALK_RULES = """РОЗМОВНЕ ВІДЕО (головне правило цього монтажу — сенс сказаного, а не картинка):
+- кожен ролик — ЗАКІНЧЕНА думка: має початок і кінець, глядач розуміє, про що мова, без контексту;
+- шматки йдуть У ТОМУ ПОРЯДКУ, у якому автор це сказав (програма сама відсортує); лише ПЕРШИМ шматком можна
+  поставити найсильнішу закінчену фразу з будь-якого місця як зачіпку — і далі думка з початку;
+- ріж тільки на межах фраз зі списку; не обривай речення; не склеюй шматки так, що змінюється сенс;
+- прибирай повтори, фальстарти, «ееее», довгі паузи (tighten: true на кожному шматку);
+- якщо роликів більше, ніж закінчених думок у матеріалі, — зроби менше роликів, а не повтори тих самих фраз;
+- жодних переходів, ефектів, «кліпового» нелінійного монтажу; кадрування — середній / крупний план на обличчі
+  (програма сама змінює крупність на склейках, щоб сховати стрибок)."""
+
+
 BAD_TAKES_RULES = """НЕВДАЛІ ДУБЛІ Й НЕЦІКАВЕ (увімкнено — прибирай суворо):
 - якщо фразу сказано кілька разів (фальстарт, перезапис) — бери ЛИШЕ останній повний і чистий варіант, попередні не бери;
 - не бери: обірвані речення, запинки й «ееее», «ще раз», «стоп», «пишемо?», сміх після помилки, технічні розмови;
@@ -1117,6 +1130,9 @@ def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_video
         f"- переходи: {tr_text(s)}",
         f"- вінтаж / фактура (look): {look_text(s)}",
     ]
+    if s.get("talk_mode"):
+        head += ["", TALK_RULES + ("" if s.get("talk_hook", True) else
+                                   "\n- зачіпку з середини не став: ролик іде від початку думки.")]
     if s.get("cut_bad", True):
         head += ["", BAD_TAKES_RULES]
     head += ["", "МАТЕРІАЛ:"]
@@ -1772,6 +1788,43 @@ def diversify_videos(plan, job):
     return n_swaps
 
 
+def talk_order(raw, s):
+    """Розмовне відео: думка йде по порядку (як сказав автор), лише перший шматок може бути «зачіпкою» з будь-
+    якого місця. Переходів немає; паузи й «ееее» всередині шматків вирізаються (tighten)."""
+    segs = [seg_from_list(x, False) if isinstance(x, (list, tuple)) else dict(x) for x in raw if x]
+    for x in segs:
+        x["tr"] = ""
+        x["fx"] = []
+        if s.get("talk_tight", True):
+            x["tighten"] = True
+    if len(segs) < 2:
+        return segs
+    key = lambda x: (int(_f(x.get("source"), 1)), _f(x.get("start")))
+    head = [segs[0]] if s.get("talk_hook", True) else []
+    rest = sorted(segs[len(head):], key=key)
+    if head and rest and key(head[0]) < key(rest[0]):     # зачіпка й так перша за часом — просто порядок
+        rest = sorted(segs, key=key)
+        head = []
+    order = head + rest
+    if [key(x) for x in order] != [key(x) for x in segs]:
+        _log("Розмовне відео: шматки поставлено в порядку думки%s" % (" (перший — зачіпка)" if head else ""))
+    return order
+
+
+def talk_punch(segs):
+    """Склейка «план сам із собою» (jump cut) у розмовному відео ховається зміною крупності: 1.0 ↔ ~1.25."""
+    for a, b in zip(segs, segs[1:]):
+        if a["source"] != b["source"]:
+            continue
+        za, zb = float(a.get("zoom", 1.0)), float(b.get("zoom", 1.0))
+        if abs(za - zb) < 0.12:
+            nz = round(min(1.6, za + 0.25) if za < 1.3 else max(1.0, za - 0.25), 3)
+            d = nz - zb
+            b["zoom"] = nz
+            if b.get("zoom_end"):
+                b["zoom_end"] = round(max(1.0, min(1.6, float(b["zoom_end"]) + d)), 3)
+
+
 def clean_plan(plan, job, data, prev_videos=None):
     videos, used = [], {}
     if isinstance(plan.get("lyric_accents"), list):
@@ -1783,8 +1836,13 @@ def clean_plan(plan, job, data, prev_videos=None):
         diversify_videos(plan, job)
     except Exception as e:      # noqa: BLE001
         _log(f"Різні ролики: {e!r}")
+    talk = bool(s.get("talk_mode")) and not job.get("music_info")
     for n, v in enumerate(plan.get("videos", [])):
+        if talk:
+            v["segments"] = talk_order(v.get("segments", []), s)
         segs = clean_segments(v.get("segments", []), job, data, used)
+        if talk and segs and s.get("talk_punch", True):
+            talk_punch(segs)
         if not job.get("music_info") and s.get("target_sec"):
             segs = fit_length(segs, float(s["target_sec"]), job, used, v.get("title", ""))
         for x in segs:

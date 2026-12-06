@@ -146,7 +146,7 @@
 
     <div class="card adv" id="adv">
       <div class="tabs" id="tabs">
-        <button data-t="frame">Кадр</button><button data-t="pace">Динаміка</button><button data-t="zoom">Зуми</button><button data-t="fx">Ефекти</button><button data-t="color">Колір</button><button data-t="text">Текст</button><button data-t="story">Сюжет</button><button data-t="result">Результат</button><button data-t="analysis">Аналіз</button>
+        <button data-t="frame">Кадр</button><button data-t="pace">Динаміка</button><button data-t="zoom">Зуми</button><button data-t="fx">Ефекти</button><button data-t="color">Колір</button><button data-t="text">Текст</button><button data-t="story">Сюжет</button><button data-t="talk">Розмова</button><button data-t="result">Результат</button><button data-t="analysis">Аналіз</button>
       </div>
 
       <div class="tab" data-t="frame">
@@ -317,6 +317,17 @@
         </div>
       </div>
 
+      <div class="tab" data-t="talk">
+        <div class="sw" data-k="talk_mode"><div class="lb">Розмовне відео<small>Інтерв'ю, влог, «говоряща голова»: монтаж за змістом і в порядку думки — без переходів, ефектів і кліпового монтажу</small></div><div class="tog"></div></div>
+        <div class="sanote" style="margin:6px 0 10px">Коли увімкнено, Svit сам вмикає «Слухати слова», «Прибирати невдалі дублі», «Дивитись кадри» й «Субтитри», а «Кінематограф», переходи й ефекти для цього монтажу не використовує. Музику краще вимкнути.</div>
+        <div class="sw" data-k="talk_tight"><div class="lb">Прибирати паузи й «ееее»<small>Вирізає мовчання між словами всередині фраз</small></div><div class="tog"></div></div>
+        <div class="sw" data-k="talk_hook"><div class="lb">Почати з найсильнішої фрази<small>Перший шматок — зачіпка з будь-якого місця, далі думка по порядку</small></div><div class="tog"></div></div>
+        <div class="sw" data-k="talk_punch"><div class="lb">Наближення на склейках<small>Середній ↔ крупний план, щоб сховати стрибок, коли ріжеться один кадр</small></div><div class="tog"></div></div>
+        <div class="sw" data-k="subtitles"><div class="lb">Субтитри<small>Розпізнана мова — стилем з вкладки «Текст»</small></div><div class="tog"></div></div>
+        <div class="sw" data-k="transcribe"><div class="lb">Слухати слова<small>Без цього розмовне відео не змонтувати</small></div><div class="tog"></div></div>
+        <div class="sw" data-k="cut_bad"><div class="lb">Прибирати невдалі дублі<small>Фальстарти, повтори фраз, «ще раз»</small></div><div class="tog"></div></div>
+        <div class="sw" data-k="frames"><div class="lb">Дивитись кадри<small>Щоб тримати обличчя в кадрі</small></div><div class="tog"></div></div>
+      </div>
       <div class="tab" data-t="analysis">
         <div class="sw" data-k="transcribe"><div class="lb">Слухати слова<small>Для інтерв'ю, влогів і субтитрів. На довгих концертах займає час</small></div><i class="i" data-tip="Розпізнає слова й тексти пісень з таймкодами. Працює на твоєму комп'ютері, безкоштовно.">i</i><div class="tog"></div></div>
         <div class="sw" data-k="cut_bad"><div class="lb">Прибирати невдалі дублі<small>Фальстарти й повтори фраз, «ще раз», телефон у руках, камера в підлогу, розфокус</small></div><i class="i up" data-tip="Svit шукає в розшифровці фрази, сказані кілька разів, і репліки на кшталт «ще раз», «стоп», «заново». Claude бере лише останній вдалий дубль, а по кадрах пропускає моменти, де людина дивиться в телефон, поправляє камеру, камера дивиться в підлогу чи розфокусована. Найкраще працює разом зі «Слухати слова» і «Дивитись кадри».">i</i><div class="tog"></div></div>
@@ -528,13 +539,13 @@ const STEPS = [["listen","Слухаю слова"],["sound","Шукаю най�
 const DEFAULT_ST = {prompt:"",source_mode:"selected",num:"",len:0,format:"9:16",layout:"one",subtitles:true,
       auto_render:false,transcribe:true,frames:true,language:"",whisper_model:"medium",model:"claude-sonnet-5-5",
       fps:"30",pace:"normal",zoom_crop:true,zoom_dynamic:true,zoom_strength:35,adv_open:false,adv_tab:"frame",
-      music_on:false,music:null,fx_on:true,fx_allowed:["shake","flash","blur_in","glow"],fx_strength:50,abstract:25,look:"none",look_strength:60,tr_on:true,tr_allowed:["zoom","whip","dip","glitch"],ov_blur:false,ov_blur_strength:30,ov_hal:false,ov_hal_strength:40,tr_speed:60,auto_tone:true,auto_tone_strength:70,lyrics:"",lyrics_upper:false,text_mode:"svit",text_style:{font:"",size:50,color:"#FFFFFF",outline:0,shadow:40,glow:0,halation:0,pos:"bottom",anim:"fade",anim_strength:50,anim_smooth:50,rap:0,accent:"#E0352B",text_fx:"none",text_fx_k:60},dur_mode:"auto",dur_custom:20,song_sync:true,beta_updates:false,cinematic:false,cinematic_level:60,take_sync:true,match_exposure:false,adjust_fx:false,story_on:false,story_arc:"auto",story_idea:"",story_weight:70,story_whole:true,story_voice:true,music_more:[],music_multi:false,music_all:true,music_detect:true,res:"hd",upscale:false,denoise:"",music_vol:80,font_filter:"all",cut_bad:true,think_deep:false,lyrics_half:true,lyrics_punch:true,text_dyn_color:false};
+      music_on:false,music:null,fx_on:true,fx_allowed:["shake","flash","blur_in","glow"],fx_strength:50,abstract:25,look:"none",look_strength:60,tr_on:true,tr_allowed:["zoom","whip","dip","glitch"],ov_blur:false,ov_blur_strength:30,ov_hal:false,ov_hal_strength:40,tr_speed:60,auto_tone:true,auto_tone_strength:70,lyrics:"",lyrics_upper:false,text_mode:"svit",text_style:{font:"",size:50,color:"#FFFFFF",outline:0,shadow:40,glow:0,halation:0,pos:"bottom",anim:"fade",anim_strength:50,anim_smooth:50,rap:0,accent:"#E0352B",text_fx:"none",text_fx_k:60},dur_mode:"auto",dur_custom:20,song_sync:true,beta_updates:false,cinematic:false,cinematic_level:60,take_sync:true,match_exposure:false,adjust_fx:false,story_on:false,story_arc:"auto",story_idea:"",story_weight:70,story_whole:true,story_voice:true,music_more:[],music_multi:false,music_all:true,music_detect:true,res:"hd",upscale:false,denoise:"",music_vol:80,font_filter:"all",cut_bad:true,think_deep:false,lyrics_half:true,lyrics_punch:true,text_dyn_color:false,talk_mode:false,talk_tight:true,talk_hook:true,talk_punch:true};
 // «Скинути налаштування»: усе додаткове вимкнено, щоб нічого не витратити випадково.
 // Лишаються тільки кадри для Claude (без них він монтує наосліп) і кадрування під формат (безкоштовне).
 const OFF_ST = {subtitles:false,transcribe:false,fx_on:false,fx_allowed:[],tr_on:false,tr_allowed:[],zoom_dynamic:false,
   auto_tone:false,ov_blur:false,ov_hal:false,look:"none",music_on:false,music:null,lyrics:"",song_sync:false,take_sync:false,
   music_detect:false,music_multi:false,music_more:[],cinematic:false,story_on:false,think_deep:false,upscale:false,denoise:"",
-  match_exposure:false,adjust_fx:false,cut_bad:false,auto_render:false,lyrics_half:false,lyrics_punch:false};
+  match_exposure:false,adjust_fx:false,cut_bad:false,auto_render:false,lyrics_half:false,lyrics_punch:false,talk_mode:false};
 // що лишається після «Скинути налаштування»: це не налаштування монтажу
 const KEEP_ON_RESET = ["prompt","ui_lang","welcome_hide","beta_updates","source_mode","log_who"];
 
@@ -693,7 +704,10 @@ const SV = {
     $$(".fxcard[data-fx]").forEach(c=>c.onclick=()=>{ const k=c.dataset.fx, a=this.st.fx_allowed||[];
       this.st.fx_allowed = a.includes(k) ? a.filter(x=>x!==k) : a.concat([k]); this.paint(); this.save() });
     $$(".fmt").forEach(b=>b.onclick=()=>{this.st.format=b.dataset.v; this.paint(); this.save()});
-    $$(".sw").forEach(b=>b.onclick=e=>{ if(e.target.classList.contains("i")) return; const k=b.dataset.k; this.st[k]=!this.st[k]; this.paint(); this.save()});
+    $$(".sw").forEach(b=>b.onclick=e=>{ if(e.target.classList.contains("i")) return; const k=b.dataset.k; this.st[k]=!this.st[k];
+      if(k==="talk_mode"&&this.st.talk_mode){ Object.assign(this.st,{transcribe:true,cut_bad:true,frames:true,subtitles:true});
+        this.toast("Розмовне відео: увімкнено слова, дублі, кадри й субтитри"+(this.st.music_on?". Музику краще вимкнути":"")) }
+      this.paint(); this.save()});
     const d=$("#drop");
     ["dragenter","dragover"].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.add("over")}));
     ["dragleave","drop"].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.remove("over")}));

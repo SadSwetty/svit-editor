@@ -1396,8 +1396,16 @@ class Api:
                     "auto_tone": bool(st.get("auto_tone", True)),
                     "match_exposure": bool(st.get("match_exposure")),
                     "look": st.get("look") if (st.get("look") in engine.LOOKS or st.get("look") == "auto") else "none",
+                    "talk_mode": bool(st.get("talk_mode", False)),
+                    "talk_tight": bool(st.get("talk_tight", True)),
+                    "talk_hook": bool(st.get("talk_hook", True)),
+                    "talk_punch": bool(st.get("talk_punch", True)),
                 },
             }
+            if job["settings"]["talk_mode"]:      # розмовне відео: монтаж за змістом, без «кліпових» прийомів
+                job["settings"].update(transcribe=True, cut_bad=True, cinematic=False, abstract=0, tr_on=False,
+                                       fx_on=False, look="none")
+                svlog.log("Розмовне відео: увімкнено (за змістом, по порядку думки; без переходів, ефектів і cinematic)")
             mu = st.get("music") or {}
             tl = soundtrack_list(st)
             if st.get("music_on") and tl:
