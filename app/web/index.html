@@ -386,7 +386,7 @@
     <div class="sub2" id="dones"></div>
     <div class="vids" id="vids"></div>
     <div class="note noi" id="note" style="display:none"></div>
-    <div class="logrow"><button class="linkbtn" onclick="SV.openLog()" oncontextmenu="SV.logMenu(event)">Журнал роботи</button><button class="linkbtn" onclick="SV.saveLogs()">Завантажити журнал</button><button class="linkbtn" onclick="SV.copyLog()">Скопіювати</button><span>— якщо щось вийшло не так, відкрий і надішли Claude</span></div>
+    <div class="logrow"><button class="linkbtn" onclick="SV.openLog()" oncontextmenu="SV.logMenu(event)">Журнал роботи</button><button class="linkbtn" onclick="SV.saveLogs()">Завантажити журнал</button><button class="linkbtn" onclick="SV.sendLogs()">Надіслати розробнику</button><button class="linkbtn" onclick="SV.copyLog()">Скопіювати</button><span>— якщо щось вийшло не так, відкрий і надішли Claude</span></div>
     <div id="donestyle" style="width:100%;max-width:580px"></div>
     <div class="stylebox" id="stylebox">
       <div class="lbl">Вигляд <span class="free">наживо · $0</span><i class="i" data-tip="Рухай повзунки — Svit одразу оновлює ефекти прямо на таймлайні в DaVinci, спершу шматок під курсором. Halation, дрімі, зерно, фантоми й контраст підкручуються миттєво; фактура, сила вінтажу, ефектів і переходів — перебудовуються. Монтаж не змінюється, Claude не викликається.">i</i></div>
@@ -436,7 +436,7 @@
     <div class="errhint">Звіт про збій уже відкрито — скопіюй його і надішли Claude.</div>
     <details style="margin-top:16px;max-width:560px;width:100%;text-align:left"><summary style="font-size:13px;color:var(--muted);font-weight:400">Технічні деталі</summary>
       <pre id="errd" style="white-space:pre-wrap;font-size:11.5px;color:#bbb;background:var(--field);padding:10px;border-radius:10px;margin-top:8px;max-height:200px;overflow:auto;user-select:text"></pre></details>
-    <div class="row"><button class="btn" onclick="SV.openLog()" oncontextmenu="SV.logMenu(event)">Відкрити журнал</button><button class="btn" onclick="SV.saveLogs()">Завантажити журнал</button><button class="btn" onclick="SV.copyErr()">Скопіювати журнал</button><button class="go" onclick="SV.show('main')">Назад</button></div>
+    <div class="row"><button class="btn" onclick="SV.openLog()" oncontextmenu="SV.logMenu(event)">Відкрити журнал</button><button class="btn" onclick="SV.saveLogs()">Завантажити журнал</button><button class="btn" onclick="SV.sendLogs()">Надіслати розробнику</button><button class="btn" onclick="SV.copyErr()">Скопіювати журнал</button><button class="go" onclick="SV.show('main')">Назад</button></div>
   </div>
 </section>
 
@@ -501,7 +501,7 @@
     <div class="row" style="justify-content:flex-start"><button class="btn" onclick="SV.checkUpdate(true)">Оновитись</button></div>
     <div class="sw" data-k="beta_updates" style="margin-top:6px"><div class="lb">Тестові версії<small>Пропонувати й alpha-версії з новими функціями — можуть бути нестабільні</small></div><div class="tog"></div></div>
     <div class="kv" style="margin-top:14px"><span>Журнали</span><span>~/.svit-editor/logs</span></div>
-    <div class="row" style="justify-content:flex-start"><button class="btn" onclick="SV.openLog()" oncontextmenu="SV.logMenu(event)">Відкрити журнал</button><button class="btn" onclick="SV.saveLogs()">Завантажити журнал</button><button class="btn" onclick="SV.copyLog()">Скопіювати журнал</button><button class="btn" onclick="SV.api('open_logs_folder')">Папка журналів</button></div>
+    <div class="row" style="justify-content:flex-start"><button class="btn" onclick="SV.openLog()" oncontextmenu="SV.logMenu(event)">Відкрити журнал</button><button class="btn" onclick="SV.saveLogs()">Завантажити журнал</button><button class="btn" onclick="SV.sendLogs()">Надіслати розробнику</button><button class="btn" onclick="SV.copyLog()">Скопіювати журнал</button><button class="btn" onclick="SV.api('open_logs_folder')">Папка журналів</button></div>
   </div>
 </div>
 
@@ -535,7 +535,7 @@ const OFF_ST = {subtitles:false,transcribe:false,fx_on:false,fx_allowed:[],tr_on
   music_detect:false,music_multi:false,music_more:[],cinematic:false,story_on:false,think_deep:false,upscale:false,denoise:"",
   match_exposure:false,adjust_fx:false,cut_bad:false,auto_render:false,lyrics_half:false,lyrics_punch:false};
 // що лишається після «Скинути налаштування»: це не налаштування монтажу
-const KEEP_ON_RESET = ["prompt","ui_lang","welcome_hide","beta_updates","source_mode"];
+const KEEP_ON_RESET = ["prompt","ui_lang","welcome_hide","beta_updates","source_mode","log_who"];
 
 // ---- детальний журнал: кожна дія у вікні (без ШІ — пише сама сторінка) → trace_<час>.log
 const TR={q:[], t:null,
@@ -1378,12 +1378,32 @@ const SV = {
     e.preventDefault(); e.stopPropagation(); TR.add("правий клік: "+TR.el(e.target));
     let m=$("#logmenu"); if(!m){ m=document.createElement("div"); m.id="logmenu"; m.className="ctxmenu"; document.body.appendChild(m);
       document.addEventListener("click",()=>m.classList.remove("on")); document.addEventListener("keydown",ev=>{ if(ev.key==="Escape") m.classList.remove("on") }) }
-    m.innerHTML='<button data-a="save">Завантажити журнал (архів)</button><button data-a="open">Відкрити журнал</button><button data-a="reveal">Розташування файлу</button><button data-a="folder">Папка журналів</button><button data-a="copy">Скопіювати журнал</button>';
+    m.innerHTML='<button data-a="send">Надіслати журнал розробнику</button><button data-a="save">Завантажити журнал (архів)</button><button data-a="open">Відкрити журнал</button><button data-a="reveal">Розташування файлу</button><button data-a="folder">Папка журналів</button><button data-a="copy">Скопіювати журнал</button>';
     if(window.I18N&&this.st.ui_lang==="en") I18N.set("en");
     m.querySelectorAll("button").forEach(b=>b.onclick=async ev=>{ ev.stopPropagation(); m.classList.remove("on"); const a=b.dataset.a;
-      if(a==="save") this.saveLogs(); else if(a==="open") this.openLog(); else if(a==="copy") this.copyLog(); else if(a==="folder") this.api("open_logs_folder");
+      if(a==="send") this.sendLogs(); else if(a==="save") this.saveLogs(); else if(a==="open") this.openLog(); else if(a==="copy") this.copyLog(); else if(a==="folder") this.api("open_logs_folder");
       else { const r=await this.api("reveal_log"); this.toast(r?"Показую файл журналу в папці":"Не вдалося знайти файл журналу") } });
     m.style.left=Math.min(e.clientX, innerWidth-210)+"px"; m.style.top=Math.min(e.clientY, innerHeight-150)+"px"; m.classList.add("on") },
+  sendLogs(){
+    let d=$("#sendlog"); if(!d){ d=document.createElement("div"); d.id="sendlog"; d.className="sendlog"; document.body.appendChild(d) }
+    d.innerHTML=`<div class="sendbox"><div class="lbl">Надіслати журнал розробнику</div>
+      <label>Твоє ім'я</label><input id="sl_who" maxlength="40" placeholder="Напр.: Настя">
+      <label>Що сталося?</label><textarea id="sl_note" rows="5" placeholder="Що робив(ла), що пішло не так, на якому ролику…"></textarea>
+      <div class="sanote">Піде архів журналів (дії у вікні й DaVinci, без ключа API) у папку розробника на Google Диску.</div>
+      <div class="row"><button class="btn" id="sl_cancel">Скасувати</button><button class="btn primary" id="sl_go">Надіслати</button></div>
+      <div class="sanote" id="sl_msg"></div></div>`;
+    if(window.I18N&&this.st.ui_lang==="en") I18N.set("en");
+    $("#sl_who").value=this.st.log_who||""; d.classList.add("on"); setTimeout(()=>($("#sl_who").value?$("#sl_note"):$("#sl_who")).focus(),50);
+    $("#sl_cancel").onclick=()=>d.classList.remove("on");
+    $("#sl_go").onclick=async()=>{
+      const who=$("#sl_who").value.trim(), note=$("#sl_note").value.trim();
+      if(!who){ $("#sl_msg").textContent="Напиши ім'я, щоб було зрозуміло, від кого журнал"; return }
+      this.st.log_who=who; this.save();
+      $("#sl_go").disabled=true; $("#sl_msg").textContent="Надсилаю… (до хвилини)";
+      const r=await this.api("send_logs",{who,note});
+      $("#sl_go").disabled=false;
+      if(r&&r.ok){ d.classList.remove("on"); this.toast("Журнал надіслано розробнику ✓") }
+      else $("#sl_msg").textContent=(r&&r.error)||"Не вдалося надіслати" } },
   async saveLogs(){ const r=await this.api("save_logs");
     if(!r||r.cancel) return; this.toast(r.ok?"Журнал збережено архівом — надішли цей .zip Claude":"Не вдалося зберегти журнал: "+(r.error||"")) },
   async openLog(){ const r=await this.api("open_log"); this.toast(r?"Журнал відкрито":"Не вдалося відкрити журнал") },

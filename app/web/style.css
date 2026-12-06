@@ -659,3 +659,9 @@ textarea.storyidea{min-height:64px}
 .ctxmenu.on{display:flex}
 .ctxmenu button{all:unset;cursor:pointer;padding:7px 10px;font:13px var(--sans,system-ui)}
 .ctxmenu button:hover{background:var(--ink,#141414);color:var(--paper3,#fbfaf6)}
+
+.sendlog{position:fixed;inset:0;z-index:9998;display:none;align-items:center;justify-content:center;background:rgba(20,20,20,.35)}
+.sendlog.on{display:flex}
+.sendlog .sendbox{background:var(--paper3,#fbfaf6);border:1.5px solid var(--ink,#141414);box-shadow:var(--sh,4px 4px 0 #141414);padding:18px;width:min(440px,90vw);display:flex;flex-direction:column;gap:8px}
+.sendlog input,.sendlog textarea{font:14px var(--sans,system-ui);padding:8px;border:1.5px solid var(--ink,#141414);background:#fff;resize:vertical}
+.sendlog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:6px}

@@ -26,6 +26,13 @@ svlog.ssl_fix()
 import engine  # noqa: E402
 import textfx  # noqa: E402
 import music  # noqa: E402
+# куди «Надіслати журнал розробнику» кладе архіви: скрипт Google Apps Script розробника → папка на його Диску.
+# Посилання вміє лише прийняти файл у ту папку; читати чужі файли через нього не можна.
+LOG_SINK_URL = ("https://script.google.com/macros/s/"
+                "AKfycbyAe5TTVZMf3HV-H5vdI_-O-7BwBgazSeR-Oxb9iSU9OAQmZ9sxTrhNWfzG27cL367A/exec")
+LOG_SINK_SECRET = "tOrLb6mc6XTasRuBLqR4f--B"
+
+
 def _code_file(m):
     for v in vars(m).values():
         if callable(v) and getattr(v, "__module__", None) == m.__name__ and hasattr(v, "__code__"):
@@ -1163,12 +1170,34 @@ class Api:
         rp = svlog.report("Журнал на прохання користувача", "", "", None)
         return str(rp) if rp else None
 
+    def _logs_zip(self, dst, recent_only=False):
+        """Архів журналів: звіт, журнали вікна й DaVinci (звичайні й детальні), налаштування без ключа API."""
+        import zipfile
+        rp = svlog.report("Журнал на прохання користувача", "", "", None, open_it=False)
+        day = time.time() - 36 * 3600
+        files = []
+        for pat in ("ui_*.log*", "trace_*.log*", "davinci_*.log*", "davtrace_*.log*", "subs_*.log*"):
+            fs = sorted(svlog.LOG_DIR.glob(pat), key=lambda q: q.stat().st_mtime)
+            files += fs[-1:] if recent_only else ([f for f in fs[-6:] if f.stat().st_mtime >= day] or fs[-1:])
+        with zipfile.ZipFile(str(dst), "w", zipfile.ZIP_DEFLATED) as z:
+            if rp:
+                z.write(str(rp), "00_zvit.txt")
+            for f in files:
+                z.write(str(f), "logs/" + f.name)
+            try:
+                st = json.loads((HOME / "config.json").read_text(encoding="utf-8"))
+                for k in list(st):
+                    if "key" in k.lower() or "token" in k.lower():
+                        st.pop(k)
+                z.writestr("settings_bez_kliucha.json", json.dumps(st, ensure_ascii=False, indent=1))
+            except Exception:
+                pass
+        return len(files) + 1
+
     def save_logs(self):
         """«Завантажити журнал»: архів з усіма журналами — людина сама вибирає, куди зберегти."""
-        import zipfile
         import webview
         try:
-            rp = svlog.report("Журнал на прохання користувача", "", "", None, open_it=False)
             name = "Svit Editor журнал %s.zip" % time.strftime("%Y-%m-%d %H-%M")
             try:
                 start = str(Path.home() / "Desktop")
@@ -1184,31 +1213,55 @@ class Api:
             dst = Path(res if isinstance(res, str) else res[0])
             if dst.suffix.lower() != ".zip":
                 dst = dst.with_suffix(".zip")
-            day = time.time() - 36 * 3600
-            files = []
-            for pat in ("ui_*.log*", "trace_*.log*", "davinci_*.log*", "davtrace_*.log*", "subs_*.log*"):
-                fs = sorted(svlog.LOG_DIR.glob(pat), key=lambda q: q.stat().st_mtime)
-                files += [f for f in fs[-6:] if f.stat().st_mtime >= day] or fs[-1:]
-            with zipfile.ZipFile(str(dst), "w", zipfile.ZIP_DEFLATED) as z:
-                if rp:
-                    z.write(str(rp), "00_zvit.txt")
-                for f in files:
-                    z.write(str(f), "logs/" + f.name)
-                try:
-                    st = json.loads((HOME / "config.json").read_text(encoding="utf-8"))
-                    for k in list(st):
-                        if "key" in k.lower() or "token" in k.lower():
-                            st.pop(k)
-                    z.writestr("settings_bez_kliucha.json", json.dumps(st, ensure_ascii=False, indent=1))
-                except Exception:
-                    pass
-            svlog.log("Журнал збережено архівом: %s (%d файлів, %.1f МБ)" % (dst, len(files) + 1,
-                                                                          dst.stat().st_size / 1e6))
+            n = self._logs_zip(dst)
+            svlog.log("Журнал збережено архівом: %s (%d файлів, %.1f МБ)" % (dst, n, dst.stat().st_size / 1e6))
             plat.reveal(dst)
             return {"ok": True, "path": str(dst)}
         except Exception as e:
             svlog.log("Архів журналу не зберігся: %r" % e)
             return {"error": str(e)}
+
+    def send_logs(self, p):
+        """«Надіслати журнал розробнику»: архів журналів — у папку «Svit Editor журнали» на Google Диску розробника
+        (через його скрипт Google Apps Script). Ключ API в архів не потрапляє."""
+        import base64
+        import tempfile
+        import urllib.request
+        p = p or {}
+        import re
+        who = re.sub(r"[^\w .\-']+", "", str(p.get("who") or "").strip())[:40] or "без імені"
+        note = str(p.get("note") or "").strip()[:4000]
+        try:
+            tmp = Path(tempfile.gettempdir()) / ("svit_send_%d.zip" % os.getpid())
+            n = self._logs_zip(tmp)
+            if tmp.stat().st_size > 24 * 1024 * 1024:          # скрипт Google приймає до ~50 МБ (у base64 — більше)
+                n = self._logs_zip(tmp, recent_only=True)
+            raw = tmp.read_bytes()
+            try:
+                tmp.unlink()
+            except Exception:
+                pass
+            name = "%s · %s · %s · %s.zip" % (who, time.strftime("%Y-%m-%d %H-%M"), plat.os_name().split()[0],
+                                              vlabel(VERSION))
+            body = json.dumps({"secret": LOG_SINK_SECRET, "name": name, "data": base64.b64encode(raw).decode("ascii"),
+                               "note": "Від: %s\nВерсія: %s · %s\n\n%s" % (who, vlabel(VERSION), plat.os_name(), note)})
+            req = urllib.request.Request(LOG_SINK_URL, data=body.encode("utf-8"),
+                                         headers={"Content-Type": "text/plain;charset=utf-8"})
+            t0 = time.time()
+            with urllib.request.urlopen(req, timeout=180) as r:
+                ans = r.read().decode("utf-8", "replace")
+            try:
+                res = json.loads(ans)
+            except Exception:
+                res = {"ok": False, "error": "Google відповів не так, як чекали: " + ans[:200]}
+            svlog.log("Надіслати журнал розробнику: %d файлів, %.1f МБ, %.0f с → %s" % (
+                n, len(raw) / 1e6, time.time() - t0, res))
+            if res.get("ok"):
+                return {"ok": True}
+            return {"error": str(res.get("error") or "невідома помилка")}
+        except Exception as e:
+            svlog.log("Надіслати журнал розробнику не вдалося: %r" % e)
+            return {"error": "Не вдалося надіслати: %s. Можна «Завантажити журнал» і передати файл вручну." % e}
 
     def reveal_log(self):
         """Правий клік на «Журнал роботи» → «Розташування файлу»: свіжий звіт, виділений у Провіднику / Finder."""
