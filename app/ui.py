@@ -1365,7 +1365,7 @@ class Api:
                 "story_whole": bool(st.get("story_whole", True)),
                 "story_voice": bool(st.get("story_voice", True)),
                 "frames": bool(st.get("frames")), "language": st.get("language") or None,
-                "whisper_model": st.get("whisper_model", "medium"),
+                "whisper_model": "parakeet" if st.get("whisper_model") == "crisper" else st.get("whisper_model", "medium"),
                 "model": st.get("model", "claude-sonnet-5-5"),
                 "think_deep": bool(st.get("think_deep")),
                 "pace": st.get("pace", "normal"),
@@ -1406,6 +1406,7 @@ class Api:
                 "talk_pace": int(st.get("talk_pace", 30) if st.get("talk_pace") is not None else 30),
                 "vocab": str(st.get("vocab") or "")[:400],
                 "talk_emoji": False,     # Богдан: «давай без емодзі»
+                "talk_align": bool(st.get("talk_align", True)),
                 "agent": st.get("agent") if st.get("agent") in engine.AGENTS else "",
                 "talk_bleep": bool(st.get("talk_bleep", False)),
             },

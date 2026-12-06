@@ -38,3 +38,7 @@ AI-монтажер для DaVinci Resolve на Mac. Пишеш словами, 
   Ключ підпису **не зберігається в репозиторії** і передається через `SVIT_SIGN_KEY`.
 
 © Svit AI · Бобогорохія
+
+## Сторонні моделі й ліцензії
+
+Див. [app/THIRD_PARTY.md](app/THIRD_PARTY.md). Розпізнавання мови: NVIDIA Parakeet TDT 0.6B v3 (CC BY 4.0), OpenAI Whisper (MIT); вирівнювання слів: Yehor/w2v-bert-2.0-uk (Apache 2.0).

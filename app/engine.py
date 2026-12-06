@@ -44,11 +44,11 @@ PRICES = {
 }
 
 # швидкість розпізнавання слів: секунд роботи на 1 секунду відео (CPU Mac, приблизно)
-WHISPER_SPEED = {"small": 0.10, "medium": 0.22, "large-v3": 0.50, "large-v3-turbo": 0.20, "crisper": 0.70}
+WHISPER_SPEED = {"small": 0.10, "medium": 0.22, "large-v3": 0.50, "large-v3-turbo": 0.20, "parakeet": 0.45}
 # на відеокарті NVIDIA (CUDA, Windows) розпізнавання в рази швидше
-WHISPER_SPEED_GPU = {"small": 0.015, "medium": 0.03, "large-v3": 0.05, "large-v3-turbo": 0.025, "crisper": 0.08}
+WHISPER_SPEED_GPU = {"small": 0.015, "medium": 0.03, "large-v3": 0.05, "large-v3-turbo": 0.025, "parakeet": 0.30}
 # «crisper» — це не модель faster-whisper: для пісень і всього іншого, де потрібен Whisper, беремо large-v3
-FW_ALIAS = {"crisper": "large-v3"}
+FW_ALIAS = {"crisper": "large-v3", "parakeet": "large-v3"}
 
 
 def whisper_speed(model_name):
@@ -301,116 +301,131 @@ def ensure_model(name, on_progress, check=lambda: None):
             from err[0]
 
 
-# ---------------------------------------------------------------- CrisperWhisper 2.0 (дослівне розпізнавання)
-ADDON_CRISPER = HOME / "addons" / "crisper"
-CRISPER_REPO = {"gpu": "nyralabs/CrisperWhisper2.0_large", "cpu": "nyralabs/CrisperWhisper2.0_turbo"}
-CRISPER_EVENTS = {"uh": "е-е", "um": "ем", "erm": "ем", "hmm": "хм", "mm": "мм"}
+# ---------------------------------------------------------------- вільні моделі для розмовного відео
+# Parakeet TDT 0.6B v3 — NVIDIA, CC BY 4.0. «Лінійка» w2v-bert-2.0-uk — Yehor Smoliakov, Apache 2.0.
+ADDONS = HOME / "addons"
+UALIGN_URL = "https://github.com/SadSwetty/svit-editor/releases/download/ualign-1/ualign-1.zip"
+UALIGN_DIR = HOME / "models" / "ualign-1"
+_UA = {}
 
 
-def _crisper_path():
-    p = str(ADDON_CRISPER)
-    if ADDON_CRISPER.exists() and p not in sys.path:
-        sys.path.append(p)          # у кінці: пакети середовища Svit мають перевагу над копіями в доповненні
-
-
-def crisper_ready():
-    _crisper_path()
+def _http_get(url, dst, on_progress=None, label="", total_hint=0):
+    import urllib.request
+    import ssl
+    ctx = None
     try:
-        import crisperwhisper  # noqa: F401
-        import torch  # noqa: F401
-        return True
+        import certifi
+        ctx = ssl.create_default_context(cafile=certifi.where())
     except Exception:
-        return False
+        pass
+    req = urllib.request.Request(url, headers={"User-Agent": "SvitEditor"})
+    with urllib.request.urlopen(req, timeout=60, context=ctx) as r, open(dst, "wb") as f:
+        total = int(r.headers.get("Content-Length") or total_hint or 0)
+        got = 0
+        while True:
+            b = r.read(1 << 20)
+            if not b:
+                break
+            f.write(b)
+            got += len(b)
+            if on_progress and total:
+                on_progress(min(0.99, got / total), "%s · %d з %d МБ (лише перший раз)" % (label, got >> 20, total >> 20))
 
 
-def ensure_crisper(on_progress, check=lambda: None):
-    """Доповнення «Дослівно» (CrisperWhisper 2.0 + PyTorch) ставиться окремо й лише один раз: ~2–3 ГБ з CUDA."""
-    if not crisper_ready():
-        import subprocess
-        ADDON_CRISPER.mkdir(parents=True, exist_ok=True)
-        cmd = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-warn-script-location",
-               "--target", str(ADDON_CRISPER), "--upgrade"]
-        if cuda_ok():
-            cmd += ["--index-url", "https://download.pytorch.org/whl/cu128", "--extra-index-url", "https://pypi.org/simple"]
-        cmd += ["torch", "transformers", "crisperwhisper", "soundfile", "soxr", "safetensors"]
-        _log("Дослівне розпізнавання: встановлюю доповнення: " + " ".join(cmd[3:]))
-        on_progress(0.02, "Встановлюю дослівне розпізнавання (CrisperWhisper) · ~2–3 ГБ, лише перший раз")
-        kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
-        pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **kw)
-        n, tail = 0, []
-        for ln in pr.stdout:
-            check()
-            n += 1
-            tail = (tail + [ln.rstrip()])[-15:]
-            if "Downloading" in ln or "Collecting" in ln:
-                on_progress(min(0.6, 0.02 + n / 400.0), "Встановлюю дослівне розпізнавання · " + ln.strip()[:70])
-        if pr.wait() != 0:
-            raise RuntimeError("Не вдалося встановити дослівне розпізнавання:\n" + "\n".join(tail))
-        sys.path_importer_cache.clear()
-        if not crisper_ready():
-            raise RuntimeError("Дослівне розпізнавання встановилось, але не запускається")
-    repo = CRISPER_REPO["gpu" if cuda_ok() else "cpu"]
+def ensure_onnx_asr(on_progress=lambda f, m: None):
+    """onnx-asr (MIT, чистий Python) — читалка Parakeet. Ставимо колесо з PyPI в addons без pip."""
+    d = ADDONS / "onnx_asr"
+    if str(d) not in sys.path and d.exists():
+        sys.path.append(str(d))
+    try:
+        import onnx_asr  # noqa: F401
+        return
+    except Exception:
+        pass
+    import tempfile
+    import urllib.request
+    import zipfile
+    meta = json.loads(urllib.request.urlopen("https://pypi.org/pypi/onnx-asr/json", timeout=30).read())
+    whl = next(u for u in meta["urls"] if u["filename"].endswith("py3-none-any.whl"))
+    tmp = Path(tempfile.gettempdir()) / whl["filename"]
+    _http_get(whl["url"], tmp, on_progress, "Встановлюю читалку Parakeet")
+    d.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(tmp) as z:
+        z.extractall(d)
+    if str(d) not in sys.path:
+        sys.path.append(str(d))
+    import onnx_asr  # noqa: F401,F811
+
+
+def ensure_parakeet(on_progress=lambda f, m: None):
+    import ualign
+    ensure_onnx_asr(on_progress)
     from huggingface_hub import snapshot_download
-    on_progress(0.65, "Завантажую модель дослівного розпізнавання (лише перший раз)")
-    path = snapshot_download(repo, allow_patterns=["*.json", "*.safetensors", "*.txt", "*.model", "*.md"])
-    return path
+    on_progress(0.1, "Завантажую модель Parakeet (NVIDIA, ~0,7 ГБ, лише перший раз)")
+    return snapshot_download(ualign.PARAKEET_REPO, allow_patterns=ualign.PARAKEET_FILES)
 
 
-class CrisperTranscriber:
-    """Дослівне розпізнавання: пише кожне «е-е», повтор, фальстарт і звук голосом, межі слів ~30 мс.
-    Ліцензія моделей Nyra — некомерційна (для комерційного використання потрібна їхня ліцензія)."""
-    def __init__(self, language, vocab=None):
-        self.language = language or "uk"
-        self.model, self.path = None, None
+def ensure_ualign(on_progress=lambda f, m: None):
+    if (UALIGN_DIR / "vocab.json").exists() and any(UALIGN_DIR.glob("*.onnx")):
+        return UALIGN_DIR
+    import tempfile
+    import zipfile
+    tmp = Path(tempfile.gettempdir()) / "svit_ualign-1.zip"
+    _http_get(UALIGN_URL, tmp, on_progress, "Завантажую лінійку слів (українська модель)", 650_000_000)
+    UALIGN_DIR.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(tmp) as z:
+        z.extractall(UALIGN_DIR)
+    try:
+        tmp.unlink()
+    except Exception:
+        pass
+    return UALIGN_DIR
+
+
+class ParakeetTranscriber:
+    """Розпізнавання NVIDIA Parakeet TDT 0.6B v3 (CC BY 4.0) через onnxruntime: швидке, чує повтори й фальстарти,
+    які Whisper «причісує». Пише без запинок «е-е» — їх додає лінійка."""
+    def __init__(self, language=None):
+        self.path = None
 
     def load(self, on_progress=lambda f, m: None, check=lambda: None):
-        if self.model is None:
-            self.path = ensure_crisper(on_progress, check)
-            from crisperwhisper import CrisperWhisperModel
-            gpu = cuda_ok()
-            self.model = CrisperWhisperModel(self.path, backend="transformers", device="cuda" if gpu else "cpu",
-                                             compute_type="float16" if gpu else "float32")
-            _log("Дослівне розпізнавання: %s на %s" % (Path(self.path).name, "відеокарті" if gpu else "процесорі"))
+        if self.path is None:
+            self.path = ensure_parakeet(on_progress)
 
     def run(self, path, on_pct, check):
+        import ualign
         self.load()
         audio = decode_audio_16k(path, check)
         if audio is None or len(audio) < 1600:
             return [], []
         on_pct(0.05)
-        r = self.model.transcribe(audio, sr=16000, language=self.language, mode="verbatim", word_timestamps=True)
+        words = fix_words(ualign.parakeet_words(audio, self.path))
         on_pct(1.0)
-        segs, words = crisper_words(r)
-        try:
-            words = voice_stress(audio, words)
-        except Exception as e:      # noqa: BLE001
-            _log(f"Наголоси голосом: {e!r}")
-        return segs, words
+        return phrase_segments(words), words
 
 
-def crisper_words(r):
-    """Слова CrisperWhisper → слова Svit: [UH]/[UM] → «е-е» (паразит), [lipsmack]/[breath]… → звук (вирізати),
-    [laughter] → сміх (лишаємо, але не в субтитри)."""
-    words = []
-    for w in r.words or []:
-        t = str(w.word or "").strip()
-        if not t or w.start is None:
-            continue
-        m = re.match(r"^\[([A-Za-z_]+)\]([,.!?…]*)$", t)
-        if m:
-            tag = m.group(1).lower()
-            if tag in CRISPER_EVENTS:
-                words.append({"start": float(w.start), "end": float(w.end), "word": CRISPER_EVENTS[tag] + m.group(2),
-                              "filler": True, "event": tag})
-            elif tag in ("laughter", "laugh"):
-                words.append({"start": float(w.start), "end": float(w.end), "word": "(сміх)", "event": tag})
-            else:
-                words.append({"start": float(w.start), "end": float(w.end), "word": "(%s)" % tag, "filler": True,
-                              "event": tag})
-            continue
-        words.append({"start": float(w.start), "end": float(w.end), "word": t})
-    words = fix_words(words)
-    return phrase_segments([w for w in words if not w.get("event")]), words
+def refine_words(path, words, report=lambda f, m: None, check=lambda: None):
+    """Лінійка: точні межі слів по звуку + те, що розпізнавання не записало («а-а», «е-е», «причесаний» повтор)."""
+    import ualign
+    d = ensure_ualign(report)
+    key = str(d)
+    if key not in _UA:
+        _UA[key] = ualign.Aligner(d)
+    al = _UA[key]
+    audio = decode_audio_16k(path, check)
+    if audio is None or not words:
+        return words
+    L, fr = al.logits(audio)
+    heard = al.greedy(L, fr)
+    out = ualign.fill_gaps(al.align(L, fr, words), heard)
+    n_al = sum(1 for w in out if w.get("aligned"))
+    extra = [w["word"] for w in out if w.get("unheard") or w.get("event") == "hesit"]
+    _log("Лінійка: вирівняно слів %d з %d; почула поза текстом: %s" % (n_al, len(words), " ".join(extra)[:400] or "—"))
+    try:
+        out = voice_stress(audio, [w for w in out])
+    except Exception:
+        pass
+    return out
 
 
 def mark_restarts(words, max_gap=8.0):
@@ -3868,17 +3883,15 @@ class Job:
             if vocab:
                 _log("Словник для розпізнавання: " + ", ".join(vocab))
             tr = None
-            if s.get("whisper_model") == "crisper":
+            if s.get("whisper_model") == "parakeet":
                 try:
-                    tr = CrisperTranscriber(s.get("language"), vocab)
+                    tr = ParakeetTranscriber(s.get("language"))
                     tr.load(lambda f, m: self.report("listen", f * 0.2, m), self.check)
-                    self.report("listen", 0.2, "Дослівне розпізнавання готове")
                 except Cancelled:
                     raise
                 except Exception as e:      # noqa: BLE001
-                    _log(f"Дослівне розпізнавання не запустилось — беру Whisper large-v3: {e!r}")
-                    self.warnings.append("Дослівне розпізнавання (CrisperWhisper) не запустилось — розпізнав звичайним "
-                                         "Whisper. Деталі — у журналі.")
+                    _log(f"Parakeet не запустився — беру Whisper large-v3: {e!r}")
+                    self.warnings.append("Розпізнавання Parakeet не запустилось — розпізнав Whisper. Деталі — у журналі.")
                     tr = None
             if tr is None:
                 tr = Transcriber(s.get("whisper_model", "medium"), s.get("language"), vocab, talk=s.get("talk_mode"))
@@ -3886,14 +3899,16 @@ class Job:
                 self.report("listen", 0, "Завантажую модель розпізнавання мови")
                 tr.load()
 
-        data, done_sec = {}, 0.0
+        data, done_sec, raw_words = {}, 0.0, {}
         for k, src in enumerate(job["sources"], 1):
             segs, words = [], []
             if tr:
                 def lp(f, base=done_sec, dur=src["duration"], k=k, name=src["name"]):
                     self.report("listen", (base + f * dur) / self.total,
                                 f"Слухаю слова · відео {k} з {n}", file=name)
-                segs, words = window_words(*tr.run(src["path"], lp, self.check), src)
+                segs, words = tr.run(src["path"], lp, self.check)
+                raw_words[src["id"]] = (segs, words)
+                segs, words = window_words(segs, words, src)
             data[src["id"]] = {"segs": segs, "words": words, "energy": []}
             if words:
                 _tblock("СЛОВА WHISPER · джерело %s «%s»" % (src["id"], src["name"]),
@@ -3904,6 +3919,33 @@ class Job:
                 if st_:
                     _log("Наголоси голосом (джерело %s): %s" % (src["id"], ", ".join(st_[:30])))
             done_sec += src["duration"]
+
+        if tr and s.get("talk_mode") and s.get("talk_align", True) and any(w for _, w in raw_words.values()):
+            # лінійка — після розпізнавання всіх відео: модель Whisper уже не тримаємо в пам'яті (старі компи)
+            try:
+                tr.model = None
+                import ualign as _ua
+                _ua._PK.clear()
+                import gc
+                gc.collect()
+            except Exception:
+                pass
+            for k, src in enumerate(job["sources"], 1):
+                segs, words = raw_words.get(src["id"], ([], []))
+                if not words:
+                    continue
+                self.report("listen", 0.99, f"Лінійка: точні межі слів · відео {k} з {n}", file=src["name"])
+                try:
+                    words = refine_words(src["path"], words, lambda f, m: self.report("listen", 0.99, m), self.check)
+                    segs, words = window_words(phrase_segments(words) or segs, words, src)
+                    data[src["id"]].update(segs=segs, words=words)
+                    _tblock("СЛОВА ПІСЛЯ ЛІНІЙКИ · джерело %s" % src["id"],
+                            "\n".join("%.2f\t%.2f\t%s%s" % (w["start"], w["end"], w["word"],
+                                       "\t[поза текстом]" if w.get("unheard") else "") for w in words), 200000)
+                except Cancelled:
+                    raise
+                except Exception as e:      # noqa: BLE001
+                    _log(f"Лінійка не спрацювала — межі слів від розпізнавання: {e!r}")
 
         done_sec = 0.0
         for k, src in enumerate(job["sources"], 1):

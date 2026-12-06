@@ -141,7 +141,12 @@ def _prune(version="?"):
         for p in fs:                         # частини одного запуску (trace_…_part2.log.gz) — один запуск
             key = p.name.split(".")[0].split("_part")[0]
             sess.setdefault(key, []).append(p)
-        keys = sorted(sess, key=lambda q: max(x.stat().st_mtime for x in sess[q]))
+        def _mt(x):
+            try:
+                return x.stat().st_mtime
+            except OSError:          # файл щойно стиснув / прибрав інший запуск Svit
+                return 0.0
+        keys = sorted(sess, key=lambda q: max(_mt(x) for x in sess[q]))
         keep = KEEP_SESSIONS - 1 if k in ("ui_", "trace_") else KEEP_SESSIONS   # +1 — журнал, що зараз відкриється
         for key in keys[:-keep]:
             for p in sess[key]:
@@ -154,15 +159,21 @@ def _prune(version="?"):
                     pass
         for key in keys[-KEEP_SESSIONS:-1]:  # старші запуски — стиснуті (найсвіжіший може ще писатись)
             for p in sess[key]:
-                if p.suffix == ".log" and now - p.stat().st_mtime > 120:
-                    _gzip(p)
+                try:
+                    if p.suffix == ".log" and now - p.stat().st_mtime > 120:
+                        _gzip(p)
+                except OSError:
+                    pass
     return ("Прибрав журнали старших запусків: %d файлів (%.1f МБ)" % (n, freed / 1e6)) if n else None
 
 
 def setup(version="?"):
     global _file, path
     LOG_DIR.mkdir(parents=True, exist_ok=True)
-    msg = _prune(version)
+    try:
+        msg = _prune(version)
+    except Exception as e:           # прибирання журналів ніколи не заважає запуску
+        msg = "Прибирання журналів: %r" % (e,)
     path = LOG_DIR / ("ui_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
     _file = open(str(path), "a", encoding="utf-8")
     global _tfile, tpath

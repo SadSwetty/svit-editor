@@ -74,7 +74,9 @@ def main():
     ap.add_argument("--out", default="/tmp/svit_emu")
     ap.add_argument("--set", action="append", default=[], help="налаштування поверх журналу: key=json")
     ap.add_argument("--no-render", action="store_true")
-    ap.add_argument("--asr", default="", help="crisper=<шлях до моделі> — заново розпізнати відео CrisperWhisper")
+    ap.add_argument("--asr", default="", help="parakeet=<тека> | whisper=<тека> | crisper=<тека> (еталон)")
+    ap.add_argument("--align", default="", help="тека «лінійки» (w2v-bert-uk)")
+    ap.add_argument("--plan-whole", action="store_true", help="без плану Claude: усе відео одним шматком")
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -85,7 +87,7 @@ def main():
             st[k] = json.loads(v)
         except Exception:
             st[k] = v
-    if not ans:
+    if not ans and not a.plan_whole:
         sys.exit("У журналі немає відповіді Claude (ВІДПОВІДЬ CLAUDE)")
     res = fr.Resolve(25.0)
     mp = res.project.mp
@@ -103,16 +105,50 @@ def main():
     job = api.make_job(st, sources)
     s = job["settings"]
     data = {}
-    if a.asr.startswith("crisper="):
-        engine.ensure_crisper = lambda *x, **k: a.asr.split("=", 1)[1]
-        tr = engine.CrisperTranscriber("uk")
+    if a.asr.startswith("parakeet="):
+        d_ = a.asr.split("=", 1)[1]
+        engine.ensure_parakeet = lambda *x, **k: d_
+        tr = engine.ParakeetTranscriber()
         for src in sources:
             segs_, ws_ = tr.run(src["path"], lambda f: None, lambda: None)
             words[src["id"]] = ws_
-            LOGS.append("CrisperWhisper: " + " ".join(w["word"] for w in ws_))
+    elif a.asr.startswith("crisper="):          # лише еталон для порівняння (некомерційна ліцензія)
+        from crisperwhisper import CrisperWhisperModel
+        cm = CrisperWhisperModel(a.asr.split("=", 1)[1], backend="transformers", device="cpu", compute_type="float32")
+        for src in sources:
+            r = cm.transcribe(engine.decode_audio_16k(src["path"]), sr=16000, language="uk", mode="verbatim",
+                              word_timestamps=True)
+            ws_ = []
+            for w in r.words or []:
+                t = str(w.word).strip()
+                if not t or w.start is None:
+                    continue
+                if t.startswith("["):
+                    ws_.append({"start": w.start, "end": w.end, "word": "е-е", "filler": True, "event": t})
+                else:
+                    ws_.append({"start": w.start, "end": w.end, "word": t})
+            words[src["id"]] = ws_
+    elif a.asr.startswith("whisper="):
+        import faster_whisper
+        wm = faster_whisper.WhisperModel(a.asr.split("=", 1)[1], device="cpu", compute_type="int8")
+        for src in sources:
+            seg_, _ = wm.transcribe(engine.decode_audio_16k(src["path"]), language="uk", word_timestamps=True,
+                                    vad_filter=True, initial_prompt="Ну, е-е, ммм, и-и-и… тобто, ееее, ну от.")
+            words[src["id"]] = [{"start": w.start, "end": w.end, "word": w.word.strip()} for sg in seg_ for w in sg.words]
+        del wm
+        import gc
+        gc.collect()
+    if a.align:
+        engine.ensure_ualign = lambda *x, **k: a.align
+        for src in sources:
+            if words.get(src["id"]):
+                words[src["id"]] = engine.refine_words(src["path"], engine.fix_words(words[src["id"]]))
+    if a.plan_whole:
+        ans = json.dumps({"notes": "тест: усе відео одним шматком", "videos": [{"title": "Тест", "why": "", "segments": [
+            [src["id"], 0.0, round(src["duration"], 2), "medium", 1.0, 1.06, 0, 0, [], "", True] for src in sources]}]})
     for src in sources:
         ws = words.get(src["id"], [])
-        if ws:
+        if ws and not a.align:
             ws = engine.fix_words(ws)
             try:
                 ws = engine.voice_stress(mono16k(src["path"]), ws)
@@ -141,6 +177,9 @@ def main():
     (out / "emu_log.txt").write_text("\n".join(LOGS), encoding="utf-8")
     print("DaVinci-частина:", {k: v for k, v in (resp or {}).items() if k in ("ok", "count", "timelines")})
     import render
+    import gc
+    engine._UA.clear()
+    gc.collect()
     for tl in res.project.timelines:
         render.report(tl, result, job, data, out, do_render=not a.no_render)
 
