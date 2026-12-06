@@ -1,0 +1,53 @@
+name: models-ualign
+# «Лінійка» для Svit: українська CTC-модель Yehor/w2v-bert-2.0-uk (Apache 2.0) → ONNX int8, щоб Svit не тягнув
+# PyTorch. Публікується як реліз ualign-1 (з ліцензією та NOTICE).
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: export
+        run: |
+          pip install -q --extra-index-url https://download.pytorch.org/whl/cpu torch transformers onnx onnxruntime huggingface_hub numpy onnxscript
+          python - <<'PY'
+          import torch, numpy as np, json, shutil
+          from pathlib import Path
+          from huggingface_hub import snapshot_download
+          from transformers import AutoModelForCTC
+          from transformers.models.seamless_m4t.feature_extraction_seamless_m4t import SeamlessM4TFeatureExtractor
+          src = Path(snapshot_download("Yehor/w2v-bert-2.0-uk"))
+          out = Path("ualign"); out.mkdir()
+          m = AutoModelForCTC.from_pretrained(src).eval()
+          class W(torch.nn.Module):
+              def __init__(s, m): super().__init__(); s.m = m
+              def forward(s, input_features, attention_mask): return s.m(input_features=input_features, attention_mask=attention_mask).logits
+          x = torch.randn(1, 250, 160); am = torch.ones(1, 250, dtype=torch.long)
+          torch.onnx.export(W(m), (x, am), "full.onnx", input_names=["input_features", "attention_mask"],
+                            output_names=["logits"], dynamic_axes={"input_features": {1: "t"}, "attention_mask": {1: "t"}, "logits": {1: "t"}},
+                            opset_version=17, dynamo=False)
+          from onnxruntime.quantization import quantize_dynamic, QuantType
+          quantize_dynamic("full.onnx", str(out / "w2v-bert-uk.int8.onnx"), weight_type=QuantType.QInt8)
+          fe = SeamlessM4TFeatureExtractor()
+          np.save(out / "svit_fbank.npy", np.stack([fe.mel_filters.astype(np.float64)]))
+          np.save(out / "svit_window.npy", fe.window.astype(np.float64))
+          shutil.copy(src / "vocab.json", out / "vocab.json")
+          (out / "NOTICE.txt").write_text("Model: Yehor/w2v-bert-2.0-uk by Yehor Smoliakov (https://huggingface.co/Yehor/w2v-bert-2.0-uk), "
+            "Apache License 2.0. Based on facebook/w2v-bert-2.0. Converted to ONNX and int8-quantized for Svit Editor; "
+            "weights otherwise unchanged.\n", encoding="utf-8")
+          import onnxruntime as ort
+          s = ort.InferenceSession(str(out / "w2v-bert-uk.int8.onnx"))
+          y = s.run(None, {"input_features": x.numpy(), "attention_mask": am.numpy()})[0]
+          print("ok", y.shape)
+          PY
+          curl -sL https://www.apache.org/licenses/LICENSE-2.0.txt -o ualign/LICENSE-Apache-2.0.txt
+          cd ualign && zip -q -r ../ualign-1.zip . && cd .. && ls -la ualign ualign-1.zip
+      - name: release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release delete ualign-1 -R ${{ github.repository }} -y --cleanup-tag || true
+          gh release create ualign-1 -R ${{ github.repository }} --prerelease --title "Svit: модель вирівнювання слів (ualign-1)" \
+            --notes "Yehor/w2v-bert-2.0-uk (Apache 2.0) у форматі ONNX int8 для «лінійки» розмовного відео. Див. NOTICE.txt." ualign-1.zip
