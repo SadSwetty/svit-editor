@@ -1,0 +1,33 @@
+name: test-deps
+# Пакети й моделі для тестів Svit у пісочниці розробника (емулятор DaVinci) — лише за запитом.
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "Моделі HF через кому (порожньо — лише пакети)"
+        required: false
+        default: ""
+jobs:
+  deps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - name: wheels
+        run: |
+          mkdir -p out/whl
+          pip download -d out/whl --only-binary=:all: --python-version 3.13 --platform manylinux2014_x86_64 \
+            --platform manylinux_2_28_x86_64 --platform manylinux_2_17_x86_64 --platform any \
+            onnxruntime faster-whisper ctranslate2 tokenizers huggingface_hub av tqdm
+          pip download -d out/src --no-deps --no-binary=:all: crisperwhisper || pip download -d out/src --no-deps crisperwhisper || true
+          ls -la out/whl out/src || true
+      - name: models
+        if: ${{ github.event.inputs.models != '' }}
+        run: |
+          pip install -q huggingface_hub
+          for m in $(echo "${{ github.event.inputs.models }}" | tr ',' ' '); do
+            python -c "from huggingface_hub import snapshot_download as s; print(s('$m', local_dir='out/models/'+'$m'.replace('/','__')))"
+          done
+          du -sh out/models/* || true
+      - uses: actions/upload-artifact@v4
+        with: { name: test-deps, path: out, retention-days: 3 }
