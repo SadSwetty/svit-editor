@@ -1000,7 +1000,7 @@ class Api:
                 b = self._build_for(info["timeline"])
             b = b or getattr(self, "_last_build", None)
             if not b:
-                return {"error": "Спершу змонтуй відео з піснею — тоді текст можна оновлювати безкоштовно."}
+                return {"error": "Спершу змонтуй відео — тоді текст можна міняти безкоштовно."}
             job_dir = b.get("job")
             if not job_dir and b is getattr(self, "_last_build", None) and self.last:
                 job_dir = str(self.last[0])

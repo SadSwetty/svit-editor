@@ -156,6 +156,7 @@ def main():
                 LOGS.append("voice_stress: %r" % e)
         data[src["id"]] = {"segs": engine.phrase_segments(ws) if ws else [], "words": ws, "energy": []}
     t0 = time.time()
+    engine.save_state(out, json.loads(json.dumps(data, default=str)), [])      # як Job.run — для «Оновити текст»
     result = engine.finalize(job, data, ans, out, 1)
     LOGS.append("engine: %.1f с" % (time.time() - t0))
     stamp = time.strftime("%Y%m%d_%H%M%S")

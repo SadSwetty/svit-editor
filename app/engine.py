@@ -4812,9 +4812,30 @@ def retext(job_dir, st, check=lambda: None, report=lambda f, m: None):
     except Exception:
         data = {}
     mu = job.get("music_info") or job.get("music")
-    if not mu:
-        raise RuntimeError("У цьому монтажі немає пісні — текст пісні нема до чого прив'язувати.")
     s = job["settings"]
+    if not mu:
+        # монтаж без пісні (розмова, субтитри): лише новий вигляд тексту — шрифт, колір, розмір, позиція, анімація
+        for k in ("text_mode", "text_style", "text_dyn_color", "lyrics_upper", "talk_accent", "subtitles"):
+            if k in st:
+                s[k] = st[k]
+        if not s.get("subtitles") and not s.get("text_style"):
+            raise RuntimeError("У цьому монтажі немає тексту.")
+        s["subtitles"] = True
+        job["_no_voice"] = True                 # звук не перераховуємо — змінюється лише текст
+        if s.get("talk_mode"):                  # ті самі паразити й фальстарти, що й у монтажі, — не в титри
+            for d_ in data.values():
+                if d_.get("words"):
+                    mark_fillers(d_["words"])
+                    mark_restarts(d_["words"])
+        report(0.5, "Малюю текст з новим стилем")
+        videos = cur["videos"]
+        for v in videos:
+            v.pop("text", None)
+            v.pop("srt", None)
+            v.pop("emoji", None)
+        res = finalize_videos(job, data, videos, cur.get("notes", ""), job_dir, cur.get("version", 1))
+        res["lyrics_found"] = sum(len(v.get("text") or []) for v in res.get("videos", [])) or len(res.get("text_all") or [])
+        return res
     for k in ("lyrics", "lyrics_upper", "lyrics_half", "lyrics_punch", "text_dyn_color", "text_mode", "text_style", "language", "whisper_model"):
         if k in st:
             s[k] = st[k]
@@ -4853,7 +4874,7 @@ def finalize_videos(job, data, videos, notes, out, version):
     srt_all = None
     text_all = None
     emoji_all = None
-    if s.get("talk_mode") and s.get("talk_smooth", True) and not job.get("music_info"):
+    if s.get("talk_mode") and s.get("talk_smooth", True) and not job.get("music_info") and not job.get("_no_voice"):
         try:
             voice_pieces(job, videos, out)
         except Exception as e:      # noqa: BLE001

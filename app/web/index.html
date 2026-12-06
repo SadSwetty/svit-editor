@@ -416,6 +416,15 @@
     <div class="note noi" id="note" style="display:none"></div>
     <div class="logrow"><button class="linkbtn" onclick="SV.openLog()" oncontextmenu="SV.logMenu(event)">Журнал роботи</button><button class="linkbtn" onclick="SV.saveLogs()">Завантажити журнал</button><button class="linkbtn" onclick="SV.sendLogs()">Надіслати розробнику</button><button class="linkbtn" onclick="SV.copyLog()">Скопіювати</button><span>— якщо щось вийшло не так, відкрий і надішли Claude</span></div>
     <div id="donestyle" style="width:100%;max-width:580px"></div>
+    <div class="stylebox textbox" id="textbox">
+      <div class="lbl">Текст <span class="free">наживо · $0</span><i class="i" data-tip="Шрифт, колір, розмір і місце тексту можна міняти й після монтажу — Svit одразу перемальовує титри на таймлайні в DaVinci, без Claude і без нового монтажу. Решта налаштувань тексту — у вкладці «Текст».">i</i></div>
+      <div class="fontrow"><select id="rfont"><option value="">Стандартний (Arial Bold)</option></select></div>
+      <div class="palette" id="rpal"></div>
+      <div class="stl"><label>Розмір <span class="val" id="rsizev"></span></label><input type="range" id="rsize" min="0" max="100" step="5"></div>
+      <div class="stl"><label>Обведення <span class="val" id="routv"></span></label><input type="range" id="rout" min="0" max="100" step="5"></div>
+      <div class="seg" id="rpos"><button data-v="top">Зверху</button><button data-v="center">По центру</button><button data-v="bottom">Знизу</button></div>
+      <div class="sanote" id="rtxtst"></div>
+    </div>
     <div class="stylebox" id="stylebox">
       <div class="lbl">Вигляд <span class="free">наживо · $0</span><i class="i" data-tip="Рухай повзунки — Svit одразу оновлює ефекти прямо на таймлайні в DaVinci, спершу шматок під курсором. Halation, дрімі, зерно, фантоми й контраст підкручуються миттєво; фактура, сила вінтажу, ефектів і переходів — перебудовуються. Монтаж не змінюється, Claude не викликається.">i</i></div>
       <div class="fld"><label>Фактура</label><select id="st_looktype"><option value="">як у монтажі</option><option value="none">без вінтажу</option><option value="vhs">Касета VHS</option><option value="camcorder">Камкордер 90-х</option><option value="film8">Плівка 8 мм</option><option value="film16">Плівка 16 мм</option><option value="crt">Телевізор</option><option value="lostwave">Lost wave</option><option value="bwfilm">Ч/Б кіно</option><option value="dream">Vaporwave</option></select></div>
@@ -822,7 +831,37 @@ const SV = {
       "абстракція "+s.abstract+"%"].concat(s.ov_blur?["дрімі "+s.ov_blur_strength+"%"]:[]).concat(s.auto_tone?["автоконтраст"]:[]).concat(s.upscale?["апскейл"]:[]).concat(s.denoise?["шумодав"]:[]).concat(s.cinematic?["cinematic "+s.cinematic_level+"%"]:[]).concat(s.story_on?["сюжет за змістом"]:[]).concat(s.ov_hal?["halation "+s.ov_hal_strength+"%"]:[]).concat((s.look&&s.look!=="none")?[s.look==="auto"?"вінтаж: авто":"вінтаж: "+($(`.lkcard[data-lk=${s.look}] b`)||{}).textContent]:[]).join(" · ");
     this.estimate();
   },
-  save(){ clearTimeout(this._sv); this._sv=setTimeout(()=>{
+  textKey(){ const t=this.ts(); return JSON.stringify([t.font,t.size,t.color,t.outline,t.shadow,t.glow,t.halation,t.pos,t.upper,t.rap,t.accent,
+    this.st.lyrics_upper,this.st.text_mode,this.st.text_dyn_color]) },
+  textStyleLive(){ if(!this.result) return; const k=this.textKey(); if(k===this._tsApplied) return;
+    clearTimeout(this._tsT); this._tsT=setTimeout(()=>this.textStyleRun(),700) },
+  async textStyleRun(){
+    if(this._tsBusy){ this._tsPend=true; return } const k=this.textKey(); if(k===this._tsApplied) return;
+    this._tsBusy=true; const st=$("#rtxtst"); if(st) st.textContent="Оновлюю текст у DaVinci…";
+    try{ const r=await this.api("retext", this.st);
+      if(!r||r.error){ if(st) st.textContent=(r&&r.error)||"Не вдалося оновити текст"; }
+      else { this._tsApplied=k; if(st) st.textContent="Текст оновлено ✓"; }
+    } finally { this._tsBusy=false; if(this._tsPend){ this._tsPend=false; this.textStyleRun() } } },
+  textBoxInit(){
+    if(!$("#textbox")) return; const t=this.ts(); const r=this.result||{};
+    const hasText = (r.text_all&&r.text_all.length) || r.srt_all || (r.videos||[]).some(v=>(v.text&&v.text.length)||v.srt);
+    $("#textbox").style.display = hasText ? "block" : "none"; if(!hasText) return;
+    if(!this._tsApplied) this._tsApplied=this.textKey();
+    $("#rpal").innerHTML=$("#tpal")?$("#tpal").innerHTML:"";
+    $$("#rpal b").forEach(b=>{ b.classList.toggle("on",(t.color||"#FFFFFF").toUpperCase()===String(b.dataset.c||"").toUpperCase());
+      b.onclick=()=>{ this.ts().color=b.dataset.c; this.paint(); this.save(); this.textBoxInit() } });
+    const sel=$("#rfont");
+    if(!this.fontsLoaded && !this._rfLoading){ this._rfLoading=true; this.loadFonts().then(()=>{ this._rfLoading=false; this.textBoxInit() }) }
+    if($("#tfont")) sel.innerHTML=$("#tfont").innerHTML; sel.value=t.font||"";
+    sel.onchange=()=>{ this.ts().font=sel.value; this.paint(); this.save() };
+    const sz=$("#rsize"); sz.value=t.size==null?50:t.size; $("#rsizev").textContent=sz.value;
+    sz.oninput=()=>{ this.ts().size=+sz.value; $("#rsizev").textContent=sz.value; this.save() };
+    const ou=$("#rout"); ou.value=t.outline||0; $("#routv").textContent=ou.value;
+    ou.oninput=()=>{ this.ts().outline=+ou.value; $("#routv").textContent=ou.value; this.save() };
+    $$("#rpos button").forEach(b=>{ b.classList.toggle("on",(t.pos||"bottom")===b.dataset.v);
+      b.onclick=()=>{ this.ts().pos=b.dataset.v; this.paint(); this.save(); this.textBoxInit() } });
+  },
+  save(){ this.textStyleLive(); clearTimeout(this._sv); this._sv=setTimeout(()=>{
       const cur=JSON.parse(JSON.stringify(this.st)); const d=TR.diff(this._stLog||{},cur,"");
       if(this._stLog && d.length) TR.add("налаштування: "+d.join(" · ")); this._stLog=cur;
       this.api("save_settings",this.st) },300); this.estimate() },
@@ -1121,7 +1160,8 @@ const SV = {
       const s=el.dataset.s; if(s===stage){passed=false; el.className="st act"} else el.className = passed?"st ok":"st" });
   },
   done(r){
-    clearInterval(this.timer); this.result=r; this.setPct(1);
+    clearInterval(this.timer); this.result=r; this.setPct(1); this._tsApplied=null;
+    setTimeout(()=>{ try{ this.textBoxInit() }catch(e){} }, 50);
     $$("#steps .st:not(.skip)").forEach(el=>el.className="st ok");
     setTimeout(()=>{
       const n=r.videos.length;
