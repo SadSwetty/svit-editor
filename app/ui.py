@@ -1404,6 +1404,7 @@ class Api:
                     "talk_tight": bool(st.get("talk_tight", True)),
                     "talk_hook": bool(st.get("talk_hook", True)),
                     "talk_punch": bool(st.get("talk_punch", True)),
+                    "talk_condense": int(st.get("talk_condense", 30) or 0),
                 },
             }
             if job["settings"]["talk_mode"]:      # розмовне відео: монтаж за змістом, без «кліпових» прийомів

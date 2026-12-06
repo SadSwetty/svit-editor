@@ -376,6 +376,79 @@ def window_frames(path, times, on_pct, check, src):
     return [(round(max(0.0, t - w0), 3), j) for t, j in got] if w0 else got
 
 
+def silences(path, src=None, step=0.02, min_len=0.55):
+    """Тиша в голосі за самим звуком (а не за словами Whisper): [(a, b)] у секундах від початку використаної частини.
+    Поріг — адаптивний: між «підлогою» шуму і гучністю мови. Так паузи ріжуться точно, а букви не з'їдаються."""
+    import av
+    import numpy as np
+    try:
+        c = av.open(str(path))
+    except Exception:
+        return []
+    if not c.streams.audio:
+        c.close()
+        return []
+    rate = 16000
+    hop = int(rate * step)
+    res = av.AudioResampler(format="s16", layout="mono", rate=rate)
+    parts = []
+    try:
+        for frame in c.decode(c.streams.audio[0]):
+            for f in res.resample(frame):
+                parts.append(f.to_ndarray().astype(np.float32).ravel() / 32768.0)
+    except Exception:
+        pass
+    finally:
+        c.close()
+    if not parts:
+        return []
+    return quiet_spans(np.concatenate(parts), rate, step, min_len, src_off(src) if src else 0.0)
+
+
+def quiet_spans(a, rate, step=0.02, min_len=0.55, w0=0.0):
+    import numpy as np
+    hop = int(rate * step)
+    n = len(a) // hop
+    if n < 10:
+        return []
+    db = 20 * np.log10(np.sqrt(np.mean(a[:n * hop].reshape(n, hop) ** 2, axis=1)) + 1e-9)
+    lo, hi = float(np.percentile(db, 10)), float(np.percentile(db, 90))
+    thr = lo + 0.3 * max(hi - lo, 6.0)
+    quiet = db < thr
+    out, i = [], 0
+    while i < n:
+        if quiet[i]:
+            j = i
+            while j < n and quiet[j]:
+                j += 1
+            if (j - i) * step >= min_len:
+                out.append((round(i * step - w0, 3), round(j * step - w0, 3)))
+            i = j
+        else:
+            i += 1
+    return out
+
+
+def talk_pieces(seg, words, quiet, pad=0.1):
+    """Розмовне відео: шматок мінус (тиша ≥ 0,55 с за звуком) мінус (слова-паразити). Слова Whisper тут потрібні
+    лише для паразитів — межі мови беруться зі звуку, тому склади не обрізаються."""
+    s, e = float(seg["start"]), float(seg["end"])
+    cuts = [(max(s, a + pad), min(e, b - pad)) for a, b in quiet if b > s and a < e]
+    for w in words or []:
+        if w.get("filler") and w["start"] >= s - 0.05 and w["start"] < e:
+            a, b = w["start"] - 0.03, word_end(w) + 0.03
+            cuts.append((max(s, a), min(e, b)))
+    cuts = sorted((a, b) for a, b in cuts if b - a > 0.05)
+    out, cur = [], s
+    for a, b in cuts:
+        if a > cur + 0.05:
+            out.append(dict(seg, start=cur, end=a))
+        cur = max(cur, b)
+    if e > cur + 0.05:
+        out.append(dict(seg, start=cur, end=e))
+    return [p for p in out if p["end"] - p["start"] >= 0.25] or [seg]
+
+
 def audio_energy(path, on_pct, check, duration):
     """Гучність по секундах, 0–9."""
     import av
@@ -848,7 +921,7 @@ def soundtrack_text(job):
 def word_end(w):
     """Реальний кінець слова: Whisper інколи «розтягує» слово на паузу, кашель чи невдалий дубль після нього."""
     t = str(w.get("word", "")).strip()
-    return min(float(w["end"]), float(w["start"]) + max(0.5, 0.25 + 0.09 * max(1, len(t))))
+    return min(float(w["end"]), float(w["start"]) + max(0.8, 0.35 + 0.14 * max(1, len(t))))
 
 
 def phrase_segments(words, max_len=9.0):
@@ -1235,6 +1308,14 @@ def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_video
     if s.get("talk_mode"):
         head += ["", TALK_RULES + ("" if s.get("talk_hook", True) else
                                    "\n- зачіпку з середини не став: ролик іде від початку думки.")]
+        cd = int(s.get("talk_condense", 30) or 0)
+        if cd >= 15:
+            head += ["СТИСНУТИ ДУМКУ (%d/100): спершу для себе визнач план думки автора (про що, що хоче, чому, як). "
+                     "Якщо одну й ту саму думку сказано кількома формулюваннями — бери ОДНЕ найкраще, решту пропускай "
+                     "цілими фразами. %s Сенс, факти й особисті деталі не змінюй і не втрачай; не склеюй так, щоб "
+                     "з'явилась думка, якої автор не казав." % (cd, "Прибирай лише явні повтори." if cd < 45 else
+                     "Прибирай повтори, відступи від теми й «воду» — лишай суть." if cd < 75 else
+                     "Зроби коротку вижимку: лише ключові тези, найсильніші формулювання.")]
     if s.get("cut_bad", True):
         head += ["", BAD_TAKES_RULES]
     head += ["", "МАТЕРІАЛ:"]
@@ -1668,8 +1749,20 @@ def clean_segments(raw, job, data, used, beat_from=0, beat_to=None):
     for it in segs:
         if it.pop("tighten", False) and data[it["source"]]["words"]:
             talk = bool(job.get("settings", {}).get("talk_mode"))
-            pieces = [dict(p, start=round(p["start"], 3), end=round(p["end"], 3))
-                      for p in tighten(it, data[it["source"]]["words"], max_gap=0.55 if talk else 0.45)
+            d_ = data[it["source"]]
+            if talk and "quiet" not in d_:
+                src_ = next((x for x in job.get("sources", []) if x["id"] == it["source"]), None)
+                try:
+                    d_["quiet"] = silences(src_["path"], src_) if src_ else []
+                except Exception as e:      # noqa: BLE001
+                    d_["quiet"] = []
+                    _log(f"Тиша за звуком: {e!r}")
+                _log("Розмовне відео: пауз за звуком (≥0,55 с) у джерелі %s — %d" % (it["source"], len(d_["quiet"])))
+            if talk and d_.get("quiet") is not None and (d_["quiet"] or any(w.get("filler") for w in d_["words"])):
+                raw_p = talk_pieces(it, d_["words"], d_["quiet"])
+            else:
+                raw_p = tighten(it, d_["words"], max_gap=0.45)
+            pieces = [dict(p, start=round(p["start"], 3), end=round(p["end"], 3)) for p in raw_p
                       if p["end"] - p["start"] >= 0.2]
             if len(pieces) > 1 and it.get("zoom_end") is not None:
                 # наїзд іде крізь усі мікросклейки одного шматка, а не починається заново на кожній («смикання»)
@@ -2813,7 +2906,7 @@ def caption_chunks(segs, data, offset, n=3):
     mapped, pos = [], offset
     for sg in segs:
         for w in data[sg["source"]]["words"]:
-            if w["start"] >= sg["start"] - 0.02 and word_end(w) <= sg["end"] + 0.05 and not w.get("filler"):
+            if sg["start"] - 0.05 <= w["start"] < sg["end"] - 0.08 and not w.get("filler"):
                 mapped.append({"start": pos + max(0.0, w["start"] - sg["start"]),
                                "end": pos + min(word_end(w), sg["end"]) - sg["start"],
                                "word": w["word"]})
