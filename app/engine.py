@@ -940,6 +940,44 @@ def talk_pieces(seg, words, quiet, pad=0.12, bleep=False):
             if prv:
                 a = max(a, max(prv) + 0.06)
             cuts.append((max(s, a), min(e, b), "«%s»" % str(w["word"]).strip(" ,.!?…"), str(w["word"]).strip()))
+    # жоден різ (тиша, острів, «е-е») не заходить на звучання слова: тихе «-т» у «привіт», «-ю» у «чекаю» —
+    # нижче порогу гучності, але це слово. Межі слів — від лінійки (де звучать літери) або правдоподібні Whisper.
+    prot = []
+    for w in words or []:
+        if w.get("filler") or w.get("event"):
+            continue
+        if w.get("aligned"):
+            a_, b_ = w["cstart"], w["cend"]
+            if b_ - a_ <= 0.1 * len(_norm_word(w["word"])) + 0.35:
+                prot.append((a_ - 0.04, b_ + 0.07))
+            else:        # лінійка розтягнула слово на паузу (текст розпізнавання тут неточний) — бережемо лише краї
+                prot += [(a_ - 0.04, a_ + 0.25), (b_ - 0.25, b_ + 0.07)]
+        elif w["end"] - w["start"] <= 0.15 * len(_norm_word(w["word"])) + 0.5:
+            prot.append((w["start"] - 0.03, w["end"] + 0.05))
+    if prot:
+        # усередині одного слова не буває тиші ≥0,35 с — якщо є, текст тут неточний: таку тишу не бережемо
+        split = []
+        for ps, pe in prot:
+            cur_ = ps
+            for qa, qb in vm["quiet"]:
+                if qb - qa >= 0.35 and qa > cur_ + 0.1 and qb < pe - 0.1:
+                    split.append((cur_, qa + 0.07))
+                    cur_ = qb - 0.04
+            split.append((cur_, pe))
+        prot = split
+        fixed = []
+        for a, b, lab, txt in cuts:
+            if txt:                       # різ самого слова-паразита — його межі вже узгоджені з сусідами
+                fixed.append((a, b, lab, txt))
+                continue
+            for ps, pe in prot:
+                if ps < b and pe > a:
+                    if (ps + pe) / 2 <= (a + b) / 2:
+                        a = max(a, pe)
+                    else:
+                        b = min(b, ps)
+            fixed.append((a, b, lab, txt))
+        cuts = fixed
     cuts = sorted(c for c in cuts if c[1] - c[0] > 0.05)
     out, cur, why = [], s, []
     for a, b, lab, txt in cuts:
@@ -2723,6 +2761,70 @@ def motion_text(frames, min_still=4.0):
         out += ("\nНерухомо (камера стоїть, нічого не відбувається): " + ", ".join(still[:20]) +
                 " — якщо там ще й тихо, не бери.")
     return out
+
+
+def voice_pieces(job, videos, out, fade=0.008, sr=48000):
+    """Розмовне відео: звук кожного шматка — окремим WAV з м'якими краями (8 мс), щоб на склейках не клацало.
+    Межі — ті самі кадри, що й у картинки (DaVinci ріже по кадрах), тож синхрон не з'їжджає. Запікане слово —
+    одразу «пі-ік» у цьому ж WAV."""
+    import wave
+    import numpy as np
+    import music as _m
+    srcs = {x["id"]: x for x in job["sources"]}
+    cache, n = {}, 0
+    d = Path(out) / "voice"
+    d.mkdir(parents=True, exist_ok=True)
+    k = int(fade * sr)
+    ramp = (0.5 - 0.5 * np.cos(np.linspace(0, np.pi, k))).astype(np.float32)[:, None] if k > 1 else None
+    for vi, v in enumerate(videos, 1):
+        for si, sg in enumerate(v["segments"]):
+            src = srcs.get(sg["source"])
+            if not src:
+                continue
+            if src["path"] not in cache:
+                try:
+                    cache[src["path"]] = _m.decode_stereo(src["path"], 0, 1e9, sr)
+                except Exception as e:      # noqa: BLE001
+                    _log(f"М'які склейки звуку: {e!r}")
+                    cache[src["path"]] = None
+            full = cache[src["path"]]
+            if full is None:
+                continue
+            fps = float(src.get("fps") or 25) or 25.0
+            off = float(src.get("offset") or 0)
+            sf = int(round((sg["start"] + off) * fps))
+            ef = max(sf + 1, int(round((sg["end"] + off) * fps)))
+            a, b = int(sf / fps * sr), int(ef / fps * sr)
+            y = full[a:b].copy()
+            if len(y) < b - a:
+                y = np.concatenate([y, np.zeros((b - a - len(y), 2), np.float32)])
+            if sg.get("mute"):           # запікане слово
+                t = np.arange(len(y)) / sr
+                y = np.repeat((0.2 * np.sin(2 * np.pi * 1000 * t)).astype(np.float32)[:, None], 2, axis=1)
+            if ramp is not None and len(y) > 2 * k:
+                y[:k] *= ramp
+                y[-k:] *= ramp[::-1]
+            p = d / ("svit_voice_%s_%s.wav" % (_letters_id(vi), _letters_id(si + 1)))
+            with wave.open(str(p), "wb") as w:
+                w.setnchannels(2)
+                w.setsampwidth(2)
+                w.setframerate(sr)
+                w.writeframes((np.clip(y, -1, 1) * 32767).astype("<i2").tobytes())
+            sg["voice_wav"] = str(p)
+            n += 1
+    if n:
+        _log("М'які склейки звуку: %d шматків з плавними краями (%d мс)" % (n, int(fade * 1000)))
+    return n
+
+
+def _letters_id(i):
+    """1 → «aa», без цифр: DaVinci не склеїть файли в «послідовність»."""
+    s = ""
+    i = int(i)
+    for _ in range(3):
+        s = chr(97 + i % 26) + s
+        i //= 26
+    return s
 
 
 def annotate_cuts(segs, data):
@@ -4724,6 +4826,11 @@ def finalize_videos(job, data, videos, notes, out, version):
     srt_all = None
     text_all = None
     emoji_all = None
+    if s.get("talk_mode") and s.get("talk_smooth", True) and not job.get("music_info"):
+        try:
+            voice_pieces(job, videos, out)
+        except Exception as e:      # noqa: BLE001
+            _log(f"М'які склейки звуку не вийшли — звук з кліпів: {e!r}")
     if any(sg.get("mute") for v in videos for sg in v["segments"]):
         bw = out / "svit_bleep.wav"
         try:

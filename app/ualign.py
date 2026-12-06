@@ -194,6 +194,7 @@ class Aligner:
                 if s is not None:
                     out[i]["start"] = round((fa + s) * fr, 3)
                     out[i]["end"] = round((fa + e + 1) * fr, 3)
+                    out[i]["cstart"], out[i]["cend"] = out[i]["start"], out[i]["end"]    # де звучать літери
                     out[i]["aligned"] = True
                     last = max(last, out[i]["end"])
         # CTC «спалахує» на літерах — кінець слова тягнемо до наступного (якщо поруч) або на 0,15 с

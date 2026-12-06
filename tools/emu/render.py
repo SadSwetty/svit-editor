@@ -61,6 +61,31 @@ def report(tl, result, job, data, out, do_render=True):
                 if db > -24:
                     issues.append("%s кліпу на %.2f с: за межею звучить голос (%.0f dB) — можливо, обрізано склад"
                                   % (side, at if side == "початок" else at + (b - a), db))
+    # --- слова, які склейка з'їла (не паразити і не вирізані Claude фрази)
+    if segs:
+        for sid, d in data.items():
+            ws = [w for w in d["words"] if not w.get("filler") and not w.get("event")]
+            mine = [(k, sg) for k, sg in enumerate(segs) if sg["source"] == sid]
+            for w in ws:
+                ws_, we_ = float(w.get("cstart", w["start"])), float(w.get("cend", w["end"]))
+                dur = max(0.05, we_ - ws_)
+                cv = lambda x, y: sum(max(0.0, min(y, sg["end"]) - max(x, sg["start"])) for _, sg in mine)
+                if dur > 0.1 * len(engine._norm_word(w["word"])) + 0.35:     # слово «на паузі» — перевіряємо краї
+                    cov = (cv(ws_, ws_ + 0.25) + cv(we_ - 0.25, we_)) / 0.5 * dur
+                else:
+                    cov = cv(ws_, we_)
+                if cov >= dur - 0.06:
+                    continue
+                # де саме: між двома шматками з паузою/паразитом (наш різ) чи на межі вирізаної Claude фрази
+                near = [(k, sg) for k, sg in mine if sg["start"] - 0.6 < we_ and sg["end"] + 0.6 > ws_]
+                kinds = {str((sg.get("cut") or {}).get("kind")) for k, sg in near}
+                if not near:
+                    continue
+                part = cov > 0.02
+                if kinds & {"phrase", "move"} and not part:
+                    continue
+                issues.append("%s слово «%s» (%.2f–%.2f с джерела, покрито %.0f%%)" % (
+                    "обрізано" if part else "з'їдено", w["word"], ws_, we_, 100 * cov / dur))
     # --- субтитри: чи всі слова з кліпів є в титрах
     titles = []
     for v in result["videos"]:

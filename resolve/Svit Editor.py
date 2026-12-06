@@ -63,7 +63,7 @@ try:
     BRIDGE_VERSION = (HOME / "VERSION").read_text().strip()
 except Exception:
     BRIDGE_VERSION = "?"
-BRIDGE_REV = 44      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
+BRIDGE_REV = 45      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
 SCRIPT_PATH = SCRIPTS_DIR / "Svit Editor.py"
 LOG_PATH = LOG_DIR / ("davinci_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
 SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "4:3": (1440, 1080),
@@ -1966,8 +1966,49 @@ def cut_marks(tl, vi, metas):
         L("  позначок вирізаного: %d" % n)
 
 
+def place_voice(sess, mp, tl, vi, metas):
+    """Звук розмовного відео: кожен шматок — свій WAV з плавними краями (без клацань на склейках), рівно під своєю
+    картинкою й рівно її довжини."""
+    jobs = [(ti, sg) for ti, (src, sg) in zip(vi, metas) if sg.get("voice_wav")]
+    if not jobs:
+        return
+    paths = [sg["voice_wav"] for _, sg in jobs]
+    root = mp.GetRootFolder()
+    folder = None
+    try:
+        folder = mp.AddSubFolder(root, "Svit Voice %s" % time.strftime("%H%M%S"))
+        if folder:
+            mp.SetCurrentFolder(folder)
+    except Exception:
+        folder = None
+    by_path = {}
+    for pth in paths:
+        try:
+            for c in mp.ImportMedia([pth]) or []:
+                by_path[same_path(c.GetClipProperty("File Path"))] = c
+        except Exception as e:
+            L("  імпорт %s: %s" % (os.path.basename(pth), e))
+    if folder:
+        try:
+            mp.SetCurrentFolder(root)
+        except Exception:
+            pass
+    ok = 0
+    for ti, sg in jobs:
+        mpi = by_path.get(same_path(sg["voice_wav"]))
+        if not mpi:
+            continue
+        n = max(1, int(ti.GetEnd()) - int(ti.GetStart()))
+        # як і в кліпів відео: endFrame — «після останнього» (так шматки встик, без проміжків)
+        res = mp.AppendToTimeline([{"mediaPoolItem": mpi, "mediaType": 2, "trackIndex": 1, "startFrame": 0,
+                                    "endFrame": n, "recordFrame": int(ti.GetStart())}]) or []
+        ok += 1 if res else 0
+    L("  м'які склейки звуку: %d з %d шматків" % (ok, len(jobs)))
+
+
 def place_bleeps(sess, mp, tl, vi, metas):
-    jobs = [(ti, sg) for ti, (src, sg) in zip(vi, metas) if sg.get("mute") and sg.get("bleep_wav")]
+    jobs = [(ti, sg) for ti, (src, sg) in zip(vi, metas) if sg.get("mute") and sg.get("bleep_wav")
+            and not sg.get("voice_wav")]
     if not jobs:
         return
     bl = find_or_import(sess, jobs[0][1]["bleep_wav"])
@@ -2004,8 +2045,8 @@ def append_video(mp, tl, video, by_id, size, sess=None, at=None, fx_strength=0.5
         info = {"mediaPoolItem": src["item"], "startFrame": sf, "endFrame": ef, "trackIndex": 1}
         if mus and not sg.get("voice"):
             info["mediaType"] = 1   # тільки картинка — звучить трек (а де говорять — лишаємо їхній звук)
-        if sg.get("mute"):
-            info["mediaType"] = 1   # запікане слово: картинка без звуку, звук — «пі-ік» нижче
+        if sg.get("mute") or sg.get("voice_wav"):
+            info["mediaType"] = 1   # картинка без звуку: звук — окремим WAV з м'якими краями (або «пі-ік»)
         infos.append(info)
         metas.append((src, sg))
     if not infos:
@@ -2028,6 +2069,10 @@ def append_video(mp, tl, video, by_id, size, sess=None, at=None, fx_strength=0.5
         cut_marks(tl, vi, metas)
     except Exception as e:
         L("  позначки вирізаного: %s" % e)
+    try:
+        place_voice(sess, mp, tl, vi, metas)
+    except Exception as e:
+        L("  м'які склейки звуку: %s" % e)
     try:
         place_bleeps(sess, mp, tl, vi, metas)
     except Exception as e:

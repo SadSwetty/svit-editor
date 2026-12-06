@@ -144,7 +144,7 @@ def web_root():
         return src
 UPDATE_REPO = "SadSwetty/svit-editor"   # GitHub: власник/репозиторій, звідки брати оновлення
 RESTART_CODE = 75
-BRIDGE_REV = 44        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
+BRIDGE_REV = 45        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
 URLS = {"keys": "https://platform.claude.com/settings/keys",
         "billing": "https://platform.claude.com/settings/billing",
         "usage": "https://platform.claude.com/usage"}
@@ -1407,6 +1407,7 @@ class Api:
                 "vocab": str(st.get("vocab") or "")[:400],
                 "talk_emoji": False,     # Богдан: «давай без емодзі»
                 "talk_align": bool(st.get("talk_align", True)),
+                "talk_smooth": bool(st.get("talk_smooth", True)),
                 "agent": st.get("agent") if st.get("agent") in engine.AGENTS else "",
                 "talk_bleep": bool(st.get("talk_bleep", False)),
             },
