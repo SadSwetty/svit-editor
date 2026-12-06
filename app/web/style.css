@@ -667,3 +667,4 @@ textarea.storyidea{min-height:64px}
 .sendlog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:6px}
 
 .vid .score{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:9px;background:#141414;color:#FBFAF6;font-size:11px;font-weight:600;vertical-align:1px}
+#agent button{white-space:nowrap}

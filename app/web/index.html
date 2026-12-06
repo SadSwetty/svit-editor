@@ -79,6 +79,10 @@
       <div class="ttl"><span class="num">1</span>Що змонтувати<span class="sp"></span>
         <button class="resetbtn" id="resetbtn" onclick="SV.resetSettings()" title="Вимкнути все додаткове: ефекти, переходи, вінтаж, музику, субтитри, сюжет, «ретельніше думати», апскейл, шумодав — щоб нічого не витратити випадково. Текст завдання й вибрані відео лишаться. Натисни двічі.">↺ Скинути все</button>
         <i class="i" data-tip="Головне поле. Опиши своїми словами, що хочеш отримати: скільки відео, про що, які моменти брати, де робити зум, як кадрувати. Чим конкретніше — тим краще.">i</i></div>
+      <div class="durrow agentrow"><span class="durlbl">Агент</span>
+        <span class="seg dur" id="agent"><button data-v="">Звичайний</button><button data-v="talk">Розмова</button><button data-v="promo">Промо пісні</button><button data-v="concert">Концерт</button><button data-v="vlog">Влог</button><button data-v="trend">Тренд</button></span>
+        <i class="i" data-tip="Агент — монтажер зі своїм фахом. «Розмова» — інтерв'ю й говоряща голова (за змістом, без переходів). «Промо пісні» — зачіпка з найсильнішого рядка, склейки в біт, ролик, після якого хочеться послухати трек. «Концерт» — піки енергії, зал, дропи. «Влог» — історія дня по порядку, живий темп. «Тренд» — коротко, панчлайн у кінці, ролик закільцьований. «Звичайний» — без фаху, як раніше.">i</i>
+        <span class="durnote" id="agentnote"></span></div>
       <textarea id="prompt" placeholder="Наприклад: з усіх записів концертів зроби 5 вертикальних відео по 20–30 секунд. Бери дропи й моменти, де зал співає. На ударних — різкий зум, тримай мене в центрі кадру."></textarea>
       <div class="chips" id="examples"></div>
       <div class="durrow"><span class="durlbl">Тривалість кожного відео</span>
@@ -329,7 +333,6 @@
         <div class="sw" data-k="talk_tight"><div class="lb">Прибирати паузи й «ееее»<small>Вирізає мовчання між словами всередині фраз</small></div><div class="tog"></div></div>
         <div class="sw" data-k="talk_hook"><div class="lb">Почати з найсильнішої фрази<small>Перший шматок — зачіпка з будь-якого місця, далі думка по порядку</small></div><div class="tog"></div></div>
         <div class="sw" data-k="talk_accent"><div class="lb">Акценти в субтитрах<small>Ключові слова думки виходять окремо й більшими — як у CapCut</small></div><div class="tog"></div></div>
-        <div class="sw" data-k="talk_emoji"><div class="lb">Емодзі біля акцентів<small>Claude ставить до 3 доречних емодзі над ключовими словами</small></div><div class="tog"></div></div>
         <div class="sw" data-k="talk_bleep"><div class="lb">Запікувати мат<small>Лайка звучить як «пі-ік», у субтитрах — «б###». TikTok менше ріже охоплення</small></div><div class="tog"></div></div>
         <div class="sw" data-k="talk_punch"><div class="lb">Наближення на склейках<small>Середній ↔ крупний план, щоб сховати стрибок, коли ріжеться один кадр</small></div><div class="tog"></div></div>
         <div class="sw" data-k="subtitles"><div class="lb">Субтитри<small>Розпізнана мова — стилем з вкладки «Текст»</small></div><div class="tog"></div></div>
@@ -548,13 +551,13 @@ const STEPS = [["listen","Слухаю слова"],["sound","Шукаю най�
 const DEFAULT_ST = {prompt:"",source_mode:"selected",num:"",len:0,format:"9:16",layout:"one",subtitles:true,
       auto_render:false,transcribe:true,frames:true,language:"",whisper_model:"medium",model:"claude-sonnet-5-5",
       fps:"30",pace:"normal",zoom_crop:true,zoom_dynamic:true,zoom_strength:35,adv_open:false,adv_tab:"frame",
-      music_on:false,music:null,fx_on:true,fx_allowed:["shake","flash","blur_in","glow"],fx_strength:50,abstract:25,look:"none",look_strength:60,tr_on:true,tr_allowed:["zoom","whip","dip","glitch"],ov_blur:false,ov_blur_strength:30,ov_hal:false,ov_hal_strength:40,tr_speed:60,auto_tone:true,auto_tone_strength:70,lyrics:"",lyrics_upper:false,text_mode:"svit",text_style:{font:"",size:50,color:"#FFFFFF",outline:0,shadow:40,glow:0,halation:0,pos:"bottom",anim:"fade",anim_strength:50,anim_smooth:50,rap:0,accent:"#E0352B",text_fx:"none",text_fx_k:60},dur_mode:"auto",dur_custom:20,song_sync:true,beta_updates:false,cinematic:false,cinematic_level:60,take_sync:true,match_exposure:false,adjust_fx:false,story_on:false,story_arc:"auto",story_idea:"",story_weight:70,story_whole:true,story_voice:true,music_more:[],music_multi:false,music_all:true,music_detect:true,res:"hd",upscale:false,denoise:"",music_vol:80,font_filter:"all",cut_bad:true,think_deep:false,lyrics_half:true,lyrics_punch:true,text_dyn_color:false,talk_mode:false,talk_tight:true,talk_hook:true,talk_punch:true,talk_condense:30,talk_accent:true,talk_pace:40,talk_emoji:true,talk_bleep:false};
+      music_on:false,music:null,fx_on:true,fx_allowed:["shake","flash","blur_in","glow"],fx_strength:50,abstract:25,look:"none",look_strength:60,tr_on:true,tr_allowed:["zoom","whip","dip","glitch"],ov_blur:false,ov_blur_strength:30,ov_hal:false,ov_hal_strength:40,tr_speed:60,auto_tone:true,auto_tone_strength:70,lyrics:"",lyrics_upper:false,text_mode:"svit",text_style:{font:"",size:50,color:"#FFFFFF",outline:0,shadow:40,glow:0,halation:0,pos:"bottom",anim:"fade",anim_strength:50,anim_smooth:50,rap:0,accent:"#E0352B",text_fx:"none",text_fx_k:60},dur_mode:"auto",dur_custom:20,song_sync:true,beta_updates:false,cinematic:false,cinematic_level:60,take_sync:true,match_exposure:false,adjust_fx:false,story_on:false,story_arc:"auto",story_idea:"",story_weight:70,story_whole:true,story_voice:true,music_more:[],music_multi:false,music_all:true,music_detect:true,res:"hd",upscale:false,denoise:"",music_vol:80,font_filter:"all",cut_bad:true,think_deep:false,lyrics_half:true,lyrics_punch:true,text_dyn_color:false,talk_mode:false,talk_tight:true,talk_hook:true,talk_punch:true,talk_condense:30,talk_accent:true,talk_pace:40,talk_emoji:false,talk_bleep:false,agent:""};
 // «Скинути налаштування»: усе додаткове вимкнено, щоб нічого не витратити випадково.
 // Лишаються тільки кадри для Claude (без них він монтує наосліп) і кадрування під формат (безкоштовне).
 const OFF_ST = {subtitles:false,transcribe:false,fx_on:false,fx_allowed:[],tr_on:false,tr_allowed:[],zoom_dynamic:false,
   auto_tone:false,ov_blur:false,ov_hal:false,look:"none",music_on:false,music:null,lyrics:"",song_sync:false,take_sync:false,
   music_detect:false,music_multi:false,music_more:[],cinematic:false,story_on:false,think_deep:false,upscale:false,denoise:"",
-  match_exposure:false,adjust_fx:false,cut_bad:false,auto_render:false,lyrics_half:false,lyrics_punch:false,talk_mode:false};
+  match_exposure:false,adjust_fx:false,cut_bad:false,auto_render:false,lyrics_half:false,lyrics_punch:false,talk_mode:false,agent:"",talk_bleep:false};
 // що лишається після «Скинути налаштування»: це не налаштування монтажу
 const KEEP_ON_RESET = ["prompt","ui_lang","welcome_hide","beta_updates","source_mode","log_who"];
 
@@ -669,6 +672,13 @@ const SV = {
     $$("#tfontf button").forEach(b=>b.onclick=()=>{ this.st.font_filter=b.dataset.v; this.save(); this.fontsRender() });
     $$("[data-ts]").forEach(r=>{ r.addEventListener("input",e=>{ this.ts()[r.dataset.ts]=+e.target.value; this.textPaint(); if(!r.dataset.ts.startsWith("anim")) this.textPreviewSoon() });
       r.addEventListener("change",()=>{ this.save(); if(r.dataset.ts.startsWith("anim")) this.textAnimPlay(); if(r.dataset.ts==="text_fx_k") this.fxPreview() }) });
+    $$("#agent button").forEach(b=>b.onclick=()=>{ const v=b.dataset.v;
+      this.st.agent = v==="talk" ? "" : v;
+      const was=this.st.talk_mode; this.st.talk_mode = v==="talk";
+      if(this.st.talk_mode&&!was){ Object.assign(this.st,{transcribe:true,cut_bad:true,frames:true,subtitles:true});
+        this.toast("Розмова: увімкнено слова, дублі, кадри й субтитри"+(this.st.music_on?". Музику краще вимкнути":"")) }
+      if(v==="vlog"||v==="trend") this.st.transcribe=true;
+      this.paint(); this.save() });
     $$("#dur button").forEach(b=>b.onclick=()=>{ this.st.dur_mode=b.dataset.v; if(b.dataset.v==="custom"&&!this.st.dur_custom) this.st.dur_custom=20;
       this.durToMusic(); this.paint(); this.save(); if(b.dataset.v==="custom") setTimeout(()=>$("#dursec").focus(),30) });
     $("#dursec").addEventListener("change",e=>{ this.st.dur_custom=Math.max(3,Math.min(1800,Math.round(+e.target.value||20))); this.durToMusic(); this.paint(); this.save() });
@@ -739,6 +749,10 @@ const SV = {
   paint(){
     const s=this.st;
     $$("#dur button").forEach(b=>b.classList.toggle("on",b.dataset.v===(s.dur_mode||"auto")));
+    const ag = s.talk_mode ? "talk" : (s.agent||"");
+    $$("#agent button").forEach(b=>b.classList.toggle("on",b.dataset.v===ag));
+    if($("#agentnote")) $("#agentnote").textContent = {talk:"налаштування — у вкладці «Розмова»",promo:"найкраще з музикою й текстом пісні",
+      concert:"найкраще з треком концерту",vlog:"голос лишається, музика — фоном",trend:"7–15 с, закільцьовано"}[ag]||"";
     $("#durcust").style.display = s.dur_mode==="custom" ? "inline-flex" : "none"; if(document.activeElement!==$("#dursec")) $("#dursec").value=s.dur_custom||20;
     $("#durnote").textContent = s.music_on&&s.music&&s.music.path&&!this.soundtrack() ? "з музикою — довжина = вибраний шматок треку" : "";
     $("#prompt").value=s.prompt; if(document.activeElement!==$("#lyrics")) $("#lyrics").value=s.lyrics||""; this.lyrStat(); this.lipInfo(); $("#num").value=s.num; $("#len").selectedIndex=s.len||0; $("#lang").value=s.language||"";

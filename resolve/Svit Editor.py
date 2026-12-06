@@ -2955,16 +2955,27 @@ def new_timeline(project, mp, name):
         have = set(project.GetTimelineByIndex(k).GetName() for k in range(1, (project.GetTimelineCount() or 0) + 1))
     except Exception:
         have = set()
+    import re as _re
+    orig = name
+    # DaVinci мовчки не створює таймлайн із «:», «/», «\», «*», «?», «"», «<», «>», «|» у назві
+    name = _re.sub(r'[:/\\*?"<>|]+', " ", str(name))
+    name = _re.sub(r"\s+", " ", name).strip(" .-") or "Svit монтаж"
     cand = name
     for n in range(2, 60):
         if cand not in have:
             tl = mp.CreateEmptyTimeline(cand)
             if tl:
-                if cand != name:
-                    L("Таймлайн «%s» уже є — новий названо «%s»" % (name, cand))
+                if cand != orig:
+                    L("Таймлайн «%s» названо «%s»" % (orig, cand))
                 return tl
+            if n > 4:
+                break
         cand = "%s %d" % (name, n)
-    return None
+    cand = "Svit монтаж %s" % time.strftime("%H%M%S")
+    tl = mp.CreateEmptyTimeline(cand)
+    if tl:
+        L("Таймлайн «%s» DaVinci не прийняв — названо «%s»" % (orig, cand))
+    return tl
 
 
 def place_titles(sess, mp, tl, items, anim, tpl, track=None):

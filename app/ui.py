@@ -1407,7 +1407,8 @@ class Api:
                     "talk_condense": int(st.get("talk_condense", 30) or 0),
                     "talk_accent": bool(st.get("talk_accent", True)),
                     "talk_pace": int(st.get("talk_pace", 40) if st.get("talk_pace") is not None else 40),
-                    "talk_emoji": bool(st.get("talk_emoji", True)),
+                    "talk_emoji": False,     # Богдан: «давай без емодзі»
+                    "agent": st.get("agent") if st.get("agent") in engine.AGENTS else "",
                     "talk_bleep": bool(st.get("talk_bleep", False)),
                 },
             }
@@ -1421,6 +1422,11 @@ class Api:
                         svlog.log("Розмовне відео: розпізнавання — «Максимально точно» (large-v3) на відеокарті")
                 except Exception:
                     pass
+            ag = job["settings"].get("agent")
+            if ag and not job["settings"]["talk_mode"]:
+                if ag in ("vlog", "trend"):
+                    job["settings"]["transcribe"] = True
+                svlog.log("Агент: %s" % engine.AGENTS[ag][0])
             mu = st.get("music") or {}
             tl = soundtrack_list(st)
             if st.get("music_on") and tl:
