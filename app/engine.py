@@ -991,7 +991,14 @@ def talk_sentences(segs, words):
     if not words:
         return segs
     ws = [w for w in words if str(w.get("word", "")).strip()]
-    end_p = lambda w: str(w["word"]).strip()[-1:] in ".!?…,;:"
+    def end_p(w):
+        c = str(w["word"]).strip()[-1:]
+        if c in ".!?…":
+            return True
+        if c in ",;:":       # кома — межа лише після справжньої паузи, інакше речення ще триває
+            j = ws.index(w)
+            return j + 1 >= len(ws) or ws[j + 1]["start"] - word_end(w) >= 1.2
+        return False
     out = []
     for x in segs:
         st, en = float(x["start"]), float(x["end"])
@@ -1217,6 +1224,7 @@ def snap_phrase(st, en, spans, sdur, slack=1.2, end_slack=10.0):
 # ---- невдалі дублі: підказки з розшифровки (самі рішення — за Claude, він ще й бачить кадри)
 RETAKE_CUES = ("ще раз", "ще разок", "заново", "спочатку давай", "стоп", "дубль", "давай ще", "не те",
                "перезапиш", "запиши ще", "one more time", "let me start", "start over", "take two", "redo")
+GREET = ("привіт", "привітик", "вітаю", "всім", "друзі", "hello", "hi", "hey")
 TALK_RULES = """РОЗМОВНЕ ВІДЕО (головне правило цього монтажу — сенс сказаного, а не картинка):
 - кожен ролик — ЗАКІНЧЕНА думка: має початок і кінець, глядач розуміє, про що мова, без контексту;
 - шматки йдуть У ТОМУ ПОРЯДКУ, у якому автор це сказав (програма сама відсортує); лише ПЕРШИМ шматком можна
@@ -1252,6 +1260,13 @@ def retake_hints(segs, window=150.0):
         why = None
         low = " " + " ".join(toks[i]) + " "
         cue = next((c for c in RETAKE_CUES if " " + c + " " in low or low.strip().startswith(c)), None)
+        if cue and len(toks[i]) > 5:
+            # «І ще раз привіт…», «хотів ще раз зробити тест…» — звичайна мова, а не перезапис:
+            # репліка-перезапис коротка або стоїть у самому кінці фрази
+            k = low.find(" " + cue + " ")
+            after = low[k + len(cue) + 2:].split() if k >= 0 else []
+            if (after and after[0] in GREET) or len(after) > 2:
+                cue = None
         if cue:
             why = "у фразі «%s» — схоже на технічну репліку/перезапис" % cue
         if len(toks[i]) >= 3:
@@ -1308,6 +1323,10 @@ def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_video
     if s.get("talk_mode"):
         head += ["", TALK_RULES + ("" if s.get("talk_hook", True) else
                                    "\n- зачіпку з середини не став: ролик іде від початку думки.")]
+        if s.get("subtitles") and s.get("talk_accent", True):
+            head += ["АКЦЕНТИ: додай у JSON верхнього рівня поле \"talk_accents\": 3–8 ключових слів зі сказаного — "
+                     "на яких тримається думка (нове, важливе, емоційне; не службові «і», «я», «так», «що»). Пиши "
+                     "точно в тій формі, як у розпізнаному тексті. Програма виділить ці слова в субтитрах."]
         cd = int(s.get("talk_condense", 30) or 0)
         if cd >= 15:
             head += ["СТИСНУТИ ДУМКУ (%d/100): спершу для себе визнач план думки автора (про що, що хоче, чому, як). "
@@ -2062,6 +2081,9 @@ def talk_punch(segs):
 
 def clean_plan(plan, job, data, prev_videos=None):
     videos, used = [], {}
+    if isinstance(plan.get("talk_accents"), list):
+        job["talk_accents"] = [str(x).strip() for x in plan["talk_accents"] if str(x).strip()][:10]
+        _log("Акценти в розмові від Claude: " + ", ".join(job["talk_accents"]))
     if isinstance(plan.get("lyric_accents"), list):
         job["lyric_accents"] = [str(x).strip() for x in plan["lyric_accents"] if str(x).strip()][:6]
         _log("Сильні слова від Claude: " + ", ".join(job["lyric_accents"]))
@@ -2902,7 +2924,13 @@ def fmt_ts(t):
     return f"{ms // 3600000:02}:{ms // 60000 % 60:02}:{ms // 1000 % 60:02},{ms % 1000:03}"
 
 
-def caption_chunks(segs, data, offset, n=3):
+def _wkey(t):
+    import re
+    return re.sub(r"[^\w']", "", str(t).lower().replace("’", "'").replace("ʼ", "'"))
+
+
+def caption_chunks(segs, data, offset, n=3, accents=None):
+    acc = {_wkey(w) for a in (accents or []) for w in str(a).split() if len(_wkey(w)) > 2}
     mapped, pos = [], offset
     for sg in segs:
         for w in data[sg["source"]]["words"]:
@@ -2910,11 +2938,13 @@ def caption_chunks(segs, data, offset, n=3):
                 mapped.append({"start": pos + max(0.0, w["start"] - sg["start"]),
                                "end": pos + min(word_end(w), sg["end"]) - sg["start"],
                                "word": w["word"]})
+                if acc and _wkey(w["word"]) in acc:
+                    mapped[-1].update(punch=True, accent=True)
         pos += sg["end"] - sg["start"]
     chunks, cur = [], []
     for w in mapped:
-        if cur and (len(cur) >= n or w["start"] - cur[-1]["end"] > 0.6):
-            chunks.append(cur)
+        if cur and (len(cur) >= n or w["start"] - cur[-1]["end"] > 0.6 or w.get("accent") or cur[-1].get("accent")):
+            chunks.append(cur)      # акцентне слово — окремим титром, щоб його виділило
             cur = []
         cur.append(w)
     if cur:
@@ -3905,7 +3935,8 @@ def finalize_videos(job, data, videos, notes, out, version):
         ms = float(job["music_info"].get("start", 0))
         per_video = lambda v, off: lyric_chunks(lt, ms, off, v["duration"])
     elif s.get("subtitles") and s.get("transcribe") and not job.get("music_info"):
-        per_video = lambda v, off: caption_chunks(v["segments"], data, off)
+        _acc = job.get("talk_accents") if s.get("talk_mode") and s.get("talk_accent", True) else None
+        per_video = lambda v, off: caption_chunks(v["segments"], data, off, accents=_acc)
     if per_video:
         svit_text = s.get("text_mode", "svit") in ("svit", "img")
         style = dict(s.get("text_style") or {})
