@@ -134,7 +134,7 @@
     "Застосовую…": "Applying…",
     "Розташування файлу": "Show file location", "Стиснути думку": "Condense the thought", "Акценти в субтитрах": "Accents in subtitles", "Темп склейок": "Cut pace", "щільно": "tight", "природно": "natural", "з повітрям": "airy",
     "Емодзі біля акцентів": "Emoji on accents", "Claude ставить до 3 доречних емодзі над ключовими словами": "Claude adds up to 3 fitting emoji above key words",
-    "Запікувати мат": "Bleep profanity", "Агент": "Agent", "Звичайний": "Standard", "Розмова": "Talk", "Промо пісні": "Song promo", "Концерт": "Concert", "Влог": "Vlog", "Тренд": "Trend",
+    "Запікувати мат": "Bleep profanity", "Агент": "Agent", "Імена й назви для розпізнавання": "Names and terms for recognition", "Звичайний": "Standard", "Розмова": "Talk", "Промо пісні": "Song promo", "Концерт": "Concert", "Влог": "Vlog", "Тренд": "Trend",
     "налаштування — у вкладці «Розмова»": "settings — in the Talk tab", "найкраще з музикою й текстом пісні": "best with music and lyrics", "найкраще з треком концерту": "best with the concert track",
     "голос лишається, музика — фоном": "voice stays, music in the background", "7–15 с, закільцьовано": "7–15 s, looped", "Лайка звучить як «пі-ік», у субтитрах — «б###». TikTok менше ріже охоплення": "Swear words are bleeped and masked in subtitles. TikTok cuts reach less", "Ключові слова думки виходять окремо й більшими — як у CapCut": "Key words of the thought appear on their own and larger — like CapCut", "як сказав": "as said", "без повторів": "no repeats",
     "коротка вижимка": "short essence", "стисло": "concise", "вижимка": "essence", "Розмова": "Talk", "Розмовне відео": "Talking video",

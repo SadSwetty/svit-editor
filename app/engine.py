@@ -291,9 +291,76 @@ def ensure_model(name, on_progress, check=lambda: None):
             from err[0]
 
 
+def vocab_list(text, prompt=""):
+    """Словник для розпізнавання: те, що автор вписав, + імена й назви з запиту (слова з великої літери, латиниця)."""
+    out = []
+    for part in re.split(r"[,;\n]+", text or ""):
+        p = part.strip()
+        if 1 < len(p) <= 40:
+            out.append(p)
+    for m in re.finditer(r"(?<![.!?]\s)(?<!^)\b([A-ZА-ЯІЇЄҐ][\w'’-]{2,}(?:\s+[A-ZА-ЯІЇЄҐ][\w'’-]{2,})*)", prompt or ""):
+        out.append(m.group(1))
+    for m in re.finditer(r"\b([A-Za-z][A-Za-z0-9'-]{2,}(?:\s+[A-Z][A-Za-z0-9'-]+)*)", prompt or ""):
+        if m.group(1).lower() not in ("tiktok", "reels", "shorts", "youtube", "instagram", "the", "and"):
+            out.append(m.group(1))
+    seen, res = {"tiktok", "reels", "shorts", "youtube", "instagram"}, []
+    for x in out:
+        k = x.lower()
+        if k not in seen:
+            seen.add(k)
+            res.append(x)
+    return res[:30]
+
+
+def fix_words(words):
+    """Артефакти Whisper: «Світ» + «-едітор» → «Світ-едітор», «па» + «-па.» → «па-па.»; порожні токени геть."""
+    out = []
+    for w in words:
+        t = str(w.get("word", "")).strip()
+        if not t:
+            continue
+        if out and (t[0] in "-–" and len(t) > 1 and t[1].isalpha() or t[0] in "’'" and len(t) > 1) \
+                and w["start"] - out[-1]["end"] < 0.35:
+            out[-1] = dict(out[-1], word=out[-1]["word"].rstrip("-") + ("-" + t[1:] if t[0] in "-–" else t),
+                           end=w["end"])
+            continue
+        out.append(dict(w, word=t))
+    return out
+
+
+def voice_stress(audio, words, rate=16000):
+    """Наголоси голосом: слово, сказане помітно гучніше й/або протяжніше за сусідів (±4 слова) — так говорять
+    головне. Лише numpy, без моделей і без грошей. Ставить w["stress"] (0–1) найсильнішим ~12% слів."""
+    import numpy as np
+    if audio is None or len(words) < 6:
+        return words
+    db, dur = [], []
+    for w in words:
+        a, b = int(w["start"] * rate), int(min(word_end(w), w["end"]) * rate)
+        seg = audio[a:max(a + 160, b)]
+        db.append(20 * np.log10(float(np.sqrt(np.mean(seg.astype(np.float64) ** 2))) + 1e-6) if len(seg) else -90.0)
+        dur.append((b - a) / rate / max(1, len(re.sub(r"\W", "", str(w["word"])))))
+    db, dur = np.array(db), np.array(dur)
+    sc = np.zeros(len(words))
+    for i in range(len(words)):
+        lo, hi = max(0, i - 4), min(len(words), i + 5)
+        nb = [j for j in range(lo, hi) if j != i]
+        sc[i] = (db[i] - np.median(db[nb])) / 3.0 + (dur[i] / (np.median(dur[nb]) + 1e-3) - 1.0)
+    content = [i for i, w in enumerate(words) if len(re.sub(r"\W", "", str(w["word"]))) >= 4 and not w.get("filler")]
+    if not content:
+        return words
+    thr = max(0.9, float(np.quantile(sc[content], 0.88)))
+    out = list(words)
+    for i in content:
+        if sc[i] >= thr:
+            out[i] = dict(out[i], stress=round(float(min(1.0, sc[i] / 3.0)), 2))
+    return out
+
+
 class Transcriber:
-    def __init__(self, model_name, language):
+    def __init__(self, model_name, language, vocab=None):
         self.model_name, self.language, self.model = model_name, language, None
+        self.vocab = [v for v in (vocab or []) if v]
 
     def load(self):
         if self.model is None:
@@ -304,8 +371,17 @@ class Transcriber:
         audio = decode_audio_16k(path, check)
         if audio is None or len(audio) < 1600:
             return [], []
-        segments, info, self.model = whisper_segments(self.model, audio, language=self.language or None,
-                                                      word_timestamps=True, vad_filter=has_vad())
+        kw = dict(language=self.language or None, word_timestamps=True, vad_filter=has_vad())
+        if self.vocab:
+            # підказка моделі: як пишуться імена й назви (Svit Editor, SadSvit…) — без неї вони стають «Світ -едітор»
+            kw["initial_prompt"] = ("Імена й назви: " + ", ".join(self.vocab) + ".")[:220]
+            try:
+                import inspect
+                if "hotwords" in inspect.signature(self.model.transcribe).parameters:
+                    kw["hotwords"] = " ".join(self.vocab)[:200]
+            except Exception:
+                pass
+        segments, info, self.model = whisper_segments(self.model, audio, **kw)
         segs, words = [], []
         for s in segments:
             check()
@@ -316,6 +392,13 @@ class Transcriber:
                 if w.word.strip():
                     words.append({"start": float(w.start), "end": float(w.end),
                                   "word": w.word.strip()})
+        words = fix_words(words)
+        for sg in segs:
+            sg["text"] = re.sub(r"\s+([-–])(?=\w)", r"\1", sg["text"])
+        try:
+            words = voice_stress(audio, words)
+        except Exception as e:      # noqa: BLE001
+            _log(f"Наголоси голосом: {e!r}")
         return segs, words
 
 
@@ -965,7 +1048,9 @@ def soundtrack_text(job):
     for tid, p in tracks.items():
         en = " ".join(str(e) for e in p["energy"])
         lines.append(f"Трек №{tid} «{p['name']}»: {_mmss(p['duration'])}, {p['bpm']:.0f} BPM; енергія кожні 10 с "
-                     f"(0–9): {en}; найсильніша частина {_mmss(p['peak'][0])}–{_mmss(p['peak'][1])}")
+                     f"(0–9): {en}; найсильніша частина {_mmss(p['peak'][0])}–{_mmss(p['peak'][1])}"
+                     + (f"; приспів (повторюється) {_mmss(p['chorus']['start'])}"
+                        + "".join(", " + _mmss(a) for a in p["chorus"].get("also", [])) if p.get("chorus") else ""))
     names = {str(x["id"]): x.get("name") for x in job["sources"]}
     fl = [f"- у джерелі №{sid} («{names.get(sid, sid)}») звучить трек №{f['track']}: секунда джерела t = "
           f"момент треку t{f['offset']:+.1f} с"
@@ -1456,6 +1541,11 @@ def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_video
             parts += [f"[{x['start']:.1f}–{x['end']:.1f}] {x['text']}" for x in segs]
             if s.get("cut_bad", True):
                 parts += retake_text(d["segs"])
+            st_ = [w for w in d.get("words") or [] if w.get("stress")]
+            if st_:
+                parts.append("Наголоси голосом (автор сказав ці слова помітно гучніше/протяжніше — це те, що для нього "
+                             "головне; добрі кандидати на акценти, зачіпку й крупний план): " +
+                             ", ".join("%s (%.1f)" % (str(w["word"]).strip(" ,.!?…"), w["start"]) for w in st_[:40]))
         elif s.get("transcribe"):
             parts.append("Текст: слів не знайдено.")
         if d["energy"]:
@@ -3140,6 +3230,11 @@ def _wkey(t):
     return re.sub(r"[^\w']", "", str(t).lower().replace("’", "'").replace("ʼ", "'"))
 
 
+CAP_CHARS = 18      # вертикальне відео: до ~18 знаків у титрі, щоб читалось за пів секунди
+GLUE = {"і", "й", "та", "а", "але", "в", "у", "з", "із", "зі", "до", "на", "по", "за", "від", "для", "про", "що",
+        "як", "не", "ні", "чи", "бо", "то", "це", "ж", "же", "би", "б", "the", "a", "an", "to", "of", "and", "in"}
+
+
 def caption_chunks(segs, data, offset, n=3, accents=None, emoji=None, mask=False):
     acc = {_wkey(w) for a in (accents or []) for w in str(a).split() if len(_wkey(w)) > 2}
     emoji, used_e = emoji or {}, set()
@@ -3160,10 +3255,24 @@ def caption_chunks(segs, data, offset, n=3, accents=None, emoji=None, mask=False
                         used_e.add(e_)
         pos += sg["end"] - sg["start"]
     chunks, cur = [], []
-    for w in mapped:
-        if cur and (len(cur) >= n or w["start"] - cur[-1]["end"] > 0.6 or w.get("accent") or cur[-1].get("accent")):
-            chunks.append(cur)      # акцентне слово — окремим титром, щоб його виділило
-            cur = []
+    clen = lambda c: sum(len(x["word"]) for x in c) + max(0, len(c) - 1)
+    for i, w in enumerate(mapped):
+        if cur:
+            last = cur[-1]["word"]
+            brk = (len(cur) >= n or clen(cur) + 1 + len(w["word"]) > CAP_CHARS
+                   or w["start"] - cur[-1]["end"] > 0.6 or w.get("accent") or cur[-1].get("accent")
+                   or last[-1:] in ".!?…"                              # кінець речення — завжди новий титр
+                   or (last[-1:] in ",;:—" and len(cur) >= 2))         # після коми — якщо в титрі вже 2 слова
+            if brk:
+                # коротке службове слово («і», «в», «що», «не»…) не висне в кінці титру — переходить до свого слова
+                if len(cur) >= 2 and _wkey(cur[-1]["word"]) in GLUE and cur[-1]["word"][-1:].isalpha() \
+                        and not cur[-1].get("accent"):
+                    nxt = [cur.pop()]
+                    chunks.append(cur)
+                    cur = nxt
+                else:
+                    chunks.append(cur)
+                    cur = []
         cur.append(w)
     if cur:
         chunks.append(cur)
@@ -3345,7 +3454,10 @@ class Job:
 
         tr = None
         if s.get("transcribe"):
-            tr = Transcriber(s.get("whisper_model", "medium"), s.get("language"))
+            vocab = vocab_list(s.get("vocab", ""), job.get("prompt", ""))
+            tr = Transcriber(s.get("whisper_model", "medium"), s.get("language"), vocab)
+            if vocab:
+                _log("Словник для розпізнавання: " + ", ".join(vocab))
             ensure_model(tr.model_name, lambda f, m: self.report("listen", 0, m), self.check)
             self.report("listen", 0, "Завантажую модель розпізнавання мови")
             tr.load()
@@ -3361,7 +3473,12 @@ class Job:
             data[src["id"]] = {"segs": segs, "words": words, "energy": []}
             if words:
                 _tblock("СЛОВА WHISPER · джерело %s «%s»" % (src["id"], src["name"]),
-                        "\n".join("%.2f\t%.2f\t%s" % (w["start"], w["end"], w["word"]) for w in words), 200000)
+                        "\n".join("%.2f\t%.2f\t%s%s" % (w["start"], w["end"], w["word"],
+                                                       "\t[наголос %.2f]" % w["stress"] if w.get("stress") else "")
+                                  for w in words), 200000)
+                st_ = [w["word"] for w in words if w.get("stress")]
+                if st_:
+                    _log("Наголоси голосом (джерело %s): %s" % (src["id"], ", ".join(st_[:30])))
             done_sec += src["duration"]
 
         done_sec = 0.0
@@ -4176,6 +4293,11 @@ def finalize_videos(job, data, videos, notes, out, version):
         per_video = lambda v, off: lyric_chunks(lt, ms, off, v["duration"])
     elif s.get("subtitles") and s.get("transcribe") and not job.get("music_info"):
         _acc = job.get("talk_accents") if s.get("talk_mode") and s.get("talk_accent", True) else None
+        if s.get("talk_mode") and s.get("talk_accent", True) and not _acc:
+            _acc = [str(w["word"]).strip(" ,.!?…") for d_ in data.values() for w in d_.get("words") or []
+                    if w.get("stress", 0) >= 0.3][:8] or None
+            if _acc:
+                _log("Акценти — за наголосами голосу: " + ", ".join(_acc))
         _emo = job.get("talk_emoji") if _acc and s.get("talk_emoji", True) else None
         _msk = bool(s.get("talk_mode") and s.get("talk_bleep"))
         per_video = lambda v, off: caption_chunks(v["segments"], data, off, accents=_acc, emoji=_emo, mask=_msk)

@@ -1407,6 +1407,7 @@ class Api:
                     "talk_condense": int(st.get("talk_condense", 30) or 0),
                     "talk_accent": bool(st.get("talk_accent", True)),
                     "talk_pace": int(st.get("talk_pace", 40) if st.get("talk_pace") is not None else 40),
+                    "vocab": str(st.get("vocab") or "")[:400],
                     "talk_emoji": False,     # Богдан: «давай без емодзі»
                     "agent": st.get("agent") if st.get("agent") in engine.AGENTS else "",
                     "talk_bleep": bool(st.get("talk_bleep", False)),

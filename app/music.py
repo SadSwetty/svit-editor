@@ -147,7 +147,7 @@ def analyze(path, start, end):
     if len(rel) > 3:
         bpm = 60.0 / float(np.median(np.diff(rel)))
     return {"path": str(path), "start": round(start, 3), "end": round(end, 3), "length": length,
-            "bpm": round(bpm, 1), "beats": rel, "grid": grid, "energy": lvl, "bars": bars}
+            "bpm": round(bpm, 1), "beats": rel, "grid": grid, "energy": lvl, "bars": bars, "chorus": _safe_chorus(y)}
 
 
 def music_text(m):
@@ -157,9 +157,17 @@ def music_text(m):
     for i, (b, e) in enumerate(zip(m["beats"], m["energy"])):
         parts.append(("|" if i in bars else "") + f"{b:.2f}:{e}")
     lines = [" ".join(parts[i:i + 16]) for i in range(0, len(parts), 16)]
+    ch, chs = m.get("chorus"), ""
+    if ch:
+        rel = [t - m["start"] for t in [ch["start"]] + ch.get("also", [])]
+        inside = [t for t in rel if -2 < t < m["length"] - 2]
+        chs = ("\nПриспів (ділянка, що повторюється в треку): " +
+               (", ".join("з %.1f с фрагмента" % max(0.0, t) for t in inside) if inside else
+                "у вибраний фрагмент не потрапив (у треку — %.0f–%.0f с)" % (ch["start"], ch["end"])) +
+               " — тут найсильніші кадри: крупні плани, ліпсінк, пік енергії.")
     return (f"МУЗИКА (монтаж під трек): фрагмент пісні {m['start']:.1f}–{m['end']:.1f} с "
             f"({m['length']:.1f} с), темп {m['bpm']:.0f} BPM, ударів: {len(m['beats'])}.\n"
-            f"Удари — секунди від початку фрагмента : енергія 0–9; «|» — початок такту:\n" + "\n".join(lines))
+            f"Удари — секунди від початку фрагмента : енергія 0–9; «|» — початок такту:\n" + "\n".join(lines) + chs)
 
 
 _PREV_CACHE = {}
@@ -233,6 +241,39 @@ def _xcorr(a, b):
         n *= 2
     cc = np.fft.irfft(np.fft.rfft(a, n) * np.conj(np.fft.rfft(b, n)), n)
     return np.concatenate([cc[:len(a)], cc[n - len(b) + 1:]])
+
+
+def chorus(y, sr=SR, win=8):
+    """Приспів = ділянка, яка найсильніше повторюється в треку (гармонія + гучність), як у музичних
+    AI-аналізаторах. Лише numpy. Повертає {"start", "end", "also": [інші входження]} у секундах або None."""
+    ch = chroma(y, sr)
+    fps = sr / HOP
+    n = int(len(ch) / fps)
+    if n < 3 * win:
+        return None
+    sec = np.array([ch[int(i * fps):int((i + 1) * fps)].mean(axis=0) for i in range(n)])
+    sec /= (np.linalg.norm(sec, axis=1, keepdims=True) + 1e-6)
+    S = sec @ sec.T
+    rms = np.array([float(np.sqrt(np.mean(y[i * sr:(i + 1) * sr] ** 2))) for i in range(n)])
+    rms = rms / (rms.max() + 1e-9)
+    m = n - win
+    M = np.zeros((m, m), dtype=np.float32)          # M[t, t2] — схожість 8-секундних вікон
+    ker = np.ones(win) / win
+    for lag in range(win, m):
+        d = np.convolve(np.diagonal(S, lag), ker, mode="valid")[:m - lag]
+        idx = np.arange(len(d))
+        M[idx, idx + lag] = d
+        M[idx + lag, idx] = d
+    H = np.where(M > 0.75, M, 0.0)
+    score = H.sum(axis=1) + 2.0 * np.convolve(rms, ker, mode="valid")[:m]
+    score[H.sum(axis=1) == 0] = -1e9
+    t = int(np.argmax(score))
+    if score[t] < -1e8:
+        return None
+    also = sorted(int(x) for x in np.where(H[t] > 0)[0])
+    uniq = [a for i, a in enumerate(also) if i == 0 or a - also[i - 1] >= win]
+    out = {"start": float(t), "end": float(t + win), "also": [float(a) for a in uniq][:4]}
+    return out
 
 
 def song_features(path):
@@ -387,7 +428,15 @@ def track_profile(path):
         bpm = 60.0 / float(np.median(np.diff(beats)))
     return {"path": str(path), "duration": round(dur, 2), "bpm": round(bpm, 1),
             "beats": [round(float(b), 3) for b in beats], "bars": bars, "energy": energy,
-            "peak": [round(k * step, 1), round(min(dur, (k + win) * step), 1)]}
+            "peak": [round(k * step, 1), round(min(dur, (k + win) * step), 1)],
+            "chorus": _safe_chorus(y)}
+
+
+def _safe_chorus(y):
+    try:
+        return chorus(y[:SR * 420])        # до 7 хв — вистачить, щоб знайти повтор
+    except Exception:
+        return None
 
 
 def snap_to_bar(t, prof, tol=1.2):

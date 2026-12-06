@@ -342,6 +342,8 @@
       </div>
       <div class="tab" data-t="analysis">
         <div class="sw" data-k="transcribe"><div class="lb">Слухати слова<small>Для інтерв'ю, влогів і субтитрів. На довгих концертах займає час</small></div><i class="i" data-tip="Розпізнає слова й тексти пісень з таймкодами. Працює на твоєму комп'ютері, безкоштовно.">i</i><div class="tog"></div></div>
+        <div class="fld" style="margin:2px 0 12px"><label>Імена й назви для розпізнавання <i class="i" data-tip="Через кому: як пишуться імена, назви, бренди, сленг — наприклад «Svit Editor, SadSvit, Настя». Розпізнавання слів (Whisper) підлаштується, і в субтитрах буде «Svit Editor», а не «Світ -едітор». Імена з тексту запиту додаються самі. Безкоштовно — працює на твоєму комп'ютері.">i</i></label>
+          <input id="vocab" placeholder="Svit Editor, SadSvit, Настя" spellcheck="false"></div>
         <div class="sw" data-k="cut_bad"><div class="lb">Прибирати невдалі дублі<small>Фальстарти й повтори фраз, «ще раз», телефон у руках, камера в підлогу, розфокус</small></div><i class="i up" data-tip="Svit шукає в розшифровці фрази, сказані кілька разів, і репліки на кшталт «ще раз», «стоп», «заново». Claude бере лише останній вдалий дубль, а по кадрах пропускає моменти, де людина дивиться в телефон, поправляє камеру, камера дивиться в підлогу чи розфокусована. Найкраще працює разом зі «Слухати слова» і «Дивитись кадри».">i</i><div class="tog"></div></div>
         <div class="sw" data-k="think_deep"><div class="lb">Ретельніше думати<small>Claude довше обмірковує план. Дорожче приблизно в 1.5–2 рази</small></div><i class="i up" data-tip="Перед планом Claude «думає», і ці роздуми оплачуються. Типово Svit просить думати коротко — монтаж дешевший і швидший. Увімкни для складних запитів: сюжет, інтерв'ю, багато різних ідей в одному запиті.">i</i><div class="tog"></div></div>
         <div class="sw" data-k="frames"><div class="lb">Дивитись кадри<small>Щоб правильно кадрувати й обирати красиві моменти</small></div><i class="i up" data-tip="Claude подивиться маленькі кадри з відео: де сцена, де люди, що відбувається.">i</i><div class="tog"></div></div>
@@ -691,6 +693,7 @@ const SV = {
     $$("#dn button").forEach(b=>b.onclick=()=>{this.st.denoise=b.dataset.v; this.paint(); this.save()});
     $$("#storyarc button").forEach(b=>b.onclick=()=>{this.st.story_arc=b.dataset.v; this.paint(); this.save()});
     $("#storyw").addEventListener("input",e=>{this.st.story_weight=+e.target.value; this.paint(); this.save()});
+    $("#vocab").addEventListener("input",e=>{this.st.vocab=e.target.value; clearTimeout(this.vcT); this.vcT=setTimeout(()=>this.save(),400)});
     $("#storyidea").addEventListener("input",e=>{this.st.story_idea=e.target.value; clearTimeout(this.stT); this.stT=setTimeout(()=>this.save(),400)});
     $$("#zstyle button").forEach(b=>b.onclick=()=>{this.st.zoom_style=b.dataset.v; this.paint(); this.save()});
     $$(".pace").forEach(b=>b.onclick=()=>{this.st.pace=b.dataset.v; this.paint(); this.save()});
@@ -769,6 +772,7 @@ const SV = {
     $("#storyw").value=s.story_weight; $("#storyv").textContent=s.story_weight+"%";
     $("#storyhint").textContent = s.story_weight>=75?"Цитати цілком, темп підлаштовується під мову":s.story_weight>=40?"Історія зрозуміла, ритм живий — довгі думки розбиваються перебивками":"Лише найсильніші короткі фрази, швидкий ритм";
     if(document.activeElement!==$("#storyidea")) $("#storyidea").value=s.story_idea||"";
+    if(document.activeElement!==$("#vocab")) $("#vocab").value=s.vocab||"";
     $$("#zstyle button").forEach(b=>b.classList.toggle("on",b.dataset.v===s.zoom_style));
     $$(".pace").forEach(b=>b.classList.toggle("on",b.dataset.v===s.pace));
     $$("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===s.adv_tab));
