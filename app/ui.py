@@ -1434,6 +1434,19 @@ class Api:
                 "talk_bleep": bool(st.get("talk_bleep", False)),
             },
         }
+        if job["settings"]["talk_mode"] and st.get("music_on") and (st.get("music") or {}).get("path"):
+            # під трек / закадровий голос «Розмова» не працює: вона монтує те, що кажуть люди в кадрі,
+            # вимикає переходи й ефекти і слухає кожне з десятків відео. Трек головніший — монтуємо під нього.
+            job["settings"]["talk_mode"] = False
+            if str(st.get("lyrics") or "").strip() and not st.get("talk_transcribe_keep"):
+                job["settings"]["transcribe"] = False
+            svlog.log("Розмовне відео: вимкнено для цього монтажу — є трек/закадровий голос, монтую під нього"
+                      + ("" if job["settings"].get("transcribe") else " (голоси з відео не розпізнаю — титри з тексту треку)"))
+            try:
+                self._js("toast", "«Розмова» вимкнена для цього монтажу: є трек / закадровий голос — монтую під нього, "
+                                  "з твоїми переходами")
+            except Exception:       # noqa: BLE001  (емулятор без вікна)
+                pass
         if job["settings"]["talk_mode"]:      # розмовне відео: монтаж за змістом, без «кліпових» прийомів
             job["settings"].update(transcribe=True, cut_bad=True, cinematic=False, abstract=0, tr_on=False,
                                    fx_on=False, look="none")
