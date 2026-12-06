@@ -1406,6 +1406,12 @@ class Api:
                 job["settings"].update(transcribe=True, cut_bad=True, cinematic=False, abstract=0, tr_on=False,
                                        fx_on=False, look="none")
                 svlog.log("Розмовне відео: увімкнено (за змістом, по порядку думки; без переходів, ефектів і cinematic)")
+                try:        # на відеокарті NVIDIA найточніша модель розпізнавання майже нічого не коштує в часі
+                    if job["settings"].get("whisper_model") != "large-v3" and engine.cuda_ok():
+                        job["settings"]["whisper_model"] = "large-v3"
+                        svlog.log("Розмовне відео: розпізнавання — «Максимально точно» (large-v3) на відеокарті")
+                except Exception:
+                    pass
             mu = st.get("music") or {}
             tl = soundtrack_list(st)
             if st.get("music_on") and tl:

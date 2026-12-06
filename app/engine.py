@@ -823,6 +823,12 @@ def soundtrack_text(job):
     )
 
 
+def word_end(w):
+    """Реальний кінець слова: Whisper інколи «розтягує» слово на паузу, кашель чи невдалий дубль після нього."""
+    t = str(w.get("word", "")).strip()
+    return min(float(w["end"]), float(w["start"]) + 0.25 + 0.09 * max(1, len(t)))
+
+
 def phrase_segments(words, max_len=9.0):
     """Фрази для Claude за словами Whisper — по РЕЧЕННЯХ: межа там, де кінець речення, кома з паузою, або довга
     пауза (≥1.5 с). Пауза посеред речення («я зробив … свого монтажера») фразу не рве — інакше Claude бачив
@@ -866,12 +872,12 @@ def talk_sentences(segs, words):
         if idx:
             i0, i1 = idx[0], idx[-1]
             while i0 > 0 and not end_p(ws[i0 - 1]) and st - ws[i0 - 1]["start"] < 6.0 \
-                    and ws[i0]["start"] - ws[i0 - 1]["end"] < 4.0:
+                    and ws[i0]["start"] - word_end(ws[i0 - 1]) < 4.0:
                 i0 -= 1
-            while i1 < len(ws) - 1 and not end_p(ws[i1]) and ws[i1 + 1]["end"] - en < 6.0 \
-                    and ws[i1 + 1]["start"] - ws[i1]["end"] < 4.0:
+            while i1 < len(ws) - 1 and not end_p(ws[i1]) and word_end(ws[i1 + 1]) - en < 6.0 \
+                    and ws[i1 + 1]["start"] - word_end(ws[i1]) < 4.0:
                 i1 += 1
-            nst, nen = min(st, ws[i0]["start"] - 0.05), max(en, ws[i1]["end"] + 0.08)
+            nst, nen = min(st, ws[i0]["start"] - 0.12), max(min(en, word_end(ws[i1]) + 0.15), word_end(ws[i1]) + 0.08)
             if st - nst > 0.3 or nen - en > 0.3:
                 _log("Розмовне відео: шматок %.1f–%.1f → %.1f–%.1f, щоб речення було цілим (%s)" % (
                     st, en, nst, nen, " ".join(str(w["word"]).strip() for w in ws[i0:i1 + 1])[:90]))
@@ -890,7 +896,7 @@ def snap_words(st, en, words, sdur):
     for w in words or []:
         a, b = w["start"], w["end"]
         if a < st < b:
-            st = a - 0.05 if (b - st) > (st - a) else b
+            st = a - 0.12 if (b - st) > (st - a) else b
         if a < en < b:
             en = b + 0.08 if (en - a) >= (b - en) else a - 0.02
     return max(0.0, st), min(sdur, en)
@@ -1263,22 +1269,24 @@ def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_video
 
 # ======================================================================= нарізка
 
-def tighten(seg, words, max_gap=0.45, pad=0.08):
+def tighten(seg, words, max_gap=0.45, pad=0.08, lead=0.18):
     s, e = seg["start"], seg["end"]
-    inside = [w for w in words if w["start"] >= s - 0.05 and w["end"] <= e + 0.05]
+    inside = [w for w in words if w["start"] >= s - 0.2 and w["start"] < e - 0.05]
     if not inside:
         return [seg]
-    groups, cur = [], [inside[0]["start"], inside[0]["end"]]
+    # кінець слова — реальний (не розтягнутий Whisper на кашель/повтор), інакше паузи й «сміття» лишались
+    groups, cur = [], [inside[0]["start"], word_end(inside[0])]
     for w in inside[1:]:
         if w["start"] - cur[1] > max_gap:
             groups.append(cur)
-            cur = [w["start"], w["end"]]
+            cur = [w["start"], word_end(w)]
         else:
-            cur[1] = w["end"]
+            cur[1] = max(cur[1], word_end(w))
     groups.append(cur)
     out, last_end = [], -1.0
     for a, b in groups:
-        a, b = max(s, a - pad), min(e, b + pad)
+        # Whisper ставить початок слова трохи пізно — запас перед словом більший, щоб не «з'їдало» «Привіт»
+        a, b = max(s - lead, a - lead, 0.0), min(e, b + pad)
         if out and a <= last_end:
             out[-1]["end"] = b
         else:
