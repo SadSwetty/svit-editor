@@ -823,6 +823,41 @@ def soundtrack_text(job):
     )
 
 
+def phrase_segments(words, max_len=5.0, gap=0.3):
+    """Фрази для Claude за словами Whisper: межа — пауза ≥ gap, кінець речення/коми, або фраза задовга.
+    Whisper сам дає шматки по 20+ секунд — по них Claude різав посеред речень і слів."""
+    out, cur = [], None
+    for w in words or []:
+        t = str(w.get("word", "")).strip()
+        if not t:
+            continue
+        if cur and (w["start"] - cur["end"] >= gap or cur["end"] - cur["start"] >= max_len):
+            out.append(cur)
+            cur = None
+        if cur is None:
+            cur = {"start": w["start"], "end": w["end"], "text": t}
+        else:
+            cur["end"] = w["end"]
+            cur["text"] += " " + t
+        if t[-1:] in ".!?;:…" or (t[-1:] == "," and cur["end"] - cur["start"] >= 1.6):
+            out.append(cur)
+            cur = None
+    if cur:
+        out.append(cur)
+    return out
+
+
+def snap_words(st, en, words, sdur):
+    """Межі шматка — не посеред слова: слово, яке перетинає межу, лишається там, де його більша частина."""
+    for w in words or []:
+        a, b = w["start"], w["end"]
+        if a < st < b:
+            st = a - 0.05 if (b - st) > (st - a) else b
+        if a < en < b:
+            en = b + 0.08 if (en - a) >= (b - en) else a - 0.02
+    return max(0.0, st), min(sdur, en)
+
+
 def compress_segments(segs, window):
     """Склеює фрази у вікна по window секунд, щоб вмістити дуже довгий матеріал."""
     out, cur = [], None
@@ -1092,8 +1127,11 @@ def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_video
         d = data[src["id"]]
         parts = [f"\n===== ДЖЕРЕЛО {src['id']}: «{src['name']}» ====="]
         segs = compress_segments(d["segs"], seg_window) if seg_window else d["segs"]
+        if not seg_window and d.get("words") and len(d["words"]) < 4000:
+            segs = phrase_segments(d["words"]) or segs
         if segs:
-            parts.append("Текст:")
+            parts.append("Текст (фрази з точним часом — ріж ЛИШЕ на межах фраз: початок шматка = початок фрази, "
+                         "кінець = кінець фрази; ніколи посеред фрази чи слова):" if not seg_window else "Текст:")
             parts += [f"[{x['start']:.1f}–{x['end']:.1f}] {x['text']}" for x in segs]
             if s.get("cut_bad", True):
                 parts += retake_text(d["segs"])
@@ -1441,6 +1479,8 @@ def clean_segments(raw, job, data, used, beat_from=0, beat_to=None):
             segs.append(item)
             continue
         en = min(sdur, _f(sg.get("end"), st))
+        if data.get(sid, {}).get("words"):
+            st, en = snap_words(st, en, data[sid]["words"], sdur)
         spans = speech_spans(data, sid) if voiced else []
         if whole and spans:
             st, en = snap_phrase(st, en, spans, sdur)
