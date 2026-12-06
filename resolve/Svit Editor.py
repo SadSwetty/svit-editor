@@ -63,7 +63,7 @@ try:
     BRIDGE_VERSION = (HOME / "VERSION").read_text().strip()
 except Exception:
     BRIDGE_VERSION = "?"
-BRIDGE_REV = 45      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
+BRIDGE_REV = 46      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
 SCRIPT_PATH = SCRIPTS_DIR / "Svit Editor.py"
 LOG_PATH = LOG_DIR / ("davinci_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
 SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "4:3": (1440, 1080),
@@ -1928,21 +1928,50 @@ def place_song(sess, mp, tl, mus, start):
     except Exception:
         sfps = timeline_fps(tl)
     track = int(mus.get("track") or 1)       # 2 — коли на A1 звучить голос із відео
-    try:
-        while tl.GetTrackCount("audio") < track:
-            if not tl.AddTrack("audio", "stereo"):
-                break
-    except Exception:
-        pass
+    if track > 1:
+        add_audio_track(tl, track)
     try:
         if tl.GetTrackCount("audio") < track:
+            L("Трек: не вдалось додати аудіодоріжку A%d — кладу на A1" % track)
             track = 1
     except Exception:
         track = 1
-    mp.AppendToTimeline([{"mediaPoolItem": song, "mediaType": 2, "trackIndex": track,
-                          "startFrame": int(round(mus["start"] * sfps)),
-                          "endFrame": int(round(mus["end"] * sfps)),
-                          "recordFrame": start}])
+    info = {"mediaPoolItem": song, "mediaType": 2, "trackIndex": track,
+            "startFrame": int(round(mus["start"] * sfps)), "endFrame": int(round(mus["end"] * sfps)),
+            "recordFrame": start}
+    got = mp.AppendToTimeline([info]) or []
+    if not got:
+        # A1 зайнятий голосом з відео (DaVinci не кладе поверх) — нова доріжка в кінці
+        n = (tl.GetTrackCount("audio") or 1) + 1
+        add_audio_track(tl, n)
+        if tl.GetTrackCount("audio") >= n:
+            got = mp.AppendToTimeline([dict(info, trackIndex=n)]) or []
+            track = n
+    L("Трек «%s»: %s (A%d, %.1f–%.1f с, кадр %d)" % (os.path.basename(mus["path"]),
+                                                   "на таймлайні" if got else "НЕ ліг на таймлайн",
+                                                   track, mus["start"], mus["end"], start))
+
+
+def add_audio_track(tl, want):
+    """Аудіодоріжки до номера want. У різних версіях DaVinci AddTrack приймає різні аргументи — пробуємо всі."""
+    tries = (("audio", "stereo"), ("audio", {"audioType": "stereo"}), ("audio",))
+    for _ in range(8):
+        try:
+            if (tl.GetTrackCount("audio") or 0) >= want:
+                return True
+        except Exception:
+            return False
+        ok = False
+        for args in tries:
+            try:
+                if tl.AddTrack(*args):
+                    ok = True
+                    break
+            except Exception:
+                continue
+        if not ok:
+            return False
+    return (tl.GetTrackCount("audio") or 0) >= want
 
 
 CUT_COLORS = {"pause": "Yellow", "filler": "Yellow", "phrase": "Red", "move": "Purple"}

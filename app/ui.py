@@ -144,7 +144,7 @@ def web_root():
         return src
 UPDATE_REPO = "SadSwetty/svit-editor"   # GitHub: власник/репозиторій, звідки брати оновлення
 RESTART_CODE = 75
-BRIDGE_REV = 45        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
+BRIDGE_REV = 46        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
 URLS = {"keys": "https://platform.claude.com/settings/keys",
         "billing": "https://platform.claude.com/settings/billing",
         "usage": "https://platform.claude.com/usage"}
@@ -1494,6 +1494,19 @@ class Api:
                                 "resolution": it.get("resolution", ""),
                                 # обрізаний кліп: беремо лише цю частину файлу
                                 "offset": float(it.get("offset") or 0), "trimmed": bool(it.get("trimmed"))})
+            if (st.get("subtitles") or (st.get("music_on") and str(st.get("lyrics") or "").strip())) \
+                    and st.get("text_mode", "svit") not in ("srt", "img"):
+                # у проєкті немає титру Text+ (новий проєкт) — малюємо текст картинками в тому ж стилі, а не
+                # падаємо на голу доріжку субтитрів
+                try:
+                    tp = self.bridge.send("textplus_status", {}, timeout=20) or {}
+                    if tp.get("ok") and not tp.get("found"):
+                        st = dict(st, text_mode="img")
+                        svlog.log("Текст: у Media Pool цього проєкту немає Text+ — малюю титри картинками (той самий стиль)")
+                        self._js("toast", "У цьому проєкті немає Text+ — текст буде картинками в твоєму стилі. "
+                                          "Щоб редагувати текст у DaVinci, перетягни Effects → Titles → Text+ у Media Pool")
+                except Exception as e:      # noqa: BLE001
+                    svlog.log("Перевірка Text+: %r" % (e,))
             stamp = time.strftime("%Y%m%d_%H%M%S")
             out = HOME / "jobs" / stamp
             job = self.make_job(st, sources)
