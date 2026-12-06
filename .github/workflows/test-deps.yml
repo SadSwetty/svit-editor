@@ -21,6 +21,11 @@ jobs:
           pip download -d out/whl --only-binary=:all: --python-version 3.13 --platform manylinux2014_x86_64 \
             --platform manylinux_2_28_x86_64 --platform manylinux_2_17_x86_64 --platform any \
             onnxruntime faster-whisper ctranslate2 tokenizers huggingface_hub av tqdm
+          if [ -n "${{ github.event.inputs.pkgs }}" ]; then
+            pip download -d out/whl --only-binary=:all: --python-version 3.13 --platform manylinux2014_x86_64 \
+              --platform manylinux_2_28_x86_64 --platform manylinux_2_17_x86_64 --platform any \
+              --extra-index-url https://download.pytorch.org/whl/cpu ${{ github.event.inputs.pkgs }}
+          fi
           pip download -d out/src --no-deps --no-binary=:all: crisperwhisper || pip download -d out/src --no-deps crisperwhisper || true
           ls -la out/whl out/src || true
       - name: models
