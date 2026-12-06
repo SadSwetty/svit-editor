@@ -502,7 +502,7 @@ def silences(path, src=None, step=0.01, min_len=0.3):
     return voice_map(a, 16000, step, min_len)
 
 
-def voice_map(a, rate=16000, step=0.01, min_len=0.3):
+def voice_map(a, rate=16000, step=0.01, min_len=0.3, thr=None):
     """Детектор мови з гістерезисом: мова починається, коли гучність вища за «верхній» поріг, і триває, поки вища
     за «нижній» — тихі кінці слів («-ть», «-с») не відрізаються, а дихання й гул кімнати — не мова. Перед словом
     підхоплюємо тиху атаку приголосної. Плюс протяжні голосні з рівним тоном (≥0,3 с) — так звучать «е-е», «и-и»."""
@@ -515,7 +515,7 @@ def voice_map(a, rate=16000, step=0.01, min_len=0.3):
     d = np.convolve(d, np.ones(3) / 3, mode="same")
     lo, hi = float(np.percentile(d, 10)), float(np.percentile(d, 90))
     rng = max(hi - lo, 12.0)
-    t_lo, t_hi = lo + 0.35 * rng, lo + 0.5 * rng
+    t_lo, t_hi = thr if thr else (lo + 0.35 * rng, lo + 0.5 * rng)
     sp = np.zeros(n, bool)
     on = False
     for i in range(n):
@@ -542,13 +542,14 @@ def voice_map(a, rate=16000, step=0.01, min_len=0.3):
                 i += 1
         return out
     quiet = runs(False, min_len)
+    speech = runs(True, 0.0)
     isl = []
-    for x, y in runs(True, 0.0):
+    for x, y in speech:
         if isl and x - isl[-1][1] < 0.12:
             isl[-1] = (isl[-1][0], y)
         else:
             isl.append((x, y))
-    return {"quiet": quiet, "islands": isl, "steady": steady_vowels(a, rate)}
+    return {"quiet": quiet, "islands": isl, "runs": speech, "steady": steady_vowels(a, rate), "thr": (t_lo, t_hi)}
 
 
 def steady_vowels(a, rate=16000, hop_s=0.01, win_s=0.03, min_len=0.3):
@@ -656,9 +657,21 @@ def talk_pieces(seg, words, quiet, pad=0.12, bleep=False):
     з bleep лайка стає окремим шматком без звуку (програма підкладе «пі-ік»)."""
     s, e = float(seg["start"]), float(seg["end"])
     vm = quiet if isinstance(quiet, dict) else {"quiet": quiet or [], "islands": [], "steady": []}
-    # 1) тиша за детектором голосу (межі слів Whisper тут не потрібні — вони часто «з'їдають» паузи)
-    cuts = [(max(s, a + pad), min(e, b - pad - 0.02), "пауза %.1f с" % (b - a), "") for a, b in vm["quiet"]
-            if b > s and a < e]
+    # 0) край шматка посеред звучання — до краю «острова» мови (Whisper часто кінчає слово раніше:
+    #    «римується» обривалось на «-ся»); не далі 0,4 с
+    for ix, iy in vm.get("runs") or vm["islands"]:      # дрібні шматки мови: межа запинки й слова видна
+        if ix < e < iy and iy - e <= 0.4:
+            e = iy + 0.04
+        if ix < s < iy and s - ix <= 0.4:
+            s = max(0.0, ix - 0.04)
+    seg = dict(seg, start=s, end=e)
+    # 1) тиша за детектором голосу (межі слів Whisper тут не потрібні — вони часто «з'їдають» паузи);
+    #    коротка пауза ріжеться так, щоб лишилось ~0,2 с «повітря», а не 2×pad
+    cuts = []
+    for a, b in vm["quiet"]:
+        if b > s and a < e:
+            pe = min(pad, max(0.06, (b - a) * 0.3))
+            cuts.append((max(s, a + pe), min(e, b - pe - 0.02), "пауза %.1f с" % (b - a), ""))
     starts = sorted(w["start"] for w in words or [] if not w.get("filler"))
     has_start = lambda x, y: any(x <= t < y for t in starts)
     # 2) острів звуку, в якому не починається жодне слово — «и-и», «е-е», вдих, клацання, сміх у бік
@@ -702,7 +715,10 @@ def talk_pieces(seg, words, quiet, pad=0.12, bleep=False):
         if why:
             p["cut"] = {"kind": "pause", "name": "✂ " + ", ".join(dict.fromkeys(why)), "note": ""}
         out.append(p)
-    out = [p for p in out if p["end"] - p["start"] >= 0.25] or [dict(seg)]
+    # обривок між двома вирізаними місцями без жодного слова (хвіст «е-е», вдих) — звучить як заїкання
+    out = [p for p in out if p["end"] - p["start"] >= 0.25 and not (
+        p["end"] - p["start"] < 0.5 and p["start"] > s + 0.01 and p["end"] < e - 0.01
+        and not has_start(p["start"] - 0.05, p["end"]))] or [dict(seg)]
     if bleep:
         bad = [(w["start"] - 0.02, word_end(w) + 0.02, w["word"]) for w in words or []
                if s - 0.05 <= w["start"] < e and is_profane(w["word"])]
@@ -2061,7 +2077,10 @@ def clean_segments(raw, job, data, used, beat_from=0, beat_to=None):
                 prev["zoom_end"] = item["zoom_end"]
             used[sid][-1] = (used[sid][-1][0], en)
             continue
-        padded = [(a - GAP, b + GAP) for a, b in used.get(sid, [])]
+        # «не бери той самий момент двічі» із запасом GAP — для концертів; у розмові сусідні речення йдуть
+        # підряд, і запас з'їдав початок наступного речення («Ну, взагалом» після «…мов.»)
+        g_ = 0.0 if s.get("talk_mode") else GAP
+        padded = [(a - g_, b + g_) for a, b in used.get(sid, [])]
         cut = trim_overlap(st, en, padded)
         if not cut:
             continue
@@ -2104,7 +2123,7 @@ def clean_segments(raw, job, data, used, beat_from=0, beat_to=None):
             if talk and d_.get("quiet") is not None and (d_["quiet"]["quiet"] or any(w.get("filler") for w in d_["words"])):
                 ss_ = job.get("settings", {})
                 pace = float(ss_.get("talk_pace", 30) if ss_.get("talk_pace") is not None else 30)
-                raw_p = talk_pieces(it, d_["words"], d_["quiet"], pad=round(0.06 + 0.24 * pace / 100.0, 3),
+                raw_p = talk_pieces(it, d_["words"], d_["quiet"], pad=round(0.04 + 0.21 * (pace / 100.0) ** 2, 3),
                                     bleep=bool(ss_.get("talk_bleep")))
             else:
                 raw_p = tighten(it, d_["words"], max_gap=0.45)
@@ -3409,6 +3428,13 @@ def caption_chunks(segs, data, offset, n=3, accents=None, emoji=None, mask=False
         cur.append(w)
     if cur:
         chunks.append(cur)
+    # титр не блимає: показуємо щонайменше 0,4 с (або до наступного титру), інакше коротке слово на межі склейки
+    # зникало з субтитрів
+    for i, c in enumerate(chunks):
+        nxt = chunks[i + 1][0]["start"] if i + 1 < len(chunks) else None
+        want = c[0]["start"] + 0.4
+        if c[-1]["end"] < want:
+            c[-1] = dict(c[-1], end=min(want, nxt) if nxt is not None else want)
     return chunks
 
 

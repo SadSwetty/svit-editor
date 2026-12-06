@@ -857,13 +857,9 @@ class Api:
         self._last_push, self._last_stage = now, stage
         self._js("progress", stage, pct, msg, extra or {})
 
-    def _build(self, result, report):
-        out, sources, st, stamp = self.last
-        report("build", 0.05, "Збираю таймлайн у DaVinci")
-
-        def on_status(s):
-            report("build", s.get("pct", 0.5), s.get("msg", "Збираю таймлайн у DaVinci"))
-        resp = self.bridge.send("build", {"plan": result, "sources": sources, "format": st.get("format", "9:16"),
+    def build_payload(self, result, sources, st, stamp):
+        """Що йде в DaVinci-частину на збірку (окремо — для емулятора)."""
+        return {"plan": result, "sources": sources, "format": st.get("format", "9:16"),
                                           "layout": st.get("layout", "one"),
                                           "auto_render": bool(st.get("auto_render")),
                                           "fps": st.get("fps", "src"), "stamp": stamp,
@@ -882,7 +878,15 @@ class Api:
                                           "ghost": float(st.get("style_ghost", 100)) / 100.0,
                                           "grain": (float(st["style_grain"]) / 100.0)
                                           if st.get("style_grain") is not None else None,
-                                          "version": result.get("version", 1)},
+                                          "version": result.get("version", 1)}
+
+    def _build(self, result, report):
+        out, sources, st, stamp = self.last
+        report("build", 0.05, "Збираю таймлайн у DaVinci")
+
+        def on_status(s):
+            report("build", s.get("pct", 0.5), s.get("msg", "Збираю таймлайн у DaVinci"))
+        resp = self.bridge.send("build", self.build_payload(result, sources, st, stamp),
                                 timeout=900, on_status=on_status)
         if not resp or not resp.get("ok"):
             if resp and resp.get("details"):
@@ -1335,6 +1339,108 @@ class Api:
     def open_logs_folder(self):
         svlog.open_folder()
 
+    def make_job(self, st, sources):
+        """Завдання для engine.Job з налаштувань вікна (окремо — щоб емулятор DaVinci збирав той самий монтаж)."""
+        cfg = engine.load_cfg()
+        fmt = st.get("format", "9:16")
+        layout = st.get("layout", "one")
+        job = {
+            "prompt": st.get("prompt", ""),
+            "screenshots": [p for p in cfg.get("shots", []) if Path(p).exists()],
+            "refs": [r for r in cfg.get("refs", []) if r.get("url") or Path(r.get("path", "")).exists()],
+            "sources": sources,
+            "settings": {
+                "num_videos": st.get("num") or "скільки вважаєш за потрібне за запитом",
+                "video_length": self._dur_text(st),
+                "target_sec": self._dur_sec(st),
+                "format_label": FORMAT_LABELS.get(fmt, fmt),
+                "layout": layout, "layout_label": LAYOUT_LABELS[layout],
+                "subtitles": bool(st.get("subtitles")),
+                # сюжет за змістом мови потребує розпізнавання слів
+                "transcribe": bool(st.get("transcribe")) or bool(st.get("story_on")),
+                "story_on": bool(st.get("story_on")),
+                "story_arc": st.get("story_arc") if st.get("story_arc") in ("auto", "hook", "chrono", "themes", "qa") else "auto",
+                "story_idea": str(st.get("story_idea") or "")[:2000],
+                "story_weight": int(st.get("story_weight", 70)),
+                "story_whole": bool(st.get("story_whole", True)),
+                "story_voice": bool(st.get("story_voice", True)),
+                "frames": bool(st.get("frames")), "language": st.get("language") or None,
+                "whisper_model": st.get("whisper_model", "medium"),
+                "model": st.get("model", "claude-sonnet-5-5"),
+                "think_deep": bool(st.get("think_deep")),
+                "pace": st.get("pace", "normal"),
+                "zoom_crop": bool(st.get("zoom_crop", True)),
+                "zoom_dynamic": bool(st.get("zoom_dynamic", True)),
+                "zoom_strength": st.get("zoom_strength", 35),
+                "fx_on": bool(st.get("fx_on", True)),
+                "fx_allowed": [f for f in (st.get("fx_allowed") or []) if f in engine.FX_INFO],
+                "tr_on": bool(st.get("tr_on", True)),
+                "tr_allowed": [f for f in (st.get("tr_allowed") or []) if f in engine.TRANS_INFO],
+                "abstract": int(st.get("abstract", 25)),
+                "cinematic": bool(st.get("cinematic", False)),
+                "cinematic_level": int(st.get("cinematic_level", 60)),
+                "take_sync": bool(st.get("take_sync", True)),
+                "lyrics": str(st.get("lyrics") or "")[:20000] if st.get("music_on") else "",
+                "lyrics_upper": bool(st.get("lyrics_upper", False)),
+                "lyrics_half": bool(st.get("lyrics_half", True)),
+                "lyrics_punch": bool(st.get("lyrics_punch", True)),
+                "text_dyn_color": bool(st.get("text_dyn_color", False)),
+                "song_sync": bool(st.get("song_sync", True)),
+                "lipsync": [str(x) for x in (st.get("lipsync") or [])][:50] if st.get("music_on") else [],
+                "lip_auto": bool(st.get("lip_auto")) and bool(st.get("music_on")),
+                "text_mode": st.get("text_mode") if st.get("text_mode") in ("srt", "img") else "svit",
+                "text_style": {k: st.get("text_style", {}).get(k, d) for k, d in textfx.DEFAULT_STYLE.items()}
+                if isinstance(st.get("text_style"), dict) else dict(textfx.DEFAULT_STYLE),
+                "format": fmt,
+                "res": "4k" if st.get("res") == "4k" else "hd",
+                "ui_lang": "en" if st.get("ui_lang") == "en" else "uk",
+                "auto_tone": bool(st.get("auto_tone", True)),
+                "match_exposure": bool(st.get("match_exposure")),
+                "look": st.get("look") if (st.get("look") in engine.LOOKS or st.get("look") == "auto") else "none",
+                "talk_mode": bool(st.get("talk_mode", False)),
+                "talk_tight": bool(st.get("talk_tight", True)),
+                "talk_hook": bool(st.get("talk_hook", True)),
+                "talk_punch": bool(st.get("talk_punch", True)),
+                "talk_condense": int(st.get("talk_condense", 30) or 0),
+                "talk_accent": bool(st.get("talk_accent", True)),
+                "talk_pace": int(st.get("talk_pace", 30) if st.get("talk_pace") is not None else 30),
+                "vocab": str(st.get("vocab") or "")[:400],
+                "talk_emoji": False,     # Богдан: «давай без емодзі»
+                "agent": st.get("agent") if st.get("agent") in engine.AGENTS else "",
+                "talk_bleep": bool(st.get("talk_bleep", False)),
+            },
+        }
+        if job["settings"]["talk_mode"]:      # розмовне відео: монтаж за змістом, без «кліпових» прийомів
+            job["settings"].update(transcribe=True, cut_bad=True, cinematic=False, abstract=0, tr_on=False,
+                                   fx_on=False, look="none")
+            svlog.log("Розмовне відео: увімкнено (за змістом, по порядку думки; без переходів, ефектів і cinematic)")
+            try:        # на відеокарті NVIDIA найточніша модель розпізнавання майже нічого не коштує в часі
+                if job["settings"].get("whisper_model") != "large-v3" and engine.cuda_ok():
+                    job["settings"]["whisper_model"] = "large-v3"
+                    svlog.log("Розмовне відео: розпізнавання — «Максимально точно» (large-v3) на відеокарті")
+            except Exception:
+                pass
+        ag = job["settings"].get("agent")
+        if ag and not job["settings"]["talk_mode"]:
+            if ag in ("vlog", "trend"):
+                job["settings"]["transcribe"] = True
+            svlog.log("Агент: %s" % engine.AGENTS[ag][0])
+        mu = st.get("music") or {}
+        tl = soundtrack_list(st)
+        if st.get("music_on") and tl:
+            # саундтрек влогу: кілька треків, музика за сюжетом, переходи і притишення під голос
+            job["soundtrack"] = {"tracks": tl, "use_all": bool(st.get("music_all")),
+                                 "detect": bool(st.get("music_detect", True))}
+            job["settings"]["transcribe"] = True
+            job["settings"]["lyrics"] = ""
+            job["settings"]["lipsync"] = []
+            job["settings"]["lip_auto"] = False
+        elif st.get("music_on") and mu.get("path") and Path(mu["path"]).exists():
+            job["music"] = {"path": mu["path"], "start": float(mu.get("start", 0)),
+                            "end": float(mu.get("end", 30))}
+            job["settings"]["video_length"] = f"рівно довжина фрагмента пісні ({float(mu.get('end', 30)) - float(mu.get('start', 0)):.0f} с)"
+        return job
+
     def _run(self, st):
         try:
             svlog.log("Старт монтажу: " + json.dumps({k: v for k, v in st.items() if k != "prompt"},
@@ -1364,106 +1470,9 @@ class Api:
                                 "resolution": it.get("resolution", ""),
                                 # обрізаний кліп: беремо лише цю частину файлу
                                 "offset": float(it.get("offset") or 0), "trimmed": bool(it.get("trimmed"))})
-            cfg = engine.load_cfg()
             stamp = time.strftime("%Y%m%d_%H%M%S")
             out = HOME / "jobs" / stamp
-            fmt = st.get("format", "9:16")
-            layout = st.get("layout", "one")
-            job = {
-                "prompt": st.get("prompt", ""),
-                "screenshots": [p for p in cfg.get("shots", []) if Path(p).exists()],
-                "refs": [r for r in cfg.get("refs", []) if r.get("url") or Path(r.get("path", "")).exists()],
-                "sources": sources,
-                "settings": {
-                    "num_videos": st.get("num") or "скільки вважаєш за потрібне за запитом",
-                    "video_length": self._dur_text(st),
-                    "target_sec": self._dur_sec(st),
-                    "format_label": FORMAT_LABELS.get(fmt, fmt),
-                    "layout": layout, "layout_label": LAYOUT_LABELS[layout],
-                    "subtitles": bool(st.get("subtitles")),
-                    # сюжет за змістом мови потребує розпізнавання слів
-                    "transcribe": bool(st.get("transcribe")) or bool(st.get("story_on")),
-                    "story_on": bool(st.get("story_on")),
-                    "story_arc": st.get("story_arc") if st.get("story_arc") in ("auto", "hook", "chrono", "themes", "qa") else "auto",
-                    "story_idea": str(st.get("story_idea") or "")[:2000],
-                    "story_weight": int(st.get("story_weight", 70)),
-                    "story_whole": bool(st.get("story_whole", True)),
-                    "story_voice": bool(st.get("story_voice", True)),
-                    "frames": bool(st.get("frames")), "language": st.get("language") or None,
-                    "whisper_model": st.get("whisper_model", "medium"),
-                    "model": st.get("model", "claude-sonnet-5-5"),
-                    "think_deep": bool(st.get("think_deep")),
-                    "pace": st.get("pace", "normal"),
-                    "zoom_crop": bool(st.get("zoom_crop", True)),
-                    "zoom_dynamic": bool(st.get("zoom_dynamic", True)),
-                    "zoom_strength": st.get("zoom_strength", 35),
-                    "fx_on": bool(st.get("fx_on", True)),
-                    "fx_allowed": [f for f in (st.get("fx_allowed") or []) if f in engine.FX_INFO],
-                    "tr_on": bool(st.get("tr_on", True)),
-                    "tr_allowed": [f for f in (st.get("tr_allowed") or []) if f in engine.TRANS_INFO],
-                    "abstract": int(st.get("abstract", 25)),
-                    "cinematic": bool(st.get("cinematic", False)),
-                    "cinematic_level": int(st.get("cinematic_level", 60)),
-                    "take_sync": bool(st.get("take_sync", True)),
-                    "lyrics": str(st.get("lyrics") or "")[:20000] if st.get("music_on") else "",
-                    "lyrics_upper": bool(st.get("lyrics_upper", False)),
-                    "lyrics_half": bool(st.get("lyrics_half", True)),
-                    "lyrics_punch": bool(st.get("lyrics_punch", True)),
-                    "text_dyn_color": bool(st.get("text_dyn_color", False)),
-                    "song_sync": bool(st.get("song_sync", True)),
-                    "lipsync": [str(x) for x in (st.get("lipsync") or [])][:50] if st.get("music_on") else [],
-                    "lip_auto": bool(st.get("lip_auto")) and bool(st.get("music_on")),
-                    "text_mode": st.get("text_mode") if st.get("text_mode") in ("srt", "img") else "svit",
-                    "text_style": {k: st.get("text_style", {}).get(k, d) for k, d in textfx.DEFAULT_STYLE.items()}
-                    if isinstance(st.get("text_style"), dict) else dict(textfx.DEFAULT_STYLE),
-                    "format": fmt,
-                    "res": "4k" if st.get("res") == "4k" else "hd",
-                    "ui_lang": "en" if st.get("ui_lang") == "en" else "uk",
-                    "auto_tone": bool(st.get("auto_tone", True)),
-                    "match_exposure": bool(st.get("match_exposure")),
-                    "look": st.get("look") if (st.get("look") in engine.LOOKS or st.get("look") == "auto") else "none",
-                    "talk_mode": bool(st.get("talk_mode", False)),
-                    "talk_tight": bool(st.get("talk_tight", True)),
-                    "talk_hook": bool(st.get("talk_hook", True)),
-                    "talk_punch": bool(st.get("talk_punch", True)),
-                    "talk_condense": int(st.get("talk_condense", 30) or 0),
-                    "talk_accent": bool(st.get("talk_accent", True)),
-                    "talk_pace": int(st.get("talk_pace", 30) if st.get("talk_pace") is not None else 30),
-                    "vocab": str(st.get("vocab") or "")[:400],
-                    "talk_emoji": False,     # Богдан: «давай без емодзі»
-                    "agent": st.get("agent") if st.get("agent") in engine.AGENTS else "",
-                    "talk_bleep": bool(st.get("talk_bleep", False)),
-                },
-            }
-            if job["settings"]["talk_mode"]:      # розмовне відео: монтаж за змістом, без «кліпових» прийомів
-                job["settings"].update(transcribe=True, cut_bad=True, cinematic=False, abstract=0, tr_on=False,
-                                       fx_on=False, look="none")
-                svlog.log("Розмовне відео: увімкнено (за змістом, по порядку думки; без переходів, ефектів і cinematic)")
-                try:        # на відеокарті NVIDIA найточніша модель розпізнавання майже нічого не коштує в часі
-                    if job["settings"].get("whisper_model") != "large-v3" and engine.cuda_ok():
-                        job["settings"]["whisper_model"] = "large-v3"
-                        svlog.log("Розмовне відео: розпізнавання — «Максимально точно» (large-v3) на відеокарті")
-                except Exception:
-                    pass
-            ag = job["settings"].get("agent")
-            if ag and not job["settings"]["talk_mode"]:
-                if ag in ("vlog", "trend"):
-                    job["settings"]["transcribe"] = True
-                svlog.log("Агент: %s" % engine.AGENTS[ag][0])
-            mu = st.get("music") or {}
-            tl = soundtrack_list(st)
-            if st.get("music_on") and tl:
-                # саундтрек влогу: кілька треків, музика за сюжетом, переходи і притишення під голос
-                job["soundtrack"] = {"tracks": tl, "use_all": bool(st.get("music_all")),
-                                     "detect": bool(st.get("music_detect", True))}
-                job["settings"]["transcribe"] = True
-                job["settings"]["lyrics"] = ""
-                job["settings"]["lipsync"] = []
-                job["settings"]["lip_auto"] = False
-            elif st.get("music_on") and mu.get("path") and Path(mu["path"]).exists():
-                job["music"] = {"path": mu["path"], "start": float(mu.get("start", 0)),
-                                "end": float(mu.get("end", 30))}
-                job["settings"]["video_length"] = f"рівно довжина фрагмента пісні ({float(mu.get('end', 30)) - float(mu.get('start', 0)):.0f} с)"
+            job = self.make_job(st, sources)
             out.mkdir(parents=True, exist_ok=True)
             (out / "job.json").write_text(json.dumps(job, ensure_ascii=False, indent=2), encoding="utf-8")
 
