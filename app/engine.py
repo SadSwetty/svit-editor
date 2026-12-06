@@ -3501,6 +3501,28 @@ def align_lyrics(lines, heard, span_start, span_end):
     return res, ratio
 
 
+HALLU = re.compile(r"(редактор\s+субтитр|корректор|субтитр\w*\s+(сделал|створ|делал|подготов)|продолжение\s+следует|"
+                   r"подписывайтесь|ставьте\s+лайк|dimatorzok|amara\.org|thanks\s+for\s+watching|чао(?![а-яіїєґ]))", re.I)
+
+
+def drop_hallucinations(words):
+    """Whisper на музиці без голосу «вигадує» титри кінця відео («Редактор субтитров О. Голубкина…», «Продолжение
+    следует», «Чао»). Прибираємо такі слова — разом із сусідами в межах 4 с."""
+    if not words:
+        return words
+    bad = set()
+    for i in range(len(words)):
+        win = " ".join(str(w["word"]) for w in words[i:i + 4]).lstrip(" .,!?…-")
+        if HALLU.match(win):          # вигадка починається саме з цього слова
+            t0 = words[i]["start"]
+            for j in range(i, min(len(words), i + 12)):
+                if words[j]["start"] - t0 <= 4.0:
+                    bad.add(j)
+    if bad:
+        _log("Спів: прибрав вигадані Whisper слова: " + " ".join(str(words[j]["word"]) for j in sorted(bad))[:200])
+    return [w for j, w in enumerate(words) if j not in bad]
+
+
 def transcribe_song(path, start, end, model_name, language, prompt="", check=lambda: None):
     """Розпізнає спів у вибраному шматку треку (час слів — у секундах треку)."""
     audio = decode_audio_16k(path, check)
@@ -3533,7 +3555,7 @@ def transcribe_song(path, start, end, model_name, language, prompt="", check=lam
             gaps.append((max(0.0, prev - 0.5), min(e0 + 1.0, h["start"] + 0.5)))
         prev = max(prev, h["end"])
     extra = []
-    for g0, g1 in gaps[:4]:
+    for g0, g1 in sorted(gaps, key=lambda g: g[0] - g[1])[:8]:     # найдовші пропуски — першими
         ch = audio[int(g0 * 16000): int(g1 * 16000)]
         if len(ch) < 16000:
             continue
@@ -3545,7 +3567,7 @@ def transcribe_song(path, start, end, model_name, language, prompt="", check=lam
     if extra:
         _log(f"Спів: дослухав {len(extra)} слів у {len(gaps)} місцях, які Whisper спершу пропустив")
         words = sorted(words + extra, key=lambda w: w["start"])
-    return words
+    return drop_hallucinations(words)
 
 
 def _stanza_ends(lyrics):
