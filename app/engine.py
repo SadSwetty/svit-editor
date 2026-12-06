@@ -659,10 +659,12 @@ def talk_pieces(seg, words, quiet, pad=0.12, bleep=False):
     vm = quiet if isinstance(quiet, dict) else {"quiet": quiet or [], "islands": [], "steady": []}
     # 0) край шматка посеред звучання — до краю «острова» мови (Whisper часто кінчає слово раніше:
     #    «римується» обривалось на «-ся»); не далі 0,4 с
+    wst = [w["start"] for w in words or []]
     for ix, iy in vm.get("runs") or vm["islands"]:      # дрібні шматки мови: межа запинки й слова видна
-        if ix < e < iy and iy - e <= 0.4:
+        # не тягнемо в наступне слово (воно вирізане Claude разом зі своєю фразою) і не беремо хвіст попереднього
+        if ix < e < iy and iy - e <= 0.4 and not any(e - 0.05 < t < iy for t in wst):
             e = iy + 0.04
-        if ix < s < iy and s - ix <= 0.4:
+        if ix < s < iy and s - ix <= 0.4 and not any(ix - 0.05 < t < s - 0.1 for t in wst):
             s = max(0.0, ix - 0.04)
     seg = dict(seg, start=s, end=e)
     # 1) тиша за детектором голосу (межі слів Whisper тут не потрібні — вони часто «з'їдають» паузи);
@@ -716,9 +718,11 @@ def talk_pieces(seg, words, quiet, pad=0.12, bleep=False):
             p["cut"] = {"kind": "pause", "name": "✂ " + ", ".join(dict.fromkeys(why)), "note": ""}
         out.append(p)
     # обривок між двома вирізаними місцями без жодного слова (хвіст «е-е», вдих) — звучить як заїкання
-    out = [p for p in out if p["end"] - p["start"] >= 0.25 and not (
-        p["end"] - p["start"] < 0.5 and p["start"] > s + 0.01 and p["end"] < e - 0.01
-        and not has_start(p["start"] - 0.05, p["end"]))] or [dict(seg)]
+    out = [p for p in out if p["end"] - p["start"] >= 0.25]
+    if len(out) > 1:        # обривок (і на краю шматка теж), де не починається жодне слово, — хвіст «е-е» чи вдих
+        out = [p for p in out if not (p["end"] - p["start"] < 0.5 and not has_start(p["start"] - 0.05, p["end"]))] \
+            or out
+    out = out or [dict(seg)]
     if bleep:
         bad = [(w["start"] - 0.02, word_end(w) + 0.02, w["word"]) for w in words or []
                if s - 0.05 <= w["start"] < e and is_profane(w["word"])]
@@ -1311,36 +1315,24 @@ def mark_fillers(words):
 
 
 def talk_sentences(segs, words):
-    """Розмовне відео: шматок не може починатися чи закінчуватися посеред речення. Межі розширюються до
-    найближчих розділових знаків (до 6 с), шматки, що після цього перекрились, зливаються."""
+    """Розмовне відео: межа шматка — на межі тієї самої фрази, яку бачив Claude (phrase_segments), а не посеред неї.
+    Раніше межі тягнулися до найближчої крапки (до 6 с) — у мові «через коми» це повертало назад вирізаний
+    Claude фальстарт чи повтор («мені потрібно трошечки розвивати… мені треба трошечки розвивати»)."""
     if not words:
         return segs
-    ws = [w for w in words if str(w.get("word", "")).strip()]
-    def end_p(w):
-        c = str(w["word"]).strip()[-1:]
-        if c in ".!?…":
-            return True
-        if c in ",;:":       # кома — межа лише після справжньої паузи, інакше речення ще триває
-            j = ws.index(w)
-            return j + 1 >= len(ws) or ws[j + 1]["start"] - word_end(w) >= 1.2
-        return False
+    ph = phrase_segments(words)
     out = []
     for x in segs:
         st, en = float(x["start"]), float(x["end"])
-        idx = [i for i, w in enumerate(ws) if w["end"] > st + 0.05 and w["start"] < en - 0.05]
-        if idx:
-            i0, i1 = idx[0], idx[-1]
-            while i0 > 0 and not end_p(ws[i0 - 1]) and st - ws[i0 - 1]["start"] < 6.0 \
-                    and ws[i0]["start"] - word_end(ws[i0 - 1]) < 4.0:
-                i0 -= 1
-            while i1 < len(ws) - 1 and not end_p(ws[i1]) and word_end(ws[i1 + 1]) - en < 6.0 \
-                    and ws[i1 + 1]["start"] - word_end(ws[i1]) < 4.0:
-                i1 += 1
-            nst, nen = min(st, ws[i0]["start"] - 0.12), max(min(en, word_end(ws[i1]) + 0.15), word_end(ws[i1]) + 0.08)
-            if st - nst > 0.3 or nen - en > 0.3:
-                _log("Розмовне відео: шматок %.1f–%.1f → %.1f–%.1f, щоб речення було цілим (%s)" % (
-                    st, en, nst, nen, " ".join(str(w["word"]).strip() for w in ws[i0:i1 + 1])[:90]))
-            x = dict(x, start=round(max(0.0, nst), 3), end=round(nen, 3))
+        nst, nen = st, en
+        for p in ph:
+            if p["start"] + 0.25 < st < p["end"] - 0.25:      # почали посеред фрази — з її початку
+                nst = min(nst, p["start"] - 0.05)
+            if p["start"] + 0.25 < en < p["end"] - 0.25:      # закінчили посеред фрази — до її кінця
+                nen = max(nen, p["end"] + 0.05)
+        if st - nst > 0.3 or nen - en > 0.3:
+            _log("Розмовне відео: шматок %.1f–%.1f → %.1f–%.1f — до меж фрази" % (st, en, nst, nen))
+        x = dict(x, start=round(max(0.0, nst), 3), end=round(nen, 3))
         if out and out[-1]["source"] == x["source"] and x["start"] < out[-1]["end"] + 0.05 \
                 and x["end"] > out[-1]["start"]:
             out[-1]["end"] = max(out[-1]["end"], x["end"])
