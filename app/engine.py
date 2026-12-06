@@ -2441,6 +2441,77 @@ def punch_timing(timing, heard, accents=None, lyrics=""):
     return out
 
 
+def _lum_hex(h):
+    h = str(h or "#FFFFFF").lstrip("#")
+    try:
+        r, g, b = (int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+    except Exception:
+        return 1.0
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def dyn_text_colors(job, v, chunks, offset, style, W, H, cache=None):
+    """«Динамічний колір»: для кожного титру дивимось кадр під ним (те саме джерело, той самий момент, те саме
+    кадрування), рахуємо яскравість смуги, де стоїть текст: світлий фон → темний шрифт, темний → світлий."""
+    from PIL import Image
+    cache = {} if cache is None else cache
+    srcs = {src["id"]: src for src in job.get("sources", [])}
+    segs, t = [], 0.0
+    for sg in v.get("segments", []):
+        d = float(sg.get("end", 0)) - float(sg.get("start", 0))
+        if d > 0:
+            segs.append((t, t + d, sg))
+            t += d
+    col = str(style.get("color") or "#FFFFFF")
+    light = col if _lum_hex(col) >= 0.55 else "#FFFFFF"
+    dark = col if _lum_hex(col) < 0.45 else str(style.get("dark_color") or "#141414")
+    band = {"top": (0.12, 0.30), "center": (0.40, 0.60)}.get(style.get("pos", "bottom"), (0.68, 0.88))
+    aspect = (W / float(H)) if W and H else 9 / 16.0
+    log = []
+    for c in chunks:
+        tm = (c[0]["start"] + c[-1]["end"]) / 2.0 - offset
+        hit = next((x for x in segs if x[0] <= tm < x[1]), segs[-1] if segs else None)
+        if not hit:
+            continue
+        sg = hit[2]
+        src = srcs.get(int(sg.get("source", 0)))
+        if not src or not src.get("path"):
+            continue
+        st = float(sg["start"]) + (tm - hit[0])
+        key = (src["id"], round(st * 2) / 2.0)
+        if key not in cache:
+            cache[key] = None
+            try:
+                got = window_frames(src["path"], [st], lambda f: None, lambda: None, src)
+                if got:
+                    cache[key] = Image.open(io.BytesIO(got[0][1])).convert("L")
+            except Exception:
+                pass
+        im = cache[key]
+        if im is None:
+            continue
+        w, h = im.size
+        z = max(1.0, float(sg.get("zoom", 1.0) or 1.0))
+        cw = min(w, h * aspect) / z
+        ch = min(h, w / aspect) / z
+        cx = w / 2.0 + float(sg.get("pan_x", 0) or 0) * (w - cw) / 2.0
+        cy = h / 2.0 + float(sg.get("pan_y", 0) or 0) * (h - ch) / 2.0
+        x0, x1 = cx - cw * 0.35, cx + cw * 0.35
+        y0, y1 = cy - ch / 2.0 + ch * band[0], cy - ch / 2.0 + ch * band[1]
+        try:
+            px = list(im.crop((int(max(0, x0)), int(max(0, y0)), int(min(w, x1)), int(min(h, y1)))).getdata())
+            lum = sum(px) / (255.0 * max(1, len(px)))
+        except Exception:
+            continue
+        pick = dark if lum > 0.58 else light
+        for wd in c:
+            wd["color"] = pick
+        log.append("%.1f с: фон %.2f → %s" % (tm, lum, "темний" if pick == dark else "світлий"))
+    if log:
+        _log("Динамічний колір тексту «%s»: %s" % (v.get("title", ""), "; ".join(log)))
+    return chunks
+
+
 def lyric_chunks(timing, mus_start, offset, length):
     """Рядки пісні для одного ролика: час треку → час ролика (+offset на спільному таймлайні)."""
     out = []
@@ -3418,7 +3489,7 @@ def retext(job_dir, st, check=lambda: None, report=lambda f, m: None):
     if not mu:
         raise RuntimeError("У цьому монтажі немає пісні — текст пісні нема до чого прив'язувати.")
     s = job["settings"]
-    for k in ("lyrics", "lyrics_upper", "lyrics_half", "lyrics_punch", "text_mode", "text_style", "language", "whisper_model"):
+    for k in ("lyrics", "lyrics_upper", "lyrics_half", "lyrics_punch", "text_dyn_color", "text_mode", "text_style", "language", "whisper_model"):
         if k in st:
             s[k] = st[k]
     lyr = (s.get("lyrics") or "").strip()
@@ -3473,6 +3544,7 @@ def finalize_videos(job, data, videos, notes, out, version):
         svit_text = s.get("text_mode", "svit") in ("svit", "img")
         style = dict(s.get("text_style") or {})
         style["as_image"] = s.get("text_mode") == "img"
+        style["dyn_color"] = bool(s.get("text_dyn_color"))
         style["upper"] = up or bool(style.get("upper"))
         res = ""
         try:
@@ -3488,7 +3560,18 @@ def finalize_videos(job, data, videos, notes, out, version):
 
         def as_lines(chunks):
             return [dict({"start": c[0]["start"], "end": c[-1]["end"], "text": " ".join(w["word"] for w in c)},
-                         **{k: True for k in ("punch", "accent") if c[0].get(k)}) for c in chunks]
+                         **{k: True for k in ("punch", "accent") if c[0].get(k)},
+                         **({"color": c[0]["color"]} if c[0].get("color") else {})) for c in chunks]
+        if svit_text and style.get("dyn_color"):
+            _pv, _dc = per_video, {}
+
+            def per_video(v, off):
+                ch = _pv(v, off)
+                try:
+                    return dyn_text_colors(job, v, ch, off, style, W, H, _dc)
+                except Exception as e:      # noqa: BLE001
+                    _log(f"Динамічний колір: {e!r}")
+                    return ch
         if s["layout"] == "one":
             offset, lists = 0.0, []
             for v in videos:

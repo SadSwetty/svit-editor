@@ -33,6 +33,43 @@ LOG_SINK_URL = ("https://script.google.com/macros/s/"
 LOG_SINK_SECRET = "tOrLb6mc6XTasRuBLqR4f--B"
 
 
+def _post_follow(url, data, timeout=180):
+    """POST у Google Apps Script так, як це робить браузер: сам POST, потім GET за переадресацією
+    (script.googleusercontent.com) — зі звичайним User-Agent. Помилку пишемо з адресою й початком відповіді."""
+    import urllib.error
+    import urllib.request
+    ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) SvitEditor"
+
+    class NoRedir(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+    op = urllib.request.build_opener(NoRedir)
+    req = urllib.request.Request(url, data=data, method="POST",
+                                 headers={"Content-Type": "text/plain;charset=utf-8", "User-Agent": ua})
+    for hop in range(6):
+        try:
+            with op.open(req, timeout=timeout) as r:
+                return r.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            loc = e.headers.get("Location") if e.code in (301, 302, 303, 307, 308) else None
+            if loc:
+                svlog.trace("Надіслати журнал: %s → %d → %s" % (req.full_url[:80], e.code, loc[:120]))
+                req = urllib.request.Request(loc, method="GET", headers={"User-Agent": ua})
+                continue
+            body = ""
+            try:
+                body = e.read().decode("utf-8", "replace")
+            except Exception:
+                pass
+            import re as _re
+            title = _re.search(r"<title>(.*?)</title>", body, _re.S)
+            msg = "HTTP %d від %s%s" % (e.code, req.full_url.split("/")[2],
+                                       (": " + title.group(1).strip()[:120]) if title else "")
+            svlog.log("Надіслати журнал: %s; відповідь: %s" % (msg, _re.sub(r"\s+", " ", body)[:600]))
+            raise RuntimeError(msg)
+    raise RuntimeError("забагато переадресацій")
+
+
 def _code_file(m):
     for v in vars(m).values():
         if callable(v) and getattr(v, "__module__", None) == m.__name__ and hasattr(v, "__code__"):
@@ -951,6 +988,7 @@ class Api:
                 stx["lyrics_upper"] = bool(stx["lyrics_upper"])
             stx["lyrics_half"] = bool(stx.get("lyrics_half", True))
             stx["lyrics_punch"] = bool(stx.get("lyrics_punch", True))
+            stx["text_dyn_color"] = bool(stx.get("text_dyn_color", False))
             res = engine.retext(job_dir, stx)
             self._text_busy = True
             try:
@@ -1245,11 +1283,8 @@ class Api:
                                               vlabel(VERSION))
             body = json.dumps({"secret": LOG_SINK_SECRET, "name": name, "data": base64.b64encode(raw).decode("ascii"),
                                "note": "Від: %s\nВерсія: %s · %s\n\n%s" % (who, vlabel(VERSION), plat.os_name(), note)})
-            req = urllib.request.Request(LOG_SINK_URL, data=body.encode("utf-8"),
-                                         headers={"Content-Type": "text/plain;charset=utf-8"})
             t0 = time.time()
-            with urllib.request.urlopen(req, timeout=180) as r:
-                ans = r.read().decode("utf-8", "replace")
+            ans = _post_follow(LOG_SINK_URL, body.encode("utf-8"))
             try:
                 res = json.loads(ans)
             except Exception:
@@ -1348,6 +1383,7 @@ class Api:
                     "lyrics_upper": bool(st.get("lyrics_upper", False)),
                     "lyrics_half": bool(st.get("lyrics_half", True)),
                     "lyrics_punch": bool(st.get("lyrics_punch", True)),
+                    "text_dyn_color": bool(st.get("text_dyn_color", False)),
                     "song_sync": bool(st.get("song_sync", True)),
                     "lipsync": [str(x) for x in (st.get("lipsync") or [])][:50] if st.get("music_on") else [],
                     "lip_auto": bool(st.get("lip_auto")) and bool(st.get("music_on")),

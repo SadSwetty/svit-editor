@@ -613,8 +613,10 @@ def render_items(chunks, style, W, H, out_dir, upper=False):
             continue
         it = {"start": round(c["start"], 3), "end": round(end, 3), "text": c["text"]}
         sti = st
+        if c.get("color"):          # «динамічний колір»: темний шрифт на світлому кадрі й навпаки
+            sti = dict(st, color=c["color"])
         if c.get("punch"):          # «сильне слово»: окремий титр, більший; саме сильне — кольором акценту
-            sti = dict(st, size=float(st.get("size", 50)) * (1.3 if c.get("accent") else 1.12))
+            sti = dict(sti, size=float(st.get("size", 50)) * (1.3 if c.get("accent") else 1.12))
             if c.get("accent"):
                 sti["color"] = st.get("accent") or "#E0352B"
             it["punch"] = True
