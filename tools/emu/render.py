@@ -77,6 +77,22 @@ def report(tl, result, job, data, out, do_render=True):
             k = engine._wkey(w["word"])
             if inside and k and k not in engine._wkey(tw.replace(" ", "")) and k not in tw:
                 miss.append(w["word"])
+    # те саме значуще слово двічі за ≤4 с готового ролику — на слух як повтор
+    tw_ = []
+    for t in titles:
+        ws_ = t.get("text", "").split()
+        for j, x in enumerate(ws_):
+            tw_.append((t["start"] + (t["end"] - t["start"]) * j / max(1, len(ws_)), x))
+    for i, (ta, xa) in enumerate(tw_):
+        ka = engine._norm_word(xa)
+        if len(ka) < 5:
+            continue
+        for tb, xb in tw_[i + 1:]:
+            if tb - ta > 4.0:
+                break
+            if engine._norm_word(xb)[:5] == ka[:5]:
+                issues.append("повтор слова на слух: «%s» (%.1f с) → «%s» (%.1f с)" % (xa, ta, xb, tb))
+                break
     lines.append("СКЛЕЙКИ: %d; ПРОБЛЕМ: %d" % (len(vis), len(issues)))
     lines += ["  - " + x for x in issues[:40]]
     lines.append("СУБТИТРІВ: %d; слів зі звуку, яких немає в титрах: %s" % (len(titles), miss[:20] or "немає"))
