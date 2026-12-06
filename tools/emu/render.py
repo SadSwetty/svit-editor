@@ -45,6 +45,8 @@ def report(tl, result, job, data, out, do_render=True):
         if au is None:
             continue
         cutname = str(((segs or [{}] * len(pieces))[k].get("cut") or {}).get("name", ""))
+        nextcut = str(((segs or [{}] * len(pieces))[k + 1].get("cut") or {}).get("name", "")) \
+            if segs and k + 1 < len(pieces) else ""
         for qa, qb in vms[src]["quiet"]:          # та сама карта голосу, що й у монтажі (весь файл)
             x, y = max(a, qa), min(b, qb)
             if y - x >= 0.3:
@@ -52,8 +54,8 @@ def report(tl, result, job, data, out, do_render=True):
         for t, side in ((a, "початок"), (b, "кінець")):
             x = au[max(0, int((t - 0.06) * 16000)):int(t * 16000)] if side == "початок" else \
                 au[int(t * 16000):int((t + 0.06) * 16000)]
-            if side == "початок" and "«" in cutname:
-                continue        # перед кліпом — вирізане слово-паразит, його голос там і має бути
+            if side == "початок" and "«" in cutname or side == "кінець" and "«" in nextcut:
+                continue        # поруч вирізане слово-паразит / фальстарт — його голос там і має бути        # перед кліпом — вирізане слово-паразит, його голос там і має бути
             if len(x):
                 db = 20 * np.log10(np.sqrt(np.mean(x ** 2)) + 1e-9)
                 if db > -24:
@@ -70,7 +72,7 @@ def report(tl, result, job, data, out, do_render=True):
     miss = []
     for sid, d in data.items():
         for w in d["words"]:
-            if w.get("filler"):
+            if w.get("filler") or w.get("event"):
                 continue
             inside = any(Path(src).name == next((x["name"] for x in job["sources"] if x["id"] == sid), "") and
                          a - 0.05 <= w["start"] < b - 0.08 for src, a, b, _ in pieces)

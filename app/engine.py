@@ -44,9 +44,11 @@ PRICES = {
 }
 
 # швидкість розпізнавання слів: секунд роботи на 1 секунду відео (CPU Mac, приблизно)
-WHISPER_SPEED = {"small": 0.10, "medium": 0.22, "large-v3": 0.50}
+WHISPER_SPEED = {"small": 0.10, "medium": 0.22, "large-v3": 0.50, "large-v3-turbo": 0.20, "crisper": 0.70}
 # на відеокарті NVIDIA (CUDA, Windows) розпізнавання в рази швидше
-WHISPER_SPEED_GPU = {"small": 0.015, "medium": 0.03, "large-v3": 0.05}
+WHISPER_SPEED_GPU = {"small": 0.015, "medium": 0.03, "large-v3": 0.05, "large-v3-turbo": 0.025, "crisper": 0.08}
+# «crisper» — це не модель faster-whisper: для пісень і всього іншого, де потрібен Whisper, беремо large-v3
+FW_ALIAS = {"crisper": "large-v3"}
 
 
 def whisper_speed(model_name):
@@ -249,11 +251,18 @@ def has_vad():
 
 
 WHISPER_BYTES = {"tiny": 75_000_000, "base": 145_000_000, "small": 484_000_000, "medium": 1_530_000_000,
-                 "large-v3": 3_090_000_000}
+                 "large-v3": 3_090_000_000, "large-v3-turbo": 1_620_000_000}
 
 
 def _model_dir(name):
-    return Path.home() / ".cache" / "huggingface" / "hub" / f"models--Systran--faster-whisper-{name}"
+    name = FW_ALIAS.get(name, name)
+    repo = "Systran/faster-whisper-" + name
+    try:
+        from faster_whisper.utils import _MODELS
+        repo = _MODELS.get(name, repo)
+    except Exception:
+        pass
+    return Path.home() / ".cache" / "huggingface" / "hub" / ("models--" + repo.replace("/", "--"))
 
 
 def model_ready(name):
@@ -264,6 +273,7 @@ def model_ready(name):
 def ensure_model(name, on_progress, check=lambda: None):
     """Модель розпізнавання мови не ставиться наперед — завантажуємо її, коли вона вперше потрібна.
     on_progress(частка, повідомлення)."""
+    name = FW_ALIAS.get(name, name)
     if model_ready(name):
         return
     import threading
@@ -289,6 +299,154 @@ def ensure_model(name, on_progress, check=lambda: None):
     if err:
         raise RuntimeError("Не вдалося завантажити модель розпізнавання мови. Перевір інтернет і спробуй ще раз.") \
             from err[0]
+
+
+# ---------------------------------------------------------------- CrisperWhisper 2.0 (дослівне розпізнавання)
+ADDON_CRISPER = HOME / "addons" / "crisper"
+CRISPER_REPO = {"gpu": "nyralabs/CrisperWhisper2.0_large", "cpu": "nyralabs/CrisperWhisper2.0_turbo"}
+CRISPER_EVENTS = {"uh": "е-е", "um": "ем", "erm": "ем", "hmm": "хм", "mm": "мм"}
+
+
+def _crisper_path():
+    p = str(ADDON_CRISPER)
+    if ADDON_CRISPER.exists() and p not in sys.path:
+        sys.path.append(p)          # у кінці: пакети середовища Svit мають перевагу над копіями в доповненні
+
+
+def crisper_ready():
+    _crisper_path()
+    try:
+        import crisperwhisper  # noqa: F401
+        import torch  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+def ensure_crisper(on_progress, check=lambda: None):
+    """Доповнення «Дослівно» (CrisperWhisper 2.0 + PyTorch) ставиться окремо й лише один раз: ~2–3 ГБ з CUDA."""
+    if not crisper_ready():
+        import subprocess
+        ADDON_CRISPER.mkdir(parents=True, exist_ok=True)
+        cmd = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-warn-script-location",
+               "--target", str(ADDON_CRISPER), "--upgrade"]
+        if cuda_ok():
+            cmd += ["--index-url", "https://download.pytorch.org/whl/cu128", "--extra-index-url", "https://pypi.org/simple"]
+        cmd += ["torch", "transformers", "crisperwhisper", "soundfile", "soxr", "safetensors"]
+        _log("Дослівне розпізнавання: встановлюю доповнення: " + " ".join(cmd[3:]))
+        on_progress(0.02, "Встановлюю дослівне розпізнавання (CrisperWhisper) · ~2–3 ГБ, лише перший раз")
+        kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
+        pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **kw)
+        n, tail = 0, []
+        for ln in pr.stdout:
+            check()
+            n += 1
+            tail = (tail + [ln.rstrip()])[-15:]
+            if "Downloading" in ln or "Collecting" in ln:
+                on_progress(min(0.6, 0.02 + n / 400.0), "Встановлюю дослівне розпізнавання · " + ln.strip()[:70])
+        if pr.wait() != 0:
+            raise RuntimeError("Не вдалося встановити дослівне розпізнавання:\n" + "\n".join(tail))
+        sys.path_importer_cache.clear()
+        if not crisper_ready():
+            raise RuntimeError("Дослівне розпізнавання встановилось, але не запускається")
+    repo = CRISPER_REPO["gpu" if cuda_ok() else "cpu"]
+    from huggingface_hub import snapshot_download
+    on_progress(0.65, "Завантажую модель дослівного розпізнавання (лише перший раз)")
+    path = snapshot_download(repo, allow_patterns=["*.json", "*.safetensors", "*.txt", "*.model", "*.md"])
+    return path
+
+
+class CrisperTranscriber:
+    """Дослівне розпізнавання: пише кожне «е-е», повтор, фальстарт і звук голосом, межі слів ~30 мс.
+    Ліцензія моделей Nyra — некомерційна (для комерційного використання потрібна їхня ліцензія)."""
+    def __init__(self, language, vocab=None):
+        self.language = language or "uk"
+        self.model, self.path = None, None
+
+    def load(self, on_progress=lambda f, m: None, check=lambda: None):
+        if self.model is None:
+            self.path = ensure_crisper(on_progress, check)
+            from crisperwhisper import CrisperWhisperModel
+            gpu = cuda_ok()
+            self.model = CrisperWhisperModel(self.path, backend="transformers", device="cuda" if gpu else "cpu",
+                                             compute_type="float16" if gpu else "float32")
+            _log("Дослівне розпізнавання: %s на %s" % (Path(self.path).name, "відеокарті" if gpu else "процесорі"))
+
+    def run(self, path, on_pct, check):
+        self.load()
+        audio = decode_audio_16k(path, check)
+        if audio is None or len(audio) < 1600:
+            return [], []
+        on_pct(0.05)
+        r = self.model.transcribe(audio, sr=16000, language=self.language, mode="verbatim", word_timestamps=True)
+        on_pct(1.0)
+        segs, words = crisper_words(r)
+        try:
+            words = voice_stress(audio, words)
+        except Exception as e:      # noqa: BLE001
+            _log(f"Наголоси голосом: {e!r}")
+        return segs, words
+
+
+def crisper_words(r):
+    """Слова CrisperWhisper → слова Svit: [UH]/[UM] → «е-е» (паразит), [lipsmack]/[breath]… → звук (вирізати),
+    [laughter] → сміх (лишаємо, але не в субтитри)."""
+    words = []
+    for w in r.words or []:
+        t = str(w.word or "").strip()
+        if not t or w.start is None:
+            continue
+        m = re.match(r"^\[([A-Za-z_]+)\]([,.!?…]*)$", t)
+        if m:
+            tag = m.group(1).lower()
+            if tag in CRISPER_EVENTS:
+                words.append({"start": float(w.start), "end": float(w.end), "word": CRISPER_EVENTS[tag] + m.group(2),
+                              "filler": True, "event": tag})
+            elif tag in ("laughter", "laugh"):
+                words.append({"start": float(w.start), "end": float(w.end), "word": "(сміх)", "event": tag})
+            else:
+                words.append({"start": float(w.start), "end": float(w.end), "word": "(%s)" % tag, "filler": True,
+                              "event": tag})
+            continue
+        words.append({"start": float(w.start), "end": float(w.end), "word": t})
+    words = fix_words(words)
+    return phrase_segments([w for w in words if not w.get("event")]), words
+
+
+def mark_restarts(words, max_gap=8.0):
+    """Фальстарт / самовиправлення: та сама послідовність із 3+ слів знову за кілька секунд («як він правильно —
+    як він правильно там розставляє», «От, наприклад, я там раніше був, сказав… От, наприклад, я там раніше
+    сказав повтор»). Перший варіант — до початку другого — позначаємо паразитом (виріже). Повертає вирізане."""
+    ws = [w for w in words if not w.get("event")]
+    nw = [_norm_word(w["word"]) for w in ws]
+    out, i = [], 0
+    while i < len(ws):
+        hit = None
+        for n in (5, 4, 3):
+            if i + n > len(ws):
+                continue
+            a = nw[i:i + n]
+            if sum(len(x) for x in a) < 7:
+                continue
+            for j in range(i + 1, min(len(ws) - n + 1, i + n + 10)):
+                if ws[j]["start"] - ws[i]["start"] > max_gap:
+                    break
+                b = nw[j:j + n]
+                same = sum(x == y for x, y in zip(a, b))
+                if same == n or (n >= 4 and same >= n - 1 and a[0] == b[0]):
+                    hit = j
+                    break
+            if hit:
+                break
+        if hit:
+            for w in ws[i:hit]:
+                w["filler"] = True
+                w["restart"] = True
+            out.append(" ".join(str(w["word"]) for w in ws[i:hit]))
+            i = hit
+        else:
+            i += 1
+    return out
 
 
 def vocab_list(text, prompt=""):
@@ -502,7 +660,66 @@ def silences(path, src=None, step=0.01, min_len=0.3):
     return voice_map(a, 16000, step, min_len)
 
 
-def voice_map(a, rate=16000, step=0.01, min_len=0.3, thr=None):
+def silero_speech(a, rate=16000):
+    """Мова за нейромережею Silero VAD (натренована на тисячах годин і понад 6000 мовах; входить у faster-whisper,
+    тож нічого не докачуємо). [(start, end)] у секундах або None, якщо Silero недоступний."""
+    try:
+        from faster_whisper.vad import VadOptions, get_speech_timestamps
+    except Exception:
+        return None
+    try:
+        opts = VadOptions(threshold=0.5, min_speech_duration_ms=60, min_silence_duration_ms=100, speech_pad_ms=30)
+        ts = get_speech_timestamps(a.astype("float32"), opts)
+        return [(round(t["start"] / rate, 3), round(t["end"] / rate, 3)) for t in ts]
+    except Exception as e:      # noqa: BLE001
+        _log(f"Silero VAD: {e!r}")
+        return None
+
+
+def voice_map(a, rate=16000, step=0.01, min_len=0.3, thr=None, engine="auto"):
+    """Карта голосу. Мову визначає Silero VAD (нейромережа), а якщо її нема — детектор за гучністю."""
+    sp = silero_speech(a, rate) if engine in ("auto", "silero") and thr is None else None
+    if sp:
+        dur = len(a) / float(rate)
+        quiet, cur = [], 0.0
+        for x, y in sp:
+            if x - cur >= min_len:
+                quiet.append((round(cur, 3), round(x, 3)))
+            cur = max(cur, y)
+        if dur - cur >= min_len:
+            quiet.append((round(cur, 3), round(dur, 3)))
+        # тиша = де Silero не чує мови (шум, музика, гул — гучність тут обманює) АБО де голос стих за гучністю
+        # (вдих, пауза в 0,3–0,5 с, яку Silero ще вважає «всередині фрази»); межі слів і «острови» — за гучністю
+        em = energy_map(a, rate, step, min_len)
+        # Silero іноді «закінчує мову» раніше за тихий кінець слова («налаштова|ні») — підрізаємо його тишу,
+        # поки по краях ще явно гучно (вище верхнього порогу детектора гучності)
+        import numpy as np
+        hop = int(rate * step)
+        nfr = len(a) // hop
+        d = 20 * np.log10(np.sqrt(np.mean(a[:nfr * hop].reshape(nfr, hop) ** 2, axis=1)) + 1e-9)
+        t_hi = em["thr"][1] if em.get("thr") else -30.0
+        sq = []
+        for x, y in quiet:
+            i, j = int(x / step), min(nfr, int(y / step))
+            while i < j and d[i] > t_hi - 3:
+                i += 1
+            while j > i and d[j - 1] > t_hi - 3:
+                j -= 1
+            if (j - i) * step >= min_len:
+                sq.append((round(i * step + 0.02, 3), round(j * step - 0.02, 3)))
+        quiet = sq
+        allq = sorted(quiet + em["quiet"])
+        merged = []
+        for x, y in allq:
+            if merged and x <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], y))
+            else:
+                merged.append((x, y))
+        return dict(em, quiet=merged, engine="silero+гучність")
+    return energy_map(a, rate, step, min_len, thr)
+
+
+def energy_map(a, rate=16000, step=0.01, min_len=0.3, thr=None):
     """Детектор мови з гістерезисом: мова починається, коли гучність вища за «верхній» поріг, і триває, поки вища
     за «нижній» — тихі кінці слів («-ть», «-с») не відрізаються, а дихання й гул кімнати — не мова. Перед словом
     підхоплюємо тиху атаку приголосної. Плюс протяжні голосні з рівним тоном (≥0,3 с) — так звучать «е-е», «и-и»."""
@@ -549,7 +766,8 @@ def voice_map(a, rate=16000, step=0.01, min_len=0.3, thr=None):
             isl[-1] = (isl[-1][0], y)
         else:
             isl.append((x, y))
-    return {"quiet": quiet, "islands": isl, "runs": speech, "steady": steady_vowels(a, rate), "thr": (t_lo, t_hi)}
+    return {"quiet": quiet, "islands": isl, "runs": speech, "steady": steady_vowels(a, rate), "thr": (t_lo, t_hi),
+            "engine": "energy"}
 
 
 def steady_vowels(a, rate=16000, hop_s=0.01, win_s=0.03, min_len=0.3):
@@ -683,8 +901,14 @@ def talk_pieces(seg, words, quiet, pad=0.12, bleep=False):
             cuts.append((max(s, x - 0.02), min(e, y + 0.02), "звук без слів %.1f с" % (y - x), ""))
     # 3) протяжне «е-е-е» / «и-и» рівним тоном, якщо поруч не починається слово (не голосна самого слова);
     #    вирізаємо весь «острів» запинки, а не лише рівну середину — інакше лишаються обривки «е»
+    # слова з правдоподібною тривалістю (не «розтягнуті» Whisper на паузу) — протяжна голосна в їхніх межах
+    # — це саме слово («налаштовані-і»), а не запинка
+    real = [(w["start"], w["end"]) for w in words or [] if not w.get("filler") and
+            w["end"] - w["start"] <= 0.15 * len(_norm_word(w["word"])) + 0.5]
     for x, y in vm["steady"]:
         if y <= s or x >= e or has_start(x - 0.35, y + 0.2):
+            continue
+        if any(min(y, b) - max(x, a) > 0.5 * (y - x) for a, b in real):
             continue
         isl = next(((ix, iy) for ix, iy in vm["islands"] if ix <= x + 0.01 and iy >= y - 0.01), (x, y))
         nx = x if has_start(isl[0] - 0.08, x) else isl[0]
@@ -2141,8 +2365,8 @@ def clean_segments(raw, job, data, used, beat_from=0, beat_to=None):
                     d_["quiet"] = {"quiet": [], "islands": [], "steady": []}
                     _log(f"Тиша за звуком: {e!r}")
                 vq = d_["quiet"]
-                _log("Розмовне відео (джерело %s): пауз ≥0,3 с — %d, мовних островів — %d, протяжних «е-е» — %d" % (
-                    it["source"], len(vq["quiet"]), len(vq["islands"]), len(vq["steady"])))
+                _log("Розмовне відео (джерело %s, детектор %s): пауз ≥0,3 с — %d, мовних островів — %d, протяжних «е-е» — %d"
+                     % (it["source"], vq.get("engine", "?"), len(vq["quiet"]), len(vq["islands"]), len(vq["steady"])))
             if talk and d_.get("quiet") is not None and (d_["quiet"]["quiet"] or any(w.get("filler") for w in d_["words"])):
                 ss_ = job.get("settings", {})
                 pace = float(ss_.get("talk_pace", 30) if ss_.get("talk_pace") is not None else 30)
@@ -2560,6 +2784,10 @@ def clean_plan(plan, job, data, prev_videos=None):
                 got = mark_fillers(d["words"])
                 if got:
                     _log("Розмовне відео: слова-паразити до вирізання (джерело %s): %s" % (sid, ", ".join(got)[:400]))
+                rs = mark_restarts(d["words"])
+                if rs:
+                    _log("Розмовне відео: фальстарти / самовиправлення до вирізання (джерело %s): %s"
+                         % (sid, " | ".join(rs)[:600]))
     for n, v in enumerate(plan.get("videos", [])):
         if talk:
             v["segments"] = talk_order(v.get("segments", []), s)
@@ -3408,7 +3636,7 @@ def caption_chunks(segs, data, offset, n=3, accents=None, emoji=None, mask=False
     for k, sg in enumerate(segs):
         prev_same = k > 0 and segs[k - 1]["source"] == sg["source"] and abs(segs[k - 1]["end"] - sg["start"]) < 3.0
         for wi, w in enumerate(data[sg["source"]]["words"]):
-            if w.get("filler") or (sg["source"], wi) in took:
+            if w.get("filler") or w.get("event") or (sg["source"], wi) in took:
                 continue
             # Whisper часто ставить початок слова раніше, ніж воно звучить (пауза «прилипає» до слова) — тоді
             # склейка після паузи починається вже всередині його «часу». Беремо слово і за його кінцем.
@@ -3637,12 +3865,26 @@ class Job:
         tr = None
         if s.get("transcribe"):
             vocab = vocab_list(s.get("vocab", ""), job.get("prompt", ""))
-            tr = Transcriber(s.get("whisper_model", "medium"), s.get("language"), vocab, talk=s.get("talk_mode"))
             if vocab:
                 _log("Словник для розпізнавання: " + ", ".join(vocab))
-            ensure_model(tr.model_name, lambda f, m: self.report("listen", 0, m), self.check)
-            self.report("listen", 0, "Завантажую модель розпізнавання мови")
-            tr.load()
+            tr = None
+            if s.get("whisper_model") == "crisper":
+                try:
+                    tr = CrisperTranscriber(s.get("language"), vocab)
+                    tr.load(lambda f, m: self.report("listen", f * 0.2, m), self.check)
+                    self.report("listen", 0.2, "Дослівне розпізнавання готове")
+                except Cancelled:
+                    raise
+                except Exception as e:      # noqa: BLE001
+                    _log(f"Дослівне розпізнавання не запустилось — беру Whisper large-v3: {e!r}")
+                    self.warnings.append("Дослівне розпізнавання (CrisperWhisper) не запустилось — розпізнав звичайним "
+                                         "Whisper. Деталі — у журналі.")
+                    tr = None
+            if tr is None:
+                tr = Transcriber(s.get("whisper_model", "medium"), s.get("language"), vocab, talk=s.get("talk_mode"))
+                ensure_model(tr.model_name, lambda f, m: self.report("listen", 0, m), self.check)
+                self.report("listen", 0, "Завантажую модель розпізнавання мови")
+                tr.load()
 
         data, done_sec = {}, 0.0
         for k, src in enumerate(job["sources"], 1):
@@ -4749,6 +4991,7 @@ def _gpu_failed(err):
 def whisper_model(model_name):
     """Модель Whisper: на відеокарті NVIDIA, якщо вона працює, інакше на процесорі."""
     from faster_whisper import WhisperModel
+    model_name = FW_ALIAS.get(model_name, model_name)
     if cuda_ok():
         try:
             m = WhisperModel(model_name, device="cuda", compute_type="float16")

@@ -74,6 +74,7 @@ def main():
     ap.add_argument("--out", default="/tmp/svit_emu")
     ap.add_argument("--set", action="append", default=[], help="налаштування поверх журналу: key=json")
     ap.add_argument("--no-render", action="store_true")
+    ap.add_argument("--asr", default="", help="crisper=<шлях до моделі> — заново розпізнати відео CrisperWhisper")
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -102,6 +103,13 @@ def main():
     job = api.make_job(st, sources)
     s = job["settings"]
     data = {}
+    if a.asr.startswith("crisper="):
+        engine.ensure_crisper = lambda *x, **k: a.asr.split("=", 1)[1]
+        tr = engine.CrisperTranscriber("uk")
+        for src in sources:
+            segs_, ws_ = tr.run(src["path"], lambda f: None, lambda: None)
+            words[src["id"]] = ws_
+            LOGS.append("CrisperWhisper: " + " ".join(w["word"] for w in ws_))
     for src in sources:
         ws = words.get(src["id"], [])
         if ws:
