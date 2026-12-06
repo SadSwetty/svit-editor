@@ -903,9 +903,14 @@ def talk_pieces(seg, words, quiet, pad=0.12, bleep=False):
     # 1) тиша за детектором голосу (межі слів Whisper тут не потрібні — вони часто «з'їдають» паузи);
     #    коротка пауза ріжеться так, щоб лишилось ~0,2 с «повітря», а не 2×pad
     cuts = []
+    ends = [(w["end"], str(w["word"]).strip()[-1:]) for w in words or [] if not w.get("filler")]
     for a, b in vm["quiet"]:
         if b > s and a < e:
             pe = min(pad, max(0.06, (b - a) * 0.3))
+            # між реченнями лишаємо подих (~0,3 с разом), усередині речення — щільно: так монтаж «дихає», а не рубає
+            last = max((x for x in ends if x[0] <= a + 0.15), default=None, key=lambda x: x[0])
+            if last and last[1] in ".!?…" and b - a > 0.4:
+                pe = max(pe, min(0.15, (b - a) * 0.4))
             cuts.append((max(s, a + pe), min(e, b - pe - 0.02), "пауза %.1f с" % (b - a), ""))
     starts = sorted(w["start"] for w in words or [] if not w.get("filler"))
     has_start = lambda x, y: any(x <= t < y for t in starts)
@@ -1553,14 +1558,17 @@ def repeat_hints(words, window=6.0):
         k = stem(w["word"])
         if len(_norm_word(w["word"])) < 5 or k in seen:
             continue
+        crossed = False
         for w2 in ws[i + 1:]:
             if w2["start"] - w["start"] > window:
                 break
-            if stem(w2["word"]) == k:
+            if stem(w2["word"]) == k and crossed:
                 seen.add(k)
                 out.append("«%s» (%.1f с) і «%s» (%.1f с)" % (str(w["word"]).strip(" ,.!?…"), w["start"],
                                                          str(w2["word"]).strip(" ,.!?…"), w2["start"]))
                 break
+            if str(w2["word"]).strip()[-1:] in ".!?…":
+                crossed = True          # повтор у межах одного речення («робити субтитри, робити текст») — це не помилка
     return out
 
 
@@ -1849,8 +1857,11 @@ TALK_RULES = """РОЗМОВНЕ ВІДЕО (головне правило ць�
 - прибирай повтори, фальстарти, «ееее», довгі паузи (tighten: true на кожному шматку);
 - одне значуще слово двічі за кілька секунд («видаляє повтори… сказав повтор», «цікаво… мені дуже цікаво») після
   стискання пауз звучить як помилка монтажу: лиши одне — прибери менш потрібну фразу чи вставку цілком;
-- ремарки не для глядача (про попередні дублі, техніку, «я там раніше сказав…», «цей кадр») — прибирай цілими
+- ремарки не для глядача (про попередні дублі, «я там раніше сказав…», «цей кадр») — прибирай цілими
   фразами, якщо без них думка лишається зрозумілою;
+- НЕ вирізай тему ролику й фразу, на яку посилається наступна («за цим», «це», «тому», «так»): якщо після вирізки
+  слово «цим/це» вказує в нікуди — сенс зламано, лиши обидві. Перелік чи паралель («робити субтитри, робити текст»,
+  «в такому виді, в такому стані») — це стиль мови, а не повтор;
 - якщо роликів більше, ніж закінчених думок у матеріалі, — зроби менше роликів, а не повтори тих самих фраз;
 - жодних переходів, ефектів, «кліпового» нелінійного монтажу; кадрування — середній / крупний план на обличчі
   (програма сама змінює крупність на склейках, щоб сховати стрибок)."""
@@ -2763,10 +2774,10 @@ def motion_text(frames, min_still=4.0):
     return out
 
 
-def voice_pieces(job, videos, out, fade=0.008, sr=48000):
-    """Розмовне відео: звук кожного шматка — окремим WAV з м'якими краями (8 мс), щоб на склейках не клацало.
-    Межі — ті самі кадри, що й у картинки (DaVinci ріже по кадрах), тож синхрон не з'їжджає. Запікане слово —
-    одразу «пі-ік» у цьому ж WAV."""
+def voice_pieces(job, videos, out, xfade=0.04, sr=48000):
+    """Розмовне відео: звук ролика збирається одним суцільним треком з м'якими переходами (40 мс, рівна гучність:
+    кінець одного шматка плавно перетікає в наступний, без «провалу» і без клацання), а потім ріжеться рівно по
+    кадрах на шматки під кожну картинку — синхрон не з'їжджає. Запікане слово — «пі-ік» у цьому ж треку."""
     import wave
     import numpy as np
     import music as _m
@@ -2774,12 +2785,15 @@ def voice_pieces(job, videos, out, fade=0.008, sr=48000):
     cache, n = {}, 0
     d = Path(out) / "voice"
     d.mkdir(parents=True, exist_ok=True)
-    k = int(fade * sr)
-    ramp = (0.5 - 0.5 * np.cos(np.linspace(0, np.pi, k))).astype(np.float32)[:, None] if k > 1 else None
+    h = int(xfade * sr / 2)
+    th = np.linspace(0, np.pi / 2, 2 * h).astype(np.float32)
+    fin, fout = np.sin(th)[:, None], np.cos(th)[:, None]          # рівна потужність: sin² + cos² = 1
     for vi, v in enumerate(videos, 1):
-        for si, sg in enumerate(v["segments"]):
+        parts = []
+        for sg in v["segments"]:
             src = srcs.get(sg["source"])
             if not src:
+                parts.append(None)
                 continue
             if src["path"] not in cache:
                 try:
@@ -2787,33 +2801,46 @@ def voice_pieces(job, videos, out, fade=0.008, sr=48000):
                 except Exception as e:      # noqa: BLE001
                     _log(f"М'які склейки звуку: {e!r}")
                     cache[src["path"]] = None
-            full = cache[src["path"]]
-            if full is None:
-                continue
             fps = float(src.get("fps") or 25) or 25.0
             off = float(src.get("offset") or 0)
             sf = int(round((sg["start"] + off) * fps))
             ef = max(sf + 1, int(round((sg["end"] + off) * fps)))
-            a, b = int(sf / fps * sr), int(ef / fps * sr)
-            y = full[a:b].copy()
-            if len(y) < b - a:
-                y = np.concatenate([y, np.zeros((b - a - len(y), 2), np.float32)])
-            if sg.get("mute"):           # запікане слово
-                t = np.arange(len(y)) / sr
-                y = np.repeat((0.2 * np.sin(2 * np.pi * 1000 * t)).astype(np.float32)[:, None], 2, axis=1)
-            if ramp is not None and len(y) > 2 * k:
-                y[:k] *= ramp
-                y[-k:] *= ramp[::-1]
-            p = d / ("svit_voice_%s_%s.wav" % (_letters_id(vi), _letters_id(si + 1)))
+            parts.append((src["path"], int(sf / fps * sr), int(ef / fps * sr), sg))
+        if any(p is None or cache.get(p[0]) is None for p in parts):
+            continue
+        total = sum(b - a for _, a, b, _ in parts)
+        track = np.zeros((total + 2 * h, 2), np.float32)
+        t = h
+        for k, (path, a, b, sg) in enumerate(parts):
+            full = cache[path]
+            lo, hi = a - h, b + h                       # трохи звуку за межами шматка — на перехід
+            y = np.zeros((hi - lo, 2), np.float32)
+            s0, s1 = max(0, lo), min(len(full), hi)
+            if s1 > s0:
+                y[s0 - lo:s1 - lo] = full[s0:s1]
+            if sg.get("mute"):
+                tt = np.arange(len(y)) / sr
+                y = np.repeat((0.2 * np.sin(2 * np.pi * 1000 * tt)).astype(np.float32)[:, None], 2, axis=1)
+            if len(y) > 4 * h:
+                y[:2 * h] *= fin
+                y[-2 * h:] *= fout
+            track[t - h:t - h + len(y)] += y
+            t += b - a
+        track = track[h:h + total]
+        t = 0
+        for k, (path, a, b, sg) in enumerate(parts):
+            L = b - a
+            p = d / ("svit_voice_%s_%s.wav" % (_letters_id(vi), _letters_id(k + 1)))
             with wave.open(str(p), "wb") as w:
                 w.setnchannels(2)
                 w.setsampwidth(2)
                 w.setframerate(sr)
-                w.writeframes((np.clip(y, -1, 1) * 32767).astype("<i2").tobytes())
+                w.writeframes((np.clip(track[t:t + L], -1, 1) * 32767).astype("<i2").tobytes())
             sg["voice_wav"] = str(p)
+            t += L
             n += 1
     if n:
-        _log("М'які склейки звуку: %d шматків з плавними краями (%d мс)" % (n, int(fade * 1000)))
+        _log("М'які склейки звуку: %d шматків, переходи %d мс" % (n, int(xfade * 1000)))
     return n
 
 
