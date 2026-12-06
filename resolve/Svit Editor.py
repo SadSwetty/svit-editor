@@ -63,7 +63,7 @@ try:
     BRIDGE_VERSION = (HOME / "VERSION").read_text().strip()
 except Exception:
     BRIDGE_VERSION = "?"
-BRIDGE_REV = 41      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
+BRIDGE_REV = 42      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
 SCRIPT_PATH = SCRIPTS_DIR / "Svit Editor.py"
 LOG_PATH = LOG_DIR / ("davinci_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
 SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "4:3": (1440, 1080),
@@ -2895,6 +2895,25 @@ def setup_title(ti, tp, anim, n, label):
 _RT = [1.0]        # кадрів таймлайну на кадр шаблону Text+ (шаблон може мати іншу частоту кадрів)
 
 
+def new_timeline(project, mp, name):
+    """Новий таймлайн. Якщо таймлайн з такою назвою вже є (минулий монтаж з тією ж назвою ролика) — DaVinci
+    мовчки не створює новий, тож додаємо « 2», « 3»…"""
+    try:
+        have = set(project.GetTimelineByIndex(k).GetName() for k in range(1, (project.GetTimelineCount() or 0) + 1))
+    except Exception:
+        have = set()
+    cand = name
+    for n in range(2, 60):
+        if cand not in have:
+            tl = mp.CreateEmptyTimeline(cand)
+            if tl:
+                if cand != name:
+                    L("Таймлайн «%s» уже є — новий названо «%s»" % (name, cand))
+                return tl
+        cand = "%s %d" % (name, n)
+    return None
+
+
 def place_titles(sess, mp, tl, items, anim, tpl, track=None):
     """Рядки — справжні титри Text+ (з шаблону в Media Pool) на окремій верхній доріжці.
     Анімація «по словах»: кожне слово — свій титр; слова одного рядка — на сусідніх доріжках «Svit Text»."""
@@ -3831,9 +3850,11 @@ def build(sess, data):
         for i, v in enumerate(videos, 1):
             sess.status(0.1 + 0.8 * (i - 1) / len(videos), "Монтую ролик %d з %d" % (i, len(videos)))
             name = ("%02d %s" % (i, v["title"]))[:56] + vtag
-            tl = mp.CreateEmptyTimeline(name)
+            tl = new_timeline(project, mp, name)
             if not tl:
+                L("Ролик «%s»: DaVinci не створив таймлайн — пропускаю" % name)
                 continue
+            name = tl.GetName()
             SVIT_TLS.add(tl.GetName())
             project.SetCurrentTimeline(tl)
             setup_timeline(tl, size, fps)
