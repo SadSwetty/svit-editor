@@ -358,8 +358,9 @@ def voice_stress(audio, words, rate=16000):
 
 
 class Transcriber:
-    def __init__(self, model_name, language, vocab=None):
+    def __init__(self, model_name, language, vocab=None, talk=False):
         self.model_name, self.language, self.model = model_name, language, None
+        self.talk = bool(talk)
         self.vocab = [v for v in (vocab or []) if v]
 
     def load(self):
@@ -372,9 +373,12 @@ class Transcriber:
         if audio is None or len(audio) < 1600:
             return [], []
         kw = dict(language=self.language or None, word_timestamps=True, vad_filter=has_vad())
+        if self.talk:
+            # Whisper за замовчуванням «чистить» запинки; з таким прикладом він їх записує — і ми можемо їх вирізати
+            kw["initial_prompt"] = "Ну, е-е, ммм, и-и-и… тобто, ееее, ну от."
         if self.vocab:
             # підказка моделі: як пишуться імена й назви (Svit Editor, SadSvit…) — без неї вони стають «Світ -едітор»
-            kw["initial_prompt"] = ("Імена й назви: " + ", ".join(self.vocab) + ".")[:220]
+            kw["initial_prompt"] = (kw.get("initial_prompt", "") + " Імена й назви: " + ", ".join(self.vocab) + ".")[:220].strip()
             try:
                 import inspect
                 if "hotwords" in inspect.signature(self.model.transcribe).parameters:
@@ -459,7 +463,7 @@ def window_frames(path, times, on_pct, check, src):
     return [(round(max(0.0, t - w0), 3), j) for t, j in got] if w0 else got
 
 
-def silences(path, src=None, step=0.02, min_len=0.55):
+def silences(path, src=None, step=0.02, min_len=0.35):
     """Тиша в голосі за самим звуком (а не за словами Whisper): [(a, b)] у секундах від початку використаної частини.
     Поріг — адаптивний: між «підлогою» шуму і гучністю мови. Так паузи ріжуться точно, а букви не з'їдаються."""
     import av
@@ -530,6 +534,21 @@ def mask_word(word):
     return (m.group(1) + m.group(2) + "#" * max(2, len(m.group(3))) + m.group(4)) if m else "###"
 
 
+def wordless(seg, words, pad=0.12, min_len=0.15):
+    """Проміжки між словами, де Whisper не чує жодного слова: пауза, «и-и», «е-е», вдих, клацання — ріжемо
+    від кінця слова + pad до початку наступного − pad (перед словом трохи більше, щоб не з'їсти перший склад).
+    Межі — справжні з Whisper (не обрізані), тож протяжне слово ціле."""
+    s, e = float(seg["start"]), float(seg["end"])
+    ws = sorted([w for w in words or [] if not w.get("filler") and w["end"] > s and w["start"] < e],
+                key=lambda w: w["start"])
+    out = []
+    for w1, w2 in zip(ws, ws[1:]):
+        x, y = w1["end"] + pad, w2["start"] - pad - 0.04
+        if y - x >= min_len:
+            out.append((x, y))
+    return out
+
+
 def protect_words(quiet, words, s, e):
     """Тиша за звуком не може «з'їсти» сказане слово: тихо промовлене «взагалом» гучністю схоже на паузу.
     Якщо Whisper чує там слово (не паразит) — пауза закінчується до його початку / починається після кінця."""
@@ -544,7 +563,7 @@ def protect_words(quiet, words, s, e):
                 b = min(b, ws_)
             else:
                 a = max(a, we_)
-        if b - a >= 0.45:
+        if b - a >= 0.3:
             out.append((a, b))
     return out
 
@@ -557,6 +576,10 @@ def talk_pieces(seg, words, quiet, pad=0.2, bleep=False):
     s, e = float(seg["start"]), float(seg["end"])
     quiet = protect_words(quiet, words, s, e)
     cuts = [(max(s, a + pad), min(e, b - pad), "пауза %.1f с" % (b - a), "") for a, b in quiet if b > s and a < e]
+    # звук без жодного слова між словами — «и-и», «е-е», вдих, клацання: Whisper таке часто не записує
+    for a, b in wordless(seg, words, pad):
+        q = sum(max(0.0, min(b, qb) - max(a, qa)) for qa, qb in quiet)
+        cuts.append((a, b, ("пауза %.1f с" if q > 0.6 * (b - a) else "звук без слів %.1f с") % (b - a), ""))
     for w in words or []:
         if w.get("filler") and w["start"] >= s - 0.05 and w["start"] < e:
             a, b = w["start"] - 0.03, word_end(w) + 0.03
@@ -1123,6 +1146,9 @@ FILLERS_2 = {("скажімо", "так"), ("в", "принципі"), ("як", 
              ("ну", "типу"), ("так", "сказати")}
 
 
+HESIT = re.compile(r"^(и+|е+|е+м+|мм+|а{2,}|а+м+|хм+|uh+|um+|hm+|eh+)$")   # «а», «м» поодинці — не чіпаємо
+
+
 def mark_fillers(words):
     """Слова-паразити («ну», «типу», «скажімо так», «в принципі», «коротше», «еее»): позначаємо, щоб розмовне
     відео їх вирізало. Лише там, де вони відокремлені (комою, паузою чи стоять на початку фрази) — «такого типу»
@@ -1143,8 +1169,8 @@ def mark_fillers(words):
             out.append(raw[i] + " " + raw[i + 1])
             i += 2
             continue
-        if nw[i] in FILLERS_1 and isolated(i, i):
-            ws[i]["filler"] = True
+        if HESIT.match(nw[i].replace("-", "")) or (nw[i] in FILLERS_1 and isolated(i, i)):
+            ws[i]["filler"] = True          # «и-и», «еее», «ммм» — завжди паразит, де б не стояв
             out.append(raw[i])
         i += 1
     return out
@@ -1976,11 +2002,11 @@ def clean_segments(raw, job, data, used, beat_from=0, beat_to=None):
                 except Exception as e:      # noqa: BLE001
                     d_["quiet"] = []
                     _log(f"Тиша за звуком: {e!r}")
-                _log("Розмовне відео: пауз за звуком (≥0,55 с) у джерелі %s — %d" % (it["source"], len(d_["quiet"])))
+                _log("Розмовне відео: пауз за звуком (≥0,35 с) у джерелі %s — %d" % (it["source"], len(d_["quiet"])))
             if talk and d_.get("quiet") is not None and (d_["quiet"] or any(w.get("filler") for w in d_["words"])):
                 ss_ = job.get("settings", {})
-                pace = float(ss_.get("talk_pace", 40) if ss_.get("talk_pace") is not None else 40)
-                raw_p = talk_pieces(it, d_["words"], d_["quiet"], pad=round(0.08 + 0.32 * pace / 100.0, 3),
+                pace = float(ss_.get("talk_pace", 30) if ss_.get("talk_pace") is not None else 30)
+                raw_p = talk_pieces(it, d_["words"], d_["quiet"], pad=round(0.05 + 0.25 * pace / 100.0, 3),
                                     bleep=bool(ss_.get("talk_bleep")))
             else:
                 raw_p = tighten(it, d_["words"], max_gap=0.45)
@@ -3455,7 +3481,7 @@ class Job:
         tr = None
         if s.get("transcribe"):
             vocab = vocab_list(s.get("vocab", ""), job.get("prompt", ""))
-            tr = Transcriber(s.get("whisper_model", "medium"), s.get("language"), vocab)
+            tr = Transcriber(s.get("whisper_model", "medium"), s.get("language"), vocab, talk=s.get("talk_mode"))
             if vocab:
                 _log("Словник для розпізнавання: " + ", ".join(vocab))
             ensure_model(tr.model_name, lambda f, m: self.report("listen", 0, m), self.check)

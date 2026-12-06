@@ -1273,9 +1273,22 @@ class Api:
         import re
         who = re.sub(r"[^\w .\-']+", "", str(p.get("who") or "").strip())[:40] or "без імені"
         note = str(p.get("note") or "").strip()[:4000]
+        shots = []
+        for u in (p.get("shots") or [])[:6]:       # скріншоти з Ctrl+V: «data:image/png;base64,…»
+            try:
+                head, b64 = str(u).split(",", 1)
+                ext = "jpg" if "jpeg" in head else "png"
+                shots.append((ext, base64.b64decode(b64)))
+            except Exception:
+                continue
         try:
             tmp = Path(tempfile.gettempdir()) / ("svit_send_%d.zip" % os.getpid())
             n = self._logs_zip(tmp)
+            if shots:
+                import zipfile
+                with zipfile.ZipFile(tmp, "a", zipfile.ZIP_STORED) as z:
+                    for i, (ext, raw_) in enumerate(shots, 1):
+                        z.writestr("screenshots/skrin_%02d.%s" % (i, ext), raw_)
             if tmp.stat().st_size > 24 * 1024 * 1024:          # скрипт Google приймає до ~50 МБ (у base64 — більше)
                 n = self._logs_zip(tmp, recent_only=True)
             raw = tmp.read_bytes()
@@ -1296,6 +1309,15 @@ class Api:
             svlog.log("Надіслати журнал розробнику: %d файлів, %.1f МБ, %.0f с → %s" % (
                 n, len(raw) / 1e6, time.time() - t0, res))
             if res.get("ok"):
+                for i, (ext, raw_) in enumerate(shots, 1):     # і окремими картинками — видно одразу на Диску
+                    try:
+                        b2 = json.dumps({"secret": LOG_SINK_SECRET, "name": name[:-4] + " · скрін %d.%s" % (i, ext),
+                                         "mime": "image/jpeg" if ext == "jpg" else "image/png",
+                                         "data": base64.b64encode(raw_).decode("ascii"),
+                                         "note": "Скріншот %d до журналу «%s»\n\n%s" % (i, name, note)})
+                        svlog.log("Скріншот %d → %s" % (i, _post_follow(LOG_SINK_URL, b2.encode("utf-8"))[:120]))
+                    except Exception as e:
+                        svlog.log("Скріншот %d не надіслався: %r" % (i, e))
                 return {"ok": True}
             return {"error": str(res.get("error") or "невідома помилка")}
         except Exception as e:
@@ -1406,7 +1428,7 @@ class Api:
                     "talk_punch": bool(st.get("talk_punch", True)),
                     "talk_condense": int(st.get("talk_condense", 30) or 0),
                     "talk_accent": bool(st.get("talk_accent", True)),
-                    "talk_pace": int(st.get("talk_pace", 40) if st.get("talk_pace") is not None else 40),
+                    "talk_pace": int(st.get("talk_pace", 30) if st.get("talk_pace") is not None else 30),
                     "vocab": str(st.get("vocab") or "")[:400],
                     "talk_emoji": False,     # Богдан: «давай без емодзі»
                     "agent": st.get("agent") if st.get("agent") in engine.AGENTS else "",

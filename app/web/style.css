@@ -668,3 +668,9 @@ textarea.storyidea{min-height:64px}
 
 .vid .score{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:9px;background:#141414;color:#FBFAF6;font-size:11px;font-weight:600;vertical-align:1px}
 #agent button{white-space:nowrap}
+
+.slshots{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px;min-height:56px;border:1.5px dashed var(--ink);border-radius:8px;padding:8px;align-items:center}
+.slshots .slhint{font:12px var(--mono);opacity:.7}
+.slshot{position:relative;width:84px;height:56px;border:1.5px solid var(--ink);border-radius:6px;overflow:hidden;background:#000}
+.slshot img{width:100%;height:100%;object-fit:cover}
+.slshot button{position:absolute;top:2px;right:2px;width:18px;height:18px;border-radius:50%;border:0;background:#141414;color:#fff;font-size:12px;line-height:18px;padding:0;cursor:pointer}

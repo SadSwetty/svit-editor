@@ -553,7 +553,7 @@ const STEPS = [["listen","Слухаю слова"],["sound","Шукаю най�
 const DEFAULT_ST = {prompt:"",source_mode:"selected",num:"",len:0,format:"9:16",layout:"one",subtitles:true,
       auto_render:false,transcribe:true,frames:true,language:"",whisper_model:"medium",model:"claude-sonnet-5-5",
       fps:"30",pace:"normal",zoom_crop:true,zoom_dynamic:true,zoom_strength:35,adv_open:false,adv_tab:"frame",
-      music_on:false,music:null,fx_on:true,fx_allowed:["shake","flash","blur_in","glow"],fx_strength:50,abstract:25,look:"none",look_strength:60,tr_on:true,tr_allowed:["zoom","whip","dip","glitch"],ov_blur:false,ov_blur_strength:30,ov_hal:false,ov_hal_strength:40,tr_speed:60,auto_tone:true,auto_tone_strength:70,lyrics:"",lyrics_upper:false,text_mode:"svit",text_style:{font:"",size:50,color:"#FFFFFF",outline:0,shadow:40,glow:0,halation:0,pos:"bottom",anim:"fade",anim_strength:50,anim_smooth:50,rap:0,accent:"#E0352B",text_fx:"none",text_fx_k:60},dur_mode:"auto",dur_custom:20,song_sync:true,beta_updates:false,cinematic:false,cinematic_level:60,take_sync:true,match_exposure:false,adjust_fx:false,story_on:false,story_arc:"auto",story_idea:"",story_weight:70,story_whole:true,story_voice:true,music_more:[],music_multi:false,music_all:true,music_detect:true,res:"hd",upscale:false,denoise:"",music_vol:80,font_filter:"all",cut_bad:true,think_deep:false,lyrics_half:true,lyrics_punch:true,text_dyn_color:false,talk_mode:false,talk_tight:true,talk_hook:true,talk_punch:true,talk_condense:30,talk_accent:true,talk_pace:40,talk_emoji:false,talk_bleep:false,agent:""};
+      music_on:false,music:null,fx_on:true,fx_allowed:["shake","flash","blur_in","glow"],fx_strength:50,abstract:25,look:"none",look_strength:60,tr_on:true,tr_allowed:["zoom","whip","dip","glitch"],ov_blur:false,ov_blur_strength:30,ov_hal:false,ov_hal_strength:40,tr_speed:60,auto_tone:true,auto_tone_strength:70,lyrics:"",lyrics_upper:false,text_mode:"svit",text_style:{font:"",size:50,color:"#FFFFFF",outline:0,shadow:40,glow:0,halation:0,pos:"bottom",anim:"fade",anim_strength:50,anim_smooth:50,rap:0,accent:"#E0352B",text_fx:"none",text_fx_k:60},dur_mode:"auto",dur_custom:20,song_sync:true,beta_updates:false,cinematic:false,cinematic_level:60,take_sync:true,match_exposure:false,adjust_fx:false,story_on:false,story_arc:"auto",story_idea:"",story_weight:70,story_whole:true,story_voice:true,music_more:[],music_multi:false,music_all:true,music_detect:true,res:"hd",upscale:false,denoise:"",music_vol:80,font_filter:"all",cut_bad:true,think_deep:false,lyrics_half:true,lyrics_punch:true,text_dyn_color:false,talk_mode:false,talk_tight:true,talk_hook:true,talk_punch:true,talk_condense:30,talk_accent:true,talk_pace:30,talk_emoji:false,talk_bleep:false,agent:""};
 // «Скинути налаштування»: усе додаткове вимкнено, щоб нічого не витратити випадково.
 // Лишаються тільки кадри для Claude (без них він монтує наосліп) і кадрування під формат (безкоштовне).
 const OFF_ST = {subtitles:false,transcribe:false,fx_on:false,fx_allowed:[],tr_on:false,tr_allowed:[],zoom_dynamic:false,
@@ -784,7 +784,7 @@ const SV = {
     const z=$("#zstr"); z.value=s.zoom_strength; z.style.setProperty("--p",s.zoom_strength+"%");
     const tc=$("#tcond"); if(tc){ const v=s.talk_condense==null?30:s.talk_condense; tc.value=v; tc.style.setProperty("--p",v+"%");
       $("#tcval").textContent = v<15?"як сказав":v<45?"без повторів":v<75?"стисло":"вижимка" }
-    const tp=$("#tpace"); if(tp){ const v=s.talk_pace==null?40:s.talk_pace; tp.value=v; tp.style.setProperty("--p",v+"%");
+    const tp=$("#tpace"); if(tp){ const v=s.talk_pace==null?30:s.talk_pace; tp.value=v; tp.style.setProperty("--p",v+"%");
       $("#tpval").textContent = v<25?"щільно":v<65?"природно":"з повітрям" }
     $("#zval").textContent = "до ±" + Math.round(motionMax(s.zoom_strength)*100) + "%";
     $("#zoomopts").classList.toggle("off",!s.zoom_dynamic);
@@ -1437,18 +1437,36 @@ const SV = {
     d.innerHTML=`<div class="sendbox"><div class="lbl">Надіслати журнал розробнику</div>
       <label>Твоє ім'я</label><input id="sl_who" maxlength="40" placeholder="Напр.: Настя">
       <label>Що сталося?</label><textarea id="sl_note" rows="5" placeholder="Що робив(ла), що пішло не так, на якому ролику…"></textarea>
+      <div class="slshots" id="sl_shots"><div class="slhint">Скріншоти: натисни Ctrl+V (⌘V), щоб вставити, або перетягни сюди картинку</div></div>
       <div class="sanote">Піде архів журналів (дії у вікні й DaVinci, без ключа API) у папку розробника на Google Диску.</div>
       <div class="row"><button class="btn" id="sl_cancel">Скасувати</button><button class="btn primary" id="sl_go">Надіслати</button></div>
       <div class="sanote" id="sl_msg"></div></div>`;
     if(window.I18N&&this.st.ui_lang==="en") I18N.set("en");
     $("#sl_who").value=this.st.log_who||""; d.classList.add("on"); setTimeout(()=>($("#sl_who").value?$("#sl_note"):$("#sl_who")).focus(),50);
     $("#sl_cancel").onclick=()=>d.classList.remove("on");
+    const shots=[];
+    const draw=()=>{ const box=$("#sl_shots"); box.querySelectorAll(".slshot").forEach(x=>x.remove());
+      shots.forEach((u,i)=>{ const el=document.createElement("div"); el.className="slshot";
+        el.innerHTML=`<img src="${u}"><button title="Прибрати">×</button>`; el.querySelector("button").onclick=()=>{shots.splice(i,1); draw()};
+        box.appendChild(el) });
+      box.querySelector(".slhint").style.display=shots.length?"none":"" };
+    const addImg=f=>{ if(!f||!/^image\//.test(f.type)||shots.length>=6) return;
+      const rd=new FileReader(); rd.onload=()=>{ const im=new Image(); im.onload=()=>{
+        const k=Math.min(1, 2200/Math.max(im.width,im.height)), c=document.createElement("canvas");
+        c.width=Math.round(im.width*k); c.height=Math.round(im.height*k); c.getContext("2d").drawImage(im,0,0,c.width,c.height);
+        let u=c.toDataURL("image/png"); if(u.length>3e6) u=c.toDataURL("image/jpeg",0.88);
+        shots.push(u); draw(); TR&&TR("лог: вставлено скріншот "+c.width+"×"+c.height) }; im.src=rd.result }; rd.readAsDataURL(f) };
+    d.onpaste=e=>{ const it=[...((e.clipboardData||{}).items||[])].filter(x=>x.type&&x.type.startsWith("image/"));
+      if(it.length){ e.preventDefault(); it.forEach(x=>addImg(x.getAsFile())) } };
+    d.ondragover=e=>{e.preventDefault(); e.stopPropagation()};
+    d.ondrop=e=>{ e.preventDefault(); e.stopPropagation(); [...(e.dataTransfer.files||[])].forEach(addImg) };
     $("#sl_go").onclick=async()=>{
       const who=$("#sl_who").value.trim(), note=$("#sl_note").value.trim();
       if(!who){ $("#sl_msg").textContent="Напиши ім'я, щоб було зрозуміло, від кого журнал"; return }
       this.st.log_who=who; this.save();
       $("#sl_go").disabled=true; $("#sl_msg").textContent="Надсилаю… (до хвилини)";
-      const r=await this.api("send_logs",{who,note});
+      if(shots.length) $("#sl_msg").textContent="Надсилаю журнал і скріншоти ("+shots.length+")… (до хвилини)";
+      const r=await this.api("send_logs",{who,note,shots});
       $("#sl_go").disabled=false;
       if(r&&r.ok){ d.classList.remove("on"); this.toast("Журнал надіслано розробнику ✓") }
       else $("#sl_msg").textContent=(r&&r.error)||"Не вдалося надіслати" } },
