@@ -463,21 +463,18 @@ def window_frames(path, times, on_pct, check, src):
     return [(round(max(0.0, t - w0), 3), j) for t, j in got] if w0 else got
 
 
-def silences(path, src=None, step=0.02, min_len=0.35):
-    """Тиша в голосі за самим звуком (а не за словами Whisper): [(a, b)] у секундах від початку використаної частини.
-    Поріг — адаптивний: між «підлогою» шуму і гучністю мови. Так паузи ріжуться точно, а букви не з'їдаються."""
+def load_mono16k(path, src=None):
+    """Звук використаної частини файлу, моно 16 кГц float32."""
     import av
     import numpy as np
     try:
         c = av.open(str(path))
     except Exception:
-        return []
+        return None
     if not c.streams.audio:
         c.close()
-        return []
-    rate = 16000
-    hop = int(rate * step)
-    res = av.AudioResampler(format="s16", layout="mono", rate=rate)
+        return None
+    res = av.AudioResampler(format="s16", layout="mono", rate=16000)
     parts = []
     try:
         for frame in c.decode(c.streams.audio[0]):
@@ -488,32 +485,116 @@ def silences(path, src=None, step=0.02, min_len=0.35):
     finally:
         c.close()
     if not parts:
-        return []
-    return quiet_spans(np.concatenate(parts), rate, step, min_len, src_off(src) if src else 0.0)
+        return None
+    a = np.concatenate(parts)
+    w0 = src_off(src) if src else 0.0
+    if w0:
+        a = a[int(w0 * 16000):]
+    return a
 
 
-def quiet_spans(a, rate, step=0.02, min_len=0.55, w0=0.0):
+def silences(path, src=None, step=0.01, min_len=0.3):
+    """Карта голосу (а не слів Whisper): {"quiet": тиша, "islands": мовні острови, "steady": протяжні голосні}.
+    Час — від початку використаної частини."""
+    a = load_mono16k(path, src)
+    if a is None:
+        return {"quiet": [], "islands": [], "steady": []}
+    return voice_map(a, 16000, step, min_len)
+
+
+def voice_map(a, rate=16000, step=0.01, min_len=0.3):
+    """Детектор мови з гістерезисом: мова починається, коли гучність вища за «верхній» поріг, і триває, поки вища
+    за «нижній» — тихі кінці слів («-ть», «-с») не відрізаються, а дихання й гул кімнати — не мова. Перед словом
+    підхоплюємо тиху атаку приголосної. Плюс протяжні голосні з рівним тоном (≥0,3 с) — так звучать «е-е», «и-и»."""
     import numpy as np
     hop = int(rate * step)
     n = len(a) // hop
+    if n < 20:
+        return {"quiet": [], "islands": [], "steady": []}
+    d = 20 * np.log10(np.sqrt(np.mean(a[:n * hop].reshape(n, hop) ** 2, axis=1)) + 1e-9)
+    d = np.convolve(d, np.ones(3) / 3, mode="same")
+    lo, hi = float(np.percentile(d, 10)), float(np.percentile(d, 90))
+    rng = max(hi - lo, 12.0)
+    t_lo, t_hi = lo + 0.35 * rng, lo + 0.5 * rng
+    sp = np.zeros(n, bool)
+    on = False
+    for i in range(n):
+        on = d[i] > (t_lo if on else t_hi)
+        sp[i] = on
+    for i in range(n - 1, 0, -1):
+        if sp[i] and not sp[i - 1]:
+            j = i - 1
+            while j >= 0 and not sp[j] and d[j] > t_lo:
+                sp[j] = True
+                j -= 1
+
+    def runs(val, mn):
+        out, i = [], 0
+        while i < n:
+            if sp[i] == val:
+                j = i
+                while j < n and sp[j] == val:
+                    j += 1
+                if (j - i) * step >= mn:
+                    out.append((round(i * step, 3), round(j * step, 3)))
+                i = j
+            else:
+                i += 1
+        return out
+    quiet = runs(False, min_len)
+    isl = []
+    for x, y in runs(True, 0.0):
+        if isl and x - isl[-1][1] < 0.12:
+            isl[-1] = (isl[-1][0], y)
+        else:
+            isl.append((x, y))
+    return {"quiet": quiet, "islands": isl, "steady": steady_vowels(a, rate)}
+
+
+def steady_vowels(a, rate=16000, hop_s=0.01, win_s=0.03, min_len=0.3):
+    """Ділянки, де голос тягне один звук рівним тоном (зміна < 6 % за 20 мс) — «е-е-е», «и-и», «м-м»."""
+    import numpy as np
+    hop, win = int(rate * hop_s), int(rate * win_s)
+    n = (len(a) - win) // hop
     if n < 10:
         return []
-    db = 20 * np.log10(np.sqrt(np.mean(a[:n * hop].reshape(n, hop) ** 2, axis=1)) + 1e-9)
-    lo, hi = float(np.percentile(db, 10)), float(np.percentile(db, 90))
-    thr = lo + 0.3 * max(hi - lo, 6.0)
-    quiet = db < thr
+    lo, hi = int(rate / 400), int(rate / 70)
+    rms_all = float(np.sqrt(np.mean(a ** 2))) + 1e-9
+    f0 = np.zeros(n)
+    for i in range(n):
+        x = a[i * hop:i * hop + win]
+        x = x - x.mean()
+        if np.sqrt(np.mean(x ** 2)) < 0.25 * rms_all:
+            continue
+        c = np.correlate(x, x, "full")[win - 1:]
+        k = lo + int(np.argmax(c[lo:hi]))
+        if c[k] > 0.45 * c[0]:
+            f0[i] = rate / k
+    st = np.zeros(n, bool)
+    for i in range(2, n):
+        p = f0[i - 2:i + 1]
+        if (p > 0).all() and abs(p[2] - p[0]) / p[0] < 0.06:
+            st[i] = True
+    for i in range(1, n - 3):
+        if not st[i] and st[i - 1] and (st[i + 1] or st[i + 2] or st[i + 3]):
+            st[i] = True
     out, i = [], 0
     while i < n:
-        if quiet[i]:
+        if st[i]:
             j = i
-            while j < n and quiet[j]:
+            while j < n and st[j]:
                 j += 1
-            if (j - i) * step >= min_len:
-                out.append((round(i * step - w0, 3), round(j * step - w0, 3)))
+            if (j - i) * hop_s >= min_len:
+                out.append((round(i * hop_s, 3), round(j * hop_s + win_s, 3)))
             i = j
         else:
             i += 1
     return out
+
+
+def quiet_spans(a, rate, step=0.02, min_len=0.55, w0=0.0):
+    """Сумісність: лише тиша з voice_map."""
+    return [(round(x - w0, 3), round(y - w0, 3)) for x, y in voice_map(a, rate, 0.01, min_len)["quiet"]]
 
 
 import re as _re
@@ -568,18 +649,33 @@ def protect_words(quiet, words, s, e):
     return out
 
 
-def talk_pieces(seg, words, quiet, pad=0.2, bleep=False):
+def talk_pieces(seg, words, quiet, pad=0.12, bleep=False):
     """Розмовне відео: шматок мінус (тиша ≥ 0,55 с за звуком) мінус (слова-паразити). Слова Whisper тут потрібні
     лише для паразитів — межі мови беруться зі звуку, тому склади не обрізаються. pad — запас «повітря» біля
     мови, як --margin в auto-editor. Кожен шматок після вирізаного знає, що вирізано (позначки на таймлайні);
     з bleep лайка стає окремим шматком без звуку (програма підкладе «пі-ік»)."""
     s, e = float(seg["start"]), float(seg["end"])
-    quiet = protect_words(quiet, words, s, e)
-    cuts = [(max(s, a + pad), min(e, b - pad), "пауза %.1f с" % (b - a), "") for a, b in quiet if b > s and a < e]
-    # звук без жодного слова між словами — «и-и», «е-е», вдих, клацання: Whisper таке часто не записує
-    for a, b in wordless(seg, words, pad):
-        q = sum(max(0.0, min(b, qb) - max(a, qa)) for qa, qb in quiet)
-        cuts.append((a, b, ("пауза %.1f с" if q > 0.6 * (b - a) else "звук без слів %.1f с") % (b - a), ""))
+    vm = quiet if isinstance(quiet, dict) else {"quiet": quiet or [], "islands": [], "steady": []}
+    # 1) тиша за детектором голосу (межі слів Whisper тут не потрібні — вони часто «з'їдають» паузи)
+    cuts = [(max(s, a + pad), min(e, b - pad - 0.02), "пауза %.1f с" % (b - a), "") for a, b in vm["quiet"]
+            if b > s and a < e]
+    starts = sorted(w["start"] for w in words or [] if not w.get("filler"))
+    has_start = lambda x, y: any(x <= t < y for t in starts)
+    # 2) острів звуку, в якому не починається жодне слово — «и-и», «е-е», вдих, клацання, сміх у бік
+    spans = [(w["start"], w["end"]) for w in words or [] if not w.get("filler")]
+    for x, y in vm["islands"]:      # лише там, де Whisper не чує жодного слова взагалі — склад слова не зачепимо
+        if y > s and x < e and y - x <= 2.5 and not any(a < y + 0.03 and b > x - 0.03 for a, b in spans):
+            cuts.append((max(s, x - 0.02), min(e, y + 0.02), "звук без слів %.1f с" % (y - x), ""))
+    # 3) протяжне «е-е-е» / «и-и» рівним тоном, якщо поруч не починається слово (не голосна самого слова);
+    #    вирізаємо весь «острів» запинки, а не лише рівну середину — інакше лишаються обривки «е»
+    for x, y in vm["steady"]:
+        if y <= s or x >= e or has_start(x - 0.35, y + 0.2):
+            continue
+        isl = next(((ix, iy) for ix, iy in vm["islands"] if ix <= x + 0.01 and iy >= y - 0.01), (x, y))
+        nx = x if has_start(isl[0] - 0.08, x) else isl[0]
+        nxt = next((t for t in starts if t >= y), None)
+        ny = isl[1] if nxt is None or nxt >= isl[1] else max(y, min(isl[1], nxt - 0.3))
+        cuts.append((max(s, nx), min(e, ny), "«е-е» %.1f с" % (ny - nx), ""))
     for w in words or []:
         if w.get("filler") and w["start"] >= s - 0.05 and w["start"] < e:
             a, b = w["start"] - 0.03, word_end(w) + 0.03
@@ -1998,15 +2094,17 @@ def clean_segments(raw, job, data, used, beat_from=0, beat_to=None):
             if talk and "quiet" not in d_:
                 src_ = next((x for x in job.get("sources", []) if x["id"] == it["source"]), None)
                 try:
-                    d_["quiet"] = silences(src_["path"], src_) if src_ else []
+                    d_["quiet"] = silences(src_["path"], src_) if src_ else {"quiet": [], "islands": [], "steady": []}
                 except Exception as e:      # noqa: BLE001
-                    d_["quiet"] = []
+                    d_["quiet"] = {"quiet": [], "islands": [], "steady": []}
                     _log(f"Тиша за звуком: {e!r}")
-                _log("Розмовне відео: пауз за звуком (≥0,35 с) у джерелі %s — %d" % (it["source"], len(d_["quiet"])))
-            if talk and d_.get("quiet") is not None and (d_["quiet"] or any(w.get("filler") for w in d_["words"])):
+                vq = d_["quiet"]
+                _log("Розмовне відео (джерело %s): пауз ≥0,3 с — %d, мовних островів — %d, протяжних «е-е» — %d" % (
+                    it["source"], len(vq["quiet"]), len(vq["islands"]), len(vq["steady"])))
+            if talk and d_.get("quiet") is not None and (d_["quiet"]["quiet"] or any(w.get("filler") for w in d_["words"])):
                 ss_ = job.get("settings", {})
                 pace = float(ss_.get("talk_pace", 30) if ss_.get("talk_pace") is not None else 30)
-                raw_p = talk_pieces(it, d_["words"], d_["quiet"], pad=round(0.05 + 0.25 * pace / 100.0, 3),
+                raw_p = talk_pieces(it, d_["words"], d_["quiet"], pad=round(0.06 + 0.24 * pace / 100.0, 3),
                                     bleep=bool(ss_.get("talk_bleep")))
             else:
                 raw_p = tighten(it, d_["words"], max_gap=0.45)
@@ -3264,10 +3362,19 @@ GLUE = {"і", "й", "та", "а", "але", "в", "у", "з", "із", "зі", "�
 def caption_chunks(segs, data, offset, n=3, accents=None, emoji=None, mask=False):
     acc = {_wkey(w) for a in (accents or []) for w in str(a).split() if len(_wkey(w)) > 2}
     emoji, used_e = emoji or {}, set()
-    mapped, pos = [], offset
-    for sg in segs:
-        for w in data[sg["source"]]["words"]:
-            if sg["start"] - 0.05 <= w["start"] < sg["end"] - 0.08 and not w.get("filler"):
+    mapped, pos, took = [], offset, set()
+    for k, sg in enumerate(segs):
+        prev_same = k > 0 and segs[k - 1]["source"] == sg["source"] and abs(segs[k - 1]["end"] - sg["start"]) < 3.0
+        for wi, w in enumerate(data[sg["source"]]["words"]):
+            if w.get("filler") or (sg["source"], wi) in took:
+                continue
+            # Whisper часто ставить початок слова раніше, ніж воно звучить (пауза «прилипає» до слова) — тоді
+            # склейка після паузи починається вже всередині його «часу». Беремо слово і за його кінцем.
+            inside = sg["start"] - 0.05 <= w["start"] < sg["end"] - 0.08
+            spill = (w["start"] < sg["start"] and w["end"] > sg["start"] + 0.08 and
+                     (not prev_same or w["end"] - sg["start"] >= 0.5 * (w["end"] - w["start"])))
+            if inside or spill:
+                took.add((sg["source"], wi))
                 mapped.append({"start": pos + max(0.0, w["start"] - sg["start"]),
                                "end": pos + min(word_end(w), sg["end"]) - sg["start"],
                                "word": mask_word(w["word"]) if mask and is_profane(w["word"]) else w["word"]})
