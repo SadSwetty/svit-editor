@@ -8,6 +8,7 @@ Svit Editor — стильний текст (слова пісні й субти
 import base64
 import io
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -603,6 +604,7 @@ def render_items(chunks, style, W, H, out_dir, upper=False):
     st["upper"] = bool(st.get("upper") or upper)
     editable = float(st.get("rap", 0) or 0) <= 2 and not st.get("as_image")
     blank = None
+    todo = []
     items = sorted([c for c in chunks if c["text"].strip() and c["end"] - c["start"] > 0.15], key=lambda c: c["start"])
     res = []
     for i, c in enumerate(items, 1):
@@ -627,9 +629,22 @@ def render_items(chunks, style, W, H, out_dir, upper=False):
             it["tp"] = textplus_params(c["text"], sti, W, H)     # жодних картинок — справжній Text+
         else:
             p = out_dir / ("svit_line_%s.png" % _letters(i))   # без цифр — інакше DaVinci склеїть їх у секвенцію
-            render(c["text"], sti, W, H).save(p, optimize=True)
+            todo.append((c["text"], sti, p))
             it["png"] = str(p)
         res.append(it)
+    if todo:
+        # сотні рядків у 4K (закадровий голос на 10 хв) — малюємо паралельно і зберігаємо швидким стисненням:
+        # «optimize» робив PNG лише на кілька % меншим, а писав у 4–5 разів довше
+        def one(job):
+            render(job[0], job[1], W, H).save(job[2], compress_level=1)
+        workers = max(1, min(8, (os.cpu_count() or 2) - 1))
+        if workers > 1 and len(todo) > 4:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(workers) as ex:
+                list(ex.map(one, todo))
+        else:
+            for job in todo:
+                one(job)
     return res
 
 
