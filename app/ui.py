@@ -1289,6 +1289,18 @@ class Api:
             svlog.log("Архів журналу не зберігся: %r" % e)
             return {"error": str(e)}
 
+    def assistant_ask(self, p):
+        """Чат «AI-помічник»: питання про програму + хвіст журналу → коротка відповідь Claude."""
+        import assistant
+        p = p or {}
+        try:
+            st = (engine.load_cfg().get("settings") or {})
+            return assistant.ask(p.get("history") or [], p.get("q") or "", st, vlabel(VERSION))
+        except Exception as e:      # noqa: BLE001
+            svlog.log("Помічник впав: %r" % (e,))
+            return {"ok": False, "text": "Помічник зараз не відповідає. Якщо повториться — надішли журнал розробнику.",
+                    "send_log": True}
+
     def send_logs(self, p):
         """«Надіслати журнал розробнику»: архів журналів — у папку «Svit Editor журнали» на Google Диску розробника
         (через його скрипт Google Apps Script). Ключ API в архів не потрапляє."""

@@ -679,3 +679,21 @@ textarea.storyidea{min-height:64px}
 .textbox .fontrow select{width:100%}
 .textbox .palette{margin:8px 0}
 .textbox .seg{margin-top:8px}
+
+/* AI-помічник */
+.resetbtn.aibtn{margin-right:6px}
+.modal.helpm .box{width:620px;max-width:94%;text-align:left;max-height:92%;display:flex;flex-direction:column}
+.modal.helpm .inner{display:flex;flex-direction:column;min-height:0;flex:1}
+.helphead{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;margin-bottom:10px}
+.helplog{flex:1;min-height:220px;max-height:52vh;overflow:auto;border:1.5px solid var(--ink);background:var(--paper3);padding:10px;display:flex;flex-direction:column;gap:8px}
+.hmsg{max-width:88%;padding:8px 11px;font:13px/1.5 var(--sans,inherit);border:1.5px solid var(--ink);user-select:text;word-wrap:break-word}
+.hmsg.ai{align-self:flex-start;background:var(--paper2)}
+.hmsg.me{align-self:flex-end;background:var(--ink);color:var(--paper2)}
+.hmsg.wait{opacity:.6;font-style:italic}
+.hmsg code{font:12px var(--mono);background:rgba(0,0,0,.07);padding:0 3px}
+.hmsg .hsend{display:block;margin-top:8px}
+.helpchips{margin:8px 0 0}
+.helpin{display:flex;gap:8px;margin-top:8px;align-items:stretch}
+.helpin textarea{flex:1;resize:none;min-height:44px}
+.helpin .go{min-width:52px;font-size:18px}
+.helpnote{margin-top:6px}

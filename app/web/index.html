@@ -77,6 +77,7 @@
 
     <div class="card">
       <div class="ttl"><span class="num">1</span>Що змонтувати<span class="sp"></span>
+        <button class="resetbtn aibtn" id="aibtn" onclick="SV.helpOpen()" title="Запитай, як щось зробити в програмі, або чому монтаж вийшов не так — помічник бачить журнал і підкаже">✦ AI-помічник</button>
         <button class="resetbtn" id="resetbtn" onclick="SV.resetSettings()" title="Вимкнути все додаткове: ефекти, переходи, вінтаж, музику, субтитри, сюжет, «ретельніше думати», апскейл, шумодав — щоб нічого не витратити випадково. Текст завдання й вибрані відео лишаться. Натисни двічі.">↺ Скинути все</button>
         <i class="i" data-tip="Головне поле. Опиши своїми словами, що хочеш отримати: скільки відео, про що, які моменти брати, де робити зум, як кадрувати. Чим конкретніше — тим краще.">i</i></div>
       <div class="durrow agentrow"><span class="durlbl">Агент</span>
@@ -506,6 +507,15 @@
     <div class="sub2" id="mytls">Шукаю відкритий таймлайн…</div></div><button class="btn" onclick="SV.myTimeline(false)">Закрити</button></div>
   <div class="adjtip">Хочеш, щоб ефекти були одним шаром над усім відео? Перетягни в DaVinci <b>Effects → Toolbox → Effects → Adjustment Clip</b> на верхню доріжку над усім таймлайном — Svit накладе ефекти саме на нього, а кліпи під ним не зачепить.</div>
   <div id="mytlhold"></div>
+</div></div></div>
+<div class="modal helpm" id="helpm" onclick="if(event.target===this)SV.helpClose()"><div class="box"><div class="bar-title"><span>Svit Editor · AI-помічник</span></div><div class="inner">
+  <div class="helphead"><div><div class="h1" style="font-size:20px;margin:0">Чим допомогти?</div>
+    <div class="sub2">Питай, як щось увімкнути чи змінити, або чому монтаж вийшов не так. Я бачу журнал роботи — якщо там помилка програми, підкажу надіслати його розробнику.</div></div>
+    <button class="btn" onclick="SV.helpClose()">Закрити</button></div>
+  <div class="helplog" id="helplog"></div>
+  <div class="chips helpchips" id="helpchips"><span class="chip" data-q="Як змонтувати влог під закадровий голос?">Влог під закадровий голос</span><span class="chip" data-q="Як змінити шрифт і колір тексту після монтажу?">Змінити текст після монтажу</span><span class="chip" data-q="Чому останній монтаж вийшов не так? Подивись журнал.">Чому вийшло не так?</span><span class="chip" data-q="Як зробити монтаж дешевшим?">Як витратити менше</span></div>
+  <div class="helpin"><textarea id="helpq" rows="2" placeholder="Напиши питання… (Enter — надіслати, Shift+Enter — новий рядок)"></textarea><button class="go" id="helpgo" onclick="SV.helpSend()">↑</button></div>
+  <div class="sanote helpnote">Відповідає Claude Haiku з твого ключа — приблизно пів цента за питання. Ключ і особисті дані в журналі не передаються.</div>
 </div></div></div>
 <div class="modal lipm" id="lipm" onclick="if(event.target===this)SV.lipClose()"><div class="box"><div class="bar-title"><span>Svit Editor · ліпсінк</span></div><div class="inner">
   <div class="h1" style="font-size:20px;margin:0">Де ти співаєш у кадр?</div>
@@ -1474,7 +1484,44 @@ const SV = {
       if(a==="send") this.sendLogs(); else if(a==="save") this.saveLogs(); else if(a==="open") this.openLog(); else if(a==="copy") this.copyLog(); else if(a==="folder") this.api("open_logs_folder");
       else { const r=await this.api("reveal_log"); this.toast(r?"Показую файл журналу в папці":"Не вдалося знайти файл журналу") } });
     m.style.left=Math.min(e.clientX, innerWidth-210)+"px"; m.style.top=Math.min(e.clientY, innerHeight-150)+"px"; m.classList.add("on") },
-  sendLogs(){
+  // ---------- AI-помічник
+  helpOpen(){
+    const m=$("#helpm"); m.classList.add("on"); this.helpHist=this.helpHist||[];
+    if(!this._helpInit){ this._helpInit=true;
+      $("#helpchips").querySelectorAll(".chip").forEach(c=>c.onclick=()=>{ $("#helpq").value=c.dataset.q; this.helpSend() });
+      $("#helpq").addEventListener("keydown",e=>{ if(e.key==="Enter"&&!e.shiftKey){ e.preventDefault(); this.helpSend() } });
+      if(!this.helpHist.length) this.helpAdd("assistant", this.st.ui_lang==="en"
+        ? "Hi! I'm the Svit Editor assistant. Ask about any feature — or tap “Why did it go wrong?” and I'll check the log of your last edit."
+        : "Привіт! Я помічник Svit Editor. Питай про будь-яку функцію — або натисни «Чому вийшло не так?», і я гляну журнал останнього монтажу.");
+    }
+    if(window.I18N&&this.st.ui_lang==="en") I18N.set("en");
+    TR.add("помічник: відкрито"); setTimeout(()=>$("#helpq").focus(),60) },
+  helpClose(){ $("#helpm").classList.remove("on") },
+  helpMd(t){
+    const esc=String(t||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+    return esc.replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/`([^`]+)`/g,"<code>$1</code>")
+      .replace(/^\s*[-•*]\s+/gm,"• ").replace(/\n/g,"<br>") },
+  helpAdd(role,text,sendLog){
+    const log=$("#helplog"), el=document.createElement("div"); el.className="hmsg noi "+(role==="user"?"me":"ai");
+    el.innerHTML=this.helpMd(text);
+    if(sendLog){ const b=document.createElement("button"); b.className="btn primary hsend"; b.textContent="Надіслати журнал розробнику";
+      b.onclick=()=>{ const q=this.helpHist.filter(h=>h.role==="user").map(h=>h.text).slice(-3).join(" / ");
+        this.helpClose(); this.sendLogs("З AI-помічника: "+q) }; el.appendChild(b) }
+    log.appendChild(el); log.scrollTop=log.scrollHeight;
+    if(role!=="sys") this.helpHist.push({role,text});
+    return el },
+  async helpSend(){
+    const q=($("#helpq").value||"").trim(); if(!q||this._helpBusy) return;
+    $("#helpq").value=""; const hist=this.helpHist.slice(1); this.helpAdd("user",q);
+    this._helpBusy=true; $("#helpgo").disabled=true;
+    const wait=document.createElement("div"); wait.className="hmsg ai wait"; wait.textContent="Думаю…"; $("#helplog").appendChild(wait);
+    $("#helplog").scrollTop=$("#helplog").scrollHeight; TR.add("помічник: питання");
+    const r=await this.api("assistant_ask",{q,history:hist}); wait.remove();
+    this._helpBusy=false; $("#helpgo").disabled=false;
+    if(!r){ this.helpAdd("assistant","Помічник зараз не відповідає. Спробуй ще раз — або надішли журнал розробнику.",true); return }
+    this.helpAdd("assistant",r.text||"…",!!r.send_log);
+    if(r.cost&&this.st) $("#helpq").focus() },
+  sendLogs(note){
     let d=$("#sendlog"); if(!d){ d=document.createElement("div"); d.id="sendlog"; d.className="sendlog"; document.body.appendChild(d) }
     d.innerHTML=`<div class="sendbox"><div class="lbl">Надіслати журнал розробнику</div>
       <label>Твоє ім'я</label><input id="sl_who" maxlength="40" placeholder="Напр.: Настя">
@@ -1484,7 +1531,7 @@ const SV = {
       <div class="row"><button class="btn" id="sl_cancel">Скасувати</button><button class="btn primary" id="sl_go">Надіслати</button></div>
       <div class="sanote" id="sl_msg"></div></div>`;
     if(window.I18N&&this.st.ui_lang==="en") I18N.set("en");
-    $("#sl_who").value=this.st.log_who||""; d.classList.add("on"); setTimeout(()=>($("#sl_who").value?$("#sl_note"):$("#sl_who")).focus(),50);
+    $("#sl_who").value=this.st.log_who||""; if(typeof note==="string") $("#sl_note").value=note; d.classList.add("on"); setTimeout(()=>($("#sl_who").value?$("#sl_note"):$("#sl_who")).focus(),50);
     $("#sl_cancel").onclick=()=>d.classList.remove("on");
     const shots=[];
     const draw=()=>{ const box=$("#sl_shots"); box.querySelectorAll(".slshot").forEach(x=>x.remove());
@@ -1497,7 +1544,7 @@ const SV = {
         const k=Math.min(1, 2200/Math.max(im.width,im.height)), c=document.createElement("canvas");
         c.width=Math.round(im.width*k); c.height=Math.round(im.height*k); c.getContext("2d").drawImage(im,0,0,c.width,c.height);
         let u=c.toDataURL("image/png"); if(u.length>3e6) u=c.toDataURL("image/jpeg",0.88);
-        shots.push(u); draw(); TR&&TR("лог: вставлено скріншот "+c.width+"×"+c.height) }; im.src=rd.result }; rd.readAsDataURL(f) };
+        shots.push(u); draw(); TR.add("лог: вставлено скріншот "+c.width+"×"+c.height) }; im.src=rd.result }; rd.readAsDataURL(f) };
     d.onpaste=e=>{ const it=[...((e.clipboardData||{}).items||[])].filter(x=>x.type&&x.type.startsWith("image/"));
       if(it.length){ e.preventDefault(); it.forEach(x=>addImg(x.getAsFile())) } };
     d.ondragover=e=>{e.preventDefault(); e.stopPropagation()};
