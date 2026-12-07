@@ -467,19 +467,50 @@ def alert(text, title="Svit Editor"):
     osa('display alert "{}" message "{}"'.format(title, t))
 
 
-def get_resolve():
+def _resolve_candidates():
     r = globals().get("resolve")
     if r:
-        return r
+        yield r
     try:
-        return bmd.scriptapp("Resolve")  # noqa: F821
+        yield bmd.scriptapp("Resolve")  # noqa: F821
+    except Exception:
+        pass
+    try:
+        yield fusion.GetResolve()  # noqa: F821
+    except Exception:
+        pass
+    try:
+        yield app.GetResolve()  # noqa: F821
     except Exception:
         pass
     try:
         import DaVinciResolveScript as dvr
-        return dvr.scriptapp("Resolve")
+        yield dvr.scriptapp("Resolve")
+    except Exception:
+        pass
+
+
+def _live(r):
+    """Справжнє підключення до DaVinci, а не «мертвий» об'єкт: у нього GetProjectManager — None, коли DaVinci
+    ще вантажиться, щойно перезапустив скриптовий рушій або скрипт запущено з іншого вікна."""
+    try:
+        f = getattr(r, "GetProjectManager", None)
+        return r if callable(f) and f() else None
     except Exception:
         return None
+
+
+def get_resolve(wait=6.0):
+    t0 = time.time()
+    first = None
+    while True:
+        for r in _resolve_candidates():
+            first = first or r
+            if _live(r):
+                return r
+        if time.time() - t0 >= wait:
+            return None
+        time.sleep(0.5)
 
 
 # ------------------------------------------------------------------ кліпи
@@ -4067,7 +4098,16 @@ def main():
         alert("Svit Editor не встановлений повністю. Запусти Svit Editor Installer ще раз.")
         return
     resolve = get_resolve()
-    if not resolve or not resolve.GetProjectManager().GetCurrentProject():
+    if not resolve:
+        L("Старт: DaVinci не дав робочого підключення для скриптів (GetProjectManager порожній)")
+        alert("DaVinci ще не готовий до скриптів. Зачекай кілька секунд, поки відкриється проєкт, і запусти "
+              "Svit Editor ще раз (Workspace → Scripts → Svit Editor). Якщо повторюється — перезапусти DaVinci.")
+        return
+    try:
+        proj = resolve.GetProjectManager().GetCurrentProject()
+    except Exception:
+        proj = None
+    if not proj:
         alert("Відкрий проект у DaVinci і запусти Svit Editor ще раз.")
         return
 
