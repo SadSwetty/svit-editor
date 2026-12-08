@@ -697,3 +697,19 @@ textarea.storyidea{min-height:64px}
 .helpin textarea{flex:1;resize:none;min-height:44px}
 .helpin .go{min-width:52px;font-size:18px}
 .helpnote{margin-top:6px}
+
+/* Аналіз */
+.anscroll{overflow:auto;max-height:66vh;padding-right:4px}
+.anshots{min-height:90px;margin-bottom:8px}
+.anshots.over{outline:2px dashed var(--ink)}
+#an_note,#an_rules{width:100%;box-sizing:border-box;resize:vertical}
+.anrow{display:flex;justify-content:space-between;align-items:center;margin:8px 0}
+.anreport{border:1.5px solid var(--ink);background:var(--paper2);padding:9px 11px;font:13px/1.5 var(--sans,inherit);user-select:text;margin-bottom:8px}
+.anm .lbl{margin-top:10px}
+.anm .lbl small{font-weight:400;opacity:.7}
+.antable table{width:100%;border-collapse:collapse;font:12px var(--mono)}
+.antable th,.antable td{border:1px solid var(--ink);padding:4px 6px;text-align:left;vertical-align:top}
+.antable td small{display:block;opacity:.6}
+.hookrow .seg{margin-right:6px}
+.hookrow .seg button{white-space:nowrap;width:auto;min-width:0;padding-left:10px;padding-right:10px}
+.hookrow{flex-wrap:wrap;row-gap:6px}

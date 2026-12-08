@@ -1845,6 +1845,23 @@ AGENTS = {
 - кінець має склеюватися з початком (луп), щоб ролик передивлялись;
 - темп швидкий: шматки 0,5–2 с; жодних пояснень і вступів."""),
 }
+HOOK_RULES = """ЗАЧІПКА — ПЕРША СЕКУНДА (від цього залежить, чи людина взагалі подивиться ролик):
+- у стрічці глядач вирішує за пів секунди; чіпляє ОДИН чіткий герой: обличчя крупно, людина великим планом,
+  силует на контрасті, дія чи жест — а не «гарний пейзаж з маленькою фігурою» чи загальний план без героя;
+- біля кожного джерела є «Зачіпка джерела N» — оцінки детектора (обличчя/люди/контраст) для моментів. ПЕРШИЙ
+  шматок кожного ролика бери з моменту з найвищою оцінкою (бажано ≥ 60); на старт ніколи не став момент з
+  оцінкою < 35 — пейзажі й загальні плани лишай для середини (орієнтація, подих);
+- перший шматок короткий (0,6–1,5 с) і вже «в дії»: людина співає / дивиться в камеру / рухається, а не готується;
+- у різних роликах — різні зачіпки (різні моменти, не той самий кадр)."""
+HOOK_TEXT_RULES = """ТЕКСТ-ЗАЧІПКА: для кожного ролика додай поле "hook_text" — 1 короткий рядок (3–9 слів), який висить
+великим шрифтом перші 2–3 секунди. Пиши від імені автора, по-людськи і чесно, як думку чи зізнання, що хочеться
+дочитати й дослухати («я написав це, коли…», «пісня для тих, хто…», конкретна деталь, легка зухвалість). Не рядок
+пісні, не назва треку, не «дивись до кінця», без хештегів і без емодзі. Мова — як у запиті автора."""
+HOOK_VARIANTS_RULES = """ВАРІАНТИ ЗАЧІПКИ ДЛЯ ТЕСТУ: роби ролики групами по %(n)d версії. У межах групи все однакове
+(ті самі шматки, порядок, довжина), крім ПОЧАТКУ — перших 1–2 шматків: у кожної версії свій тип зачіпки (напр.
+обличчя крупно / силует чи дія / найсильніший рядок з першої секунди / загадковий кадр). Різні hook_text теж.
+"title" кожної версії починай з «Хук <тип> · », щоб автор порівняв статистику. Загальна кількість роликів =
+кількість груп × %(n)d (кількість груп = «скільки відео зробити», округлено вниз, мінімум 1)."""
 GREET = ("привіт", "привітик", "вітаю", "всім", "друзі", "hello", "hi", "hey")
 TALK_RULES = """РОЗМОВНЕ ВІДЕО (головне правило цього монтажу — сенс сказаного, а не картинка):
 - кожен ролик — ЗАКІНЧЕНА думка: має початок і кінець, глядач розуміє, про що мова, без контексту;
@@ -1969,6 +1986,17 @@ def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_video
                      "Зроби коротку вижимку: лише ключові тези, найсильніші формулювання.")]
     if s.get("cut_bad", True):
         head += ["", BAD_TAKES_RULES]
+    if job.get("hooks") and not s.get("talk_mode"):
+        head += ["", HOOK_RULES]
+    if s.get("hook_text") and not s.get("talk_mode"):
+        head += ["", HOOK_TEXT_RULES]
+    nv = int(_f(s.get("hook_variants"), 0))
+    if nv >= 2:
+        head += ["", HOOK_VARIANTS_RULES % {"n": nv}]
+    if s.get("insights"):
+        head += ["", "АНАЛІТИКА АВТОРА — що реально спрацювало в його попередніх відео (за статистикою переглядів і "
+                 "утримання). Це важливіше за загальні поради: спирайся на це, коли вибираєш зачіпку, довжину, текст "
+                 "і темп:\n" + str(s["insights"])[:3000]]
     head += ["", "МАТЕРІАЛ:"]
     for src in job["sources"]:
         head.append(f"- джерело {src['id']}: «{src['name']}», {hms(src['duration'])}")
@@ -2009,6 +2037,10 @@ def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_video
                     content.append({"type": "text", "text": mt})
             except Exception as e:      # noqa: BLE001
                 _log(f"Рух у кадрі: {e!r}")
+        hk = (job.get("hooks") or {}).get(str(src["id"]))
+        if hk:
+            import hook as _hk
+            content.append({"type": "text", "text": _hk.hook_text(src["id"], hk)})
         fr = dedupe_frames(fr0)[::frame_step]
         _DEDUP["in"] += len(fr0)
         _DEDUP["out"] += len(fr)
@@ -2627,6 +2659,70 @@ def _climax_beat(mus):
     return max(range(len(sm)), key=lambda i: sm[i])
 
 
+def enforce_hooks(plan, job):
+    """Перший шматок ролика — найсильніший для першої секунди. Якщо Claude все ж поставив на старт слабкий кадр
+    (пейзаж, маленька фігура), а в цьому ж ролику є шматок, що чіпляє набагато краще, — міняємо їх місцями.
+    Під музику міняємо лише вміст (ритм лишається), шматки під ліпсінк не чіпаємо."""
+    hooks = job.get("hooks") or {}
+    if not hooks:
+        return 0
+    import hook as _hk
+    mus = job.get("music_info")
+    music = mus is not None
+    sync = job.get("sync") or {}
+    n_sw, report = 0, []
+    for v in plan.get("videos", []):
+        segs = v.get("segments")
+        if not isinstance(segs, list):
+            continue
+        idx = [k for k, x in enumerate(segs) if isinstance(x, (list, tuple)) or (isinstance(x, dict) and "source" in x)]
+        if len(idx) < 2:
+            continue
+
+        def as_d(x):
+            return seg_from_list(x, music) if isinstance(x, (list, tuple)) else x
+
+        def sc(k):
+            d = as_d(segs[k])
+            sid = str(int(_f(d.get("source"), 1)))
+            t0 = _f(d.get("start"), 0)
+            t1 = t0 + (1.5 if music else max(0.5, min(2.0, _f(d.get("end"), t0 + 1.5) - t0)))
+            h = _hk.at(hooks.get(sid) or [], t0, t1)
+            return (h[1], h[2]) if h else (None, "")
+
+        def synced(k):
+            return str(int(_f(as_d(segs[k]).get("source"), 1))) in sync
+        first = idx[0]
+        s0, k0 = sc(first)
+        if s0 is None:
+            continue
+        report.append("«%s»: %d (%s)" % (str(v.get("title", ""))[:30], s0, k0))
+        if s0 >= 45 or synced(first):
+            continue
+        cands = [(sc(k)[0] or 0, k) for k in idx[1:min(len(idx), 10)] if not synced(k)]
+        if not cands:
+            continue
+        best, j = max(cands)
+        if best < s0 + 25:
+            continue
+        a, b = segs[first], segs[j]
+        if music and isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+            a, b = list(a) + [None] * (11 - len(a)), list(b) + [None] * (11 - len(b))
+            for f in _CONTENT_IDX:
+                a[f], b[f] = b[f], a[f]
+            segs[first], segs[j] = a, b
+        elif music and isinstance(a, dict) and isinstance(b, dict):
+            for f in ("source", "start", "shot", "zoom", "zoom_end", "pan_x", "pan_y"):
+                a[f], b[f] = b.get(f), a.get(f)
+        else:
+            segs[first], segs[j] = b, a
+        n_sw += 1
+        report[-1] += " → поставив на старт шматок %d з оцінкою %d" % (j + 1, best)
+    if report:
+        _log("Зачіпка (перший кадр, 0–99): " + "; ".join(report))
+    return n_sw
+
+
 def diversify_videos(plan, job):
     """Кілька відео — різні версії: у кожного своя зачіпка (перший кадр) і своя кульмінація.
     Якщо Claude поставив той самий об'єкт (джерело чи групу схожих) на ці місця в кількох відео, міняємо
@@ -2920,6 +3016,10 @@ def clean_plan(plan, job, data, prev_videos=None):
         diversify_videos(plan, job)
     except Exception as e:      # noqa: BLE001
         _log(f"Різні ролики: {e!r}")
+    try:
+        enforce_hooks(plan, job)
+    except Exception as e:      # noqa: BLE001
+        _log(f"Зачіпка: {e!r}")
     talk = bool(s.get("talk_mode")) and not job.get("music_info")
     if talk and s.get("talk_tight", True):
         for sid, d in (data or {}).items():
@@ -2969,6 +3069,7 @@ def clean_plan(plan, job, data, prev_videos=None):
             videos.append({"title": title,
                            "caption": v.get("caption", ""), "hashtags": v.get("hashtags", []),
                            "why": v.get("why", ""), "segments": segs, "look": pick_look(v.get("look"), s, prev),
+                           "hook_text": str(v.get("hook_text") or "").strip()[:90],
                            "duration": round(sum(x["end"] - x["start"] for x in segs), 2)})
             try:
                 sc = int(round(float(v.get("score"))))
@@ -4020,6 +4121,33 @@ class Job:
                                      f"(в інших не чути треку — вони підуть як звичайні кадри).")
         return out
 
+    def find_hooks(self, job, frames):
+        """Детектор зачіпки: оцінка кожного знятого кадру для першої секунди ролика."""
+        try:
+            import hook as _hk
+            if not _hk.available():
+                self.report("look", 0.99, "Завантажую детектор зачіпки")
+                _hk._S.clear()
+                _hk.ensure(lambda f, m: self.report("look", 0.99, m))
+            frames = {sid: dedupe_frames(fr) for sid, fr in frames.items()}   # майже однакові підряд — один раз
+            total = sum(len(v) for v in frames.values()) or 1
+            done, hooks = 0, {}
+            t0 = time.time()
+            for sid, fr in frames.items():
+                self.check()
+                self.report("look", 0.99, "Шукаю найсильніші кадри для зачіпки · %d%%" % (100 * done // total))
+                hooks[str(sid)] = _hk.score_frames(fr, self.check)
+                done += len(fr)
+            job["hooks"] = hooks
+            best = sorted(((h[1], sid, h[0], h[2]) for sid, hs in hooks.items() for h in hs), reverse=True)[:5]
+            _log("Зачіпка: оцінено кадрів %d за %.1f с%s; найсильніші: %s" % (
+                done, time.time() - t0, "" if _hk.available() else " (без детектора облич — лише картинка)",
+                "; ".join("джерело %s %.1f с — %d (%s)" % (b[1], b[2], b[0], b[3]) for b in best)))
+        except Cancelled:
+            raise
+        except Exception as e:      # noqa: BLE001
+            _log(f"Детектор зачіпки не спрацював: {e!r}")
+
     def run(self):
         _SEEN["dir"] = None      # кадри цього монтажу — у нову папку журналів
         job, s = self.job, self.s
@@ -4131,6 +4259,8 @@ class Job:
                                 f"Дивлюсь кадри · відео {k} з {n}", file=name)
                 frames[src["id"]] = window_frames(src["path"], times, fp, self.check, src)
                 done_n += len(times)
+            if frames and s.get("hook_detect", True) and not s.get("talk_mode"):
+                self.find_hooks(job, frames)
 
         # автоконтраст: тон кожного джерела (з уже знятих кадрів або з кількох швидких)
         tone = {}
@@ -4855,6 +4985,7 @@ def retext(job_dir, st, check=lambda: None, report=lambda f, m: None):
             v.pop("text", None)
             v.pop("srt", None)
             v.pop("emoji", None)
+            v.pop("hook", None)
         res = finalize_videos(job, data, videos, cur.get("notes", ""), job_dir, cur.get("version", 1))
         res["lyrics_found"] = sum(len(v.get("text") or []) for v in res.get("videos", [])) or len(res.get("text_all") or [])
         return res
@@ -5015,6 +5146,34 @@ def finalize_videos(job, data, videos, notes, out, version):
                 if not done:
                     p = out / f"subtitles_{i:02}{tag}.srt"
                     v["srt"] = str(p) if write_srt(p, [strip_marks(chunks)], up or not lt) else None
+    hook_all = None
+    if s.get("hook_text") and any(v.get("hook_text") for v in videos):
+        try:
+            import textfx
+            res_ = next((src.get("resolution", "") for src in job.get("sources", []) if src.get("resolution")), "")
+            HW, HH = textfx.canvas_size(s.get("format", "9:16"), res_)
+            if s.get("res") == "4k" and s.get("format") in textfx.SIZES:
+                HW, HH = HW * 2, HH * 2
+            hst = dict(s.get("text_style") or {})
+            hst.update(as_image=True, pos="center", rap=0, upper=False,
+                       size=max(62.0, float(hst.get("size", 50)) * 1.25), outline=max(4, float(hst.get("outline", 0) or 0)))
+            off, acc, made = 0.0, [], 0
+            for i, v in enumerate(videos, 1):
+                ht = v.get("hook_text")
+                if ht:
+                    end = min(2.8, max(1.2, v["duration"] - 0.2))
+                    if s["layout"] == "one":
+                        acc.append({"start": off + 0.05, "end": off + end, "text": ht})
+                    else:
+                        v["hook"] = textfx.render_items([{"start": 0.05, "end": end, "text": ht}], hst, HW, HH,
+                                                        out / f"hook{tag}_{i:02}")
+                    made += 1
+                off += v["duration"] + VIDEO_GAP
+            if acc:
+                hook_all = textfx.render_items(acc, hst, HW, HH, out / f"hook{tag}")
+            _log("Текст-зачіпка: " + " | ".join("«%s»" % v["hook_text"] for v in videos if v.get("hook_text")))
+        except Exception as e:      # noqa: BLE001
+            _log(f"Текст-зачіпка не намалювалась: {e!r}")
     posts = [f"=== {i}. {v['title']} ({v['duration']:.0f} с)"
              + (f" · оцінка {v['score']}/99" if "score" in v else "") + f" ===\n{v.get('why', '')}\n"
              + (f"Оцінка: {v.get('score_why', '')}\n" if v.get("score_why") else "") + "\n"
@@ -5026,6 +5185,7 @@ def finalize_videos(job, data, videos, notes, out, version):
     (out / "current_plan.json").write_text(json.dumps({"notes": notes, "videos": videos, "version": version},
                                                       ensure_ascii=False), encoding="utf-8")
     return {"notes": notes, "videos": videos, "srt_all": srt_all, "text_all": text_all, "emoji_all": emoji_all,
+            "hook_all": hook_all,
             "text_anim": {k: (s.get("text_style") or {}).get(k, d) for k, d in
                           (("anim", "fade"), ("anim_strength", 50), ("anim_smooth", 50), ("text_fx", "none"),
                            ("text_fx_k", 60))},

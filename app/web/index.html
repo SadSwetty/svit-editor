@@ -77,6 +77,7 @@
 
     <div class="card">
       <div class="ttl"><span class="num">1</span>Що змонтувати<span class="sp"></span>
+        <button class="resetbtn aibtn" id="anbtn" onclick="SV.anOpen()" title="Кинь скріни статистики своїх відео з TikTok / Instagram — Svit знайде, що тримає глядача саме в тебе, і врахує це в наступних монтажах">↗ Аналіз</button>
         <button class="resetbtn aibtn" id="aibtn" onclick="SV.helpOpen()" title="Запитай, як щось зробити в програмі, або чому монтаж вийшов не так — помічник бачить журнал і підкаже">✦ AI-помічник</button>
         <button class="resetbtn" id="resetbtn" onclick="SV.resetSettings()" title="Вимкнути все додаткове: ефекти, переходи, вінтаж, музику, субтитри, сюжет, «ретельніше думати», апскейл, шумодав — щоб нічого не витратити випадково. Текст завдання й вибрані відео лишаться. Натисни двічі.">↺ Скинути все</button>
         <i class="i" data-tip="Головне поле. Опиши своїми словами, що хочеш отримати: скільки відео, про що, які моменти брати, де робити зум, як кадрувати. Чим конкретніше — тим краще.">i</i></div>
@@ -84,6 +85,10 @@
         <span class="seg dur" id="agent"><button data-v="">Звичайний</button><button data-v="talk">Розмова</button><button data-v="promo">Промо пісні</button><button data-v="concert">Концерт</button><button data-v="vlog">Влог</button><button data-v="trend">Тренд</button></span>
         <i class="i" data-tip="Агент — монтажер зі своїм фахом. «Розмова» — інтерв'ю й говоряща голова (за змістом, без переходів). «Промо пісні» — зачіпка з найсильнішого рядка, склейки в біт, ролик, після якого хочеться послухати трек. «Концерт» — піки енергії, зал, дропи. «Влог» — історія дня по порядку, живий темп. «Тренд» — коротко, панчлайн у кінці, ролик закільцьований. «Звичайний» — без фаху, як раніше.">i</i>
         <span class="durnote" id="agentnote"></span></div>
+      <div class="durrow hookrow"><span class="durlbl">Зачіпка</span>
+        <span class="seg dur" id="hookv"><button data-v="0">1 версія</button><button data-v="2">2 варіанти</button><button data-v="3">3 варіанти</button></span>
+        <span class="seg dur" id="hookt"><button data-v="1">Текст-зачіпка</button></span>
+        <i class="i" data-tip="Перша секунда вирішує, чи людину зачепить. Svit сам оцінює кожен кадр окремою моделлю (обличчя, людина великим планом, силует, контраст) і ставить на старт найсильніший — пейзаж з маленькою фігурою на початок не піде. «2/3 варіанти» — той самий ролик з різними початками, у назві таймлайну видно тип хука: викладай і дивись, що краще тримає. «Текст-зачіпка» — Claude пише короткий особистий рядок від тебе, який висить великим перші 2–3 секунди.">i</i></div>
       <textarea id="prompt" placeholder="Наприклад: з усіх записів концертів зроби 5 вертикальних відео по 20–30 секунд. Бери дропи й моменти, де зал співає. На ударних — різкий зум, тримай мене в центрі кадру."></textarea>
       <div class="chips" id="examples"></div>
       <div class="durrow"><span class="durlbl">Тривалість кожного відео</span>
@@ -508,6 +513,25 @@
   <div class="adjtip">Хочеш, щоб ефекти були одним шаром над усім відео? Перетягни в DaVinci <b>Effects → Toolbox → Effects → Adjustment Clip</b> на верхню доріжку над усім таймлайном — Svit накладе ефекти саме на нього, а кліпи під ним не зачепить.</div>
   <div id="mytlhold"></div>
 </div></div></div>
+<div class="modal helpm anm" id="anm" onclick="if(event.target===this)SV.anClose()"><div class="box"><div class="bar-title"><span>Svit Editor · Аналіз</span></div><div class="inner">
+  <div class="helphead"><div><div class="h1" style="font-size:20px;margin:0">Що тримає твого глядача</div>
+    <div class="sub2">Кинь скріни статистики останніх відео з TikTok Studio чи Instagram: огляд, утримання, джерела трафіку (Ctrl+V або перетягни). Svit знайде, що спрацювало саме в тебе, і врахує це в наступних монтажах.</div></div>
+    <button class="btn" onclick="SV.anClose()">Закрити</button></div>
+  <div class="anscroll">
+  <div class="slshots anshots" id="an_shots"><div class="slhint">Скріни: Ctrl+V (⌘V) або перетягни сюди — можна багато за раз</div></div>
+  <textarea id="an_note" rows="2" placeholder="Коментар (необов'язково): напр. «3-й і 4-й монтував Svit, решту я сам»"></textarea>
+  <div class="row anrow"><span class="sanote" id="an_base"></span><button class="btn primary" id="an_go" onclick="SV.anRun()">Проаналізувати</button></div>
+  <div class="sanote" id="an_msg"></div>
+  <div id="an_res" style="display:none">
+    <div class="lbl">Що видно</div><div class="anreport noi" id="an_report"></div>
+    <div class="lbl">Правила для монтажу <small>(можна правити — Svit бере їх у кожен монтаж)</small></div>
+    <textarea id="an_rules" class="noi" rows="7"></textarea>
+    <div class="sw" data-k="insights_on" id="an_on"><div class="lb">Враховувати в монтажі<small>Правила йдуть Claude разом із завданням</small></div><div class="tog"></div></div>
+    <div class="lbl">Що протестувати далі</div><div class="anreport noi" id="an_tests"></div>
+    <div class="lbl">Відео в базі</div><div class="antable noi" id="an_table"></div>
+    <div class="row"><button class="btn" onclick="SV.anClear()">Очистити базу</button></div>
+  </div></div>
+</div></div></div>
 <div class="modal helpm" id="helpm" onclick="if(event.target===this)SV.helpClose()"><div class="box"><div class="bar-title"><span>Svit Editor · AI-помічник</span></div><div class="inner">
   <div class="helphead"><div><div class="h1" style="font-size:20px;margin:0">Чим допомогти?</div>
     <div class="sub2">Питай, як щось увімкнути чи змінити, або чому монтаж вийшов не так. Я бачу журнал роботи — якщо там помилка програми, підкажу надіслати його розробнику.</div></div>
@@ -574,13 +598,13 @@ const STEPS = [["listen","Слухаю слова"],["sound","Шукаю най�
 const DEFAULT_ST = {prompt:"",source_mode:"selected",num:"",len:0,format:"9:16",layout:"one",subtitles:true,
       auto_render:false,transcribe:true,frames:true,language:"",whisper_model:"medium",model:"claude-sonnet-5-5",
       fps:"30",pace:"normal",zoom_crop:true,zoom_dynamic:true,zoom_strength:35,adv_open:false,adv_tab:"frame",
-      music_on:false,music:null,fx_on:true,fx_allowed:["shake","flash","blur_in","glow"],fx_strength:50,abstract:25,look:"none",look_strength:60,tr_on:true,tr_allowed:["zoom","whip","dip","glitch"],ov_blur:false,ov_blur_strength:30,ov_hal:false,ov_hal_strength:40,tr_speed:60,auto_tone:true,auto_tone_strength:70,lyrics:"",lyrics_upper:false,text_mode:"svit",text_style:{font:"",size:50,color:"#FFFFFF",outline:0,shadow:40,glow:0,halation:0,pos:"bottom",anim:"fade",anim_strength:50,anim_smooth:50,rap:0,accent:"#E0352B",text_fx:"none",text_fx_k:60},dur_mode:"auto",dur_custom:20,song_sync:true,beta_updates:false,cinematic:false,cinematic_level:60,take_sync:true,match_exposure:false,adjust_fx:false,story_on:false,story_arc:"auto",story_idea:"",story_weight:70,story_whole:true,story_voice:true,music_more:[],music_multi:false,music_all:true,music_detect:true,res:"hd",upscale:false,denoise:"",music_vol:80,font_filter:"all",cut_bad:true,think_deep:false,lyrics_half:true,lyrics_punch:true,text_dyn_color:false,talk_mode:false,talk_tight:true,talk_hook:true,talk_punch:true,talk_condense:30,talk_accent:true,talk_pace:30,talk_emoji:false,talk_bleep:false,agent:"",talk_align:true,talk_smooth:true};
+      music_on:false,music:null,fx_on:true,fx_allowed:["shake","flash","blur_in","glow"],fx_strength:50,abstract:25,look:"none",look_strength:60,tr_on:true,tr_allowed:["zoom","whip","dip","glitch"],ov_blur:false,ov_blur_strength:30,ov_hal:false,ov_hal_strength:40,tr_speed:60,auto_tone:true,auto_tone_strength:70,lyrics:"",lyrics_upper:false,text_mode:"svit",text_style:{font:"",size:50,color:"#FFFFFF",outline:0,shadow:40,glow:0,halation:0,pos:"bottom",anim:"fade",anim_strength:50,anim_smooth:50,rap:0,accent:"#E0352B",text_fx:"none",text_fx_k:60},dur_mode:"auto",dur_custom:20,song_sync:true,beta_updates:false,cinematic:false,cinematic_level:60,take_sync:true,match_exposure:false,adjust_fx:false,story_on:false,story_arc:"auto",story_idea:"",story_weight:70,story_whole:true,story_voice:true,music_more:[],music_multi:false,music_all:true,music_detect:true,res:"hd",upscale:false,denoise:"",music_vol:80,font_filter:"all",cut_bad:true,think_deep:false,lyrics_half:true,lyrics_punch:true,text_dyn_color:false,talk_mode:false,talk_tight:true,talk_hook:true,talk_punch:true,talk_condense:30,talk_accent:true,talk_pace:30,talk_emoji:false,talk_bleep:false,agent:"",talk_align:true,talk_smooth:true,hook_detect:true,hook_text:false,hook_variants:0,insights_on:true};
 // «Скинути налаштування»: усе додаткове вимкнено, щоб нічого не витратити випадково.
 // Лишаються тільки кадри для Claude (без них він монтує наосліп) і кадрування під формат (безкоштовне).
 const OFF_ST = {subtitles:false,transcribe:false,fx_on:false,fx_allowed:[],tr_on:false,tr_allowed:[],zoom_dynamic:false,
   auto_tone:false,ov_blur:false,ov_hal:false,look:"none",music_on:false,music:null,lyrics:"",song_sync:false,take_sync:false,
   music_detect:false,music_multi:false,music_more:[],cinematic:false,story_on:false,think_deep:false,upscale:false,denoise:"",
-  match_exposure:false,adjust_fx:false,cut_bad:false,auto_render:false,lyrics_half:false,lyrics_punch:false,talk_mode:false,agent:"",talk_bleep:false};
+  match_exposure:false,adjust_fx:false,cut_bad:false,auto_render:false,lyrics_half:false,lyrics_punch:false,talk_mode:false,agent:"",talk_bleep:false,hook_text:false,hook_variants:0};
 // що лишається після «Скинути налаштування»: це не налаштування монтажу
 const KEEP_ON_RESET = ["prompt","ui_lang","welcome_hide","beta_updates","source_mode","log_who"];
 
@@ -702,6 +726,8 @@ const SV = {
         this.toast("Розмова: увімкнено слова, дублі, кадри й субтитри"+(this.st.music_on?". Музику краще вимкнути":"")) }
       if(v==="vlog"||v==="trend") this.st.transcribe=true;
       this.paint(); this.save() });
+    $$("#hookv button").forEach(b=>b.onclick=()=>{ this.st.hook_variants=+b.dataset.v; this.paint(); this.save() });
+    $("#hookt button").onclick=()=>{ this.st.hook_text=!this.st.hook_text; this.paint(); this.save() };
     $$("#dur button").forEach(b=>b.onclick=()=>{ this.st.dur_mode=b.dataset.v; if(b.dataset.v==="custom"&&!this.st.dur_custom) this.st.dur_custom=20;
       this.durToMusic(); this.paint(); this.save(); if(b.dataset.v==="custom") setTimeout(()=>$("#dursec").focus(),30) });
     $("#dursec").addEventListener("change",e=>{ this.st.dur_custom=Math.max(3,Math.min(1800,Math.round(+e.target.value||20))); this.durToMusic(); this.paint(); this.save() });
@@ -773,6 +799,9 @@ const SV = {
   paint(){
     const s=this.st;
     $$("#dur button").forEach(b=>b.classList.toggle("on",b.dataset.v===(s.dur_mode||"auto")));
+    $$("#hookv button").forEach(b=>b.classList.toggle("on",+b.dataset.v===(+s.hook_variants||0)));
+    $("#hookt button").classList.toggle("on",!!s.hook_text);
+    $(".hookrow").style.display = s.talk_mode ? "none" : "";
     const ag = s.talk_mode ? "talk" : (s.agent||"");
     $$("#agent button").forEach(b=>b.classList.toggle("on",b.dataset.v===ag));
     if($("#agentnote")) $("#agentnote").textContent = {talk:"налаштування — у вкладці «Розмова»",promo:"найкраще з музикою й текстом пісні",
@@ -1484,6 +1513,59 @@ const SV = {
       if(a==="send") this.sendLogs(); else if(a==="save") this.saveLogs(); else if(a==="open") this.openLog(); else if(a==="copy") this.copyLog(); else if(a==="folder") this.api("open_logs_folder");
       else { const r=await this.api("reveal_log"); this.toast(r?"Показую файл журналу в папці":"Не вдалося знайти файл журналу") } });
     m.style.left=Math.min(e.clientX, innerWidth-210)+"px"; m.style.top=Math.min(e.clientY, innerHeight-150)+"px"; m.classList.add("on") },
+  // ---------- Аналіз
+  anOpen(){
+    const m=$("#anm"); m.classList.add("on"); this.anShots=this.anShots||[];
+    if(!this._anInit){ this._anInit=true;
+      const box=$("#an_shots");
+      const add=f=>{ if(!f||!/^image\//.test(f.type)||this.anShots.length>=40) return;
+        const rd=new FileReader(); rd.onload=()=>{ const im=new Image(); im.onload=()=>{
+          const k=Math.min(1,1600/Math.max(im.width,im.height)), c=document.createElement("canvas");
+          c.width=Math.round(im.width*k); c.height=Math.round(im.height*k); c.getContext("2d").drawImage(im,0,0,c.width,c.height);
+          this.anShots.push(c.toDataURL("image/jpeg",0.9)); this.anDraw() }; im.src=rd.result }; rd.readAsDataURL(f) };
+      this._anPaste=e=>{ if(!$("#anm").classList.contains("on")) return;
+        for(const it of (e.clipboardData||{}).items||[]) if(it.kind==="file") add(it.getAsFile()) };
+      document.addEventListener("paste",this._anPaste);
+      box.addEventListener("dragover",e=>{e.preventDefault(); box.classList.add("over")});
+      box.addEventListener("dragleave",()=>box.classList.remove("over"));
+      box.addEventListener("drop",e=>{e.preventDefault(); e.stopPropagation(); box.classList.remove("over"); for(const f of e.dataTransfer.files) add(f)});
+      $("#an_rules").addEventListener("change",e=>this.api("insights_save",{rules:e.target.value}).then(()=>this.toast("Правила збережено")));
+      $("#an_on").onclick=()=>{ this.st.insights_on=!this.st.insights_on; this.paint(); this.save() };
+    }
+    if(window.I18N&&this.st.ui_lang==="en") I18N.set("en");
+    this.paint(); this.api("insights_get").then(d=>d&&this.anShow(d)); TR.add("аналіз: відкрито") },
+  anClose(){ $("#anm").classList.remove("on") },
+  anDraw(){ const box=$("#an_shots"); box.querySelectorAll(".slshot").forEach(x=>x.remove());
+    this.anShots.forEach((u,i)=>{ const el=document.createElement("div"); el.className="slshot";
+      el.innerHTML=`<img src="${u}"><button title="Прибрати">×</button>`; el.querySelector("button").onclick=()=>{this.anShots.splice(i,1); this.anDraw()};
+      box.appendChild(el) });
+    box.querySelector(".slhint").style.display=this.anShots.length?"none":"";
+    $("#an_go").textContent = this.anShots.length ? `Проаналізувати (${this.anShots.length})` : "Проаналізувати" },
+  insightsStatus(m){ $("#an_msg").textContent=m },
+  anShow(d){
+    const esc=t=>String(t??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+    const n=d.count||0; $("#an_base").textContent = n ? `У базі відео: ${n}`+(d.updated?` · оновлено ${new Date(d.updated*1000).toLocaleDateString()}`:"") : "База порожня — кинь перші скріни";
+    $("#an_res").style.display = (d.rules||n) ? "" : "none";
+    $("#an_report").innerHTML = esc(d.report||"").replace(/\n/g,"<br>");
+    if(document.activeElement!==$("#an_rules")) $("#an_rules").value = d.rules||"";
+    $("#an_tests").innerHTML = (d.next_tests||[]).map(t=>"• "+esc(t)).join("<br>")||"—";
+    const num=x=>x==null||x===""?"—":(+x>=1000?(+x/1000).toFixed(+x>=10000?0:1)+"k":x);
+    $("#an_table").innerHTML = (d.videos||[]).length ? `<table><tr><th>Відео</th><th>Перегляди</th><th>Сер. перегляд</th><th>Досмотри</th><th>Перший кадр</th></tr>`+
+      d.videos.slice().reverse().map(v=>`<tr><td>${esc((v.title||"—").slice(0,42))}<small>${esc(v.platform||"")} ${esc(v.posted||"")}</small></td><td>${num(v.views)}</td><td>${v.avg_watch_s!=null?esc(v.avg_watch_s)+" с":"—"}</td><td>${v.full_watch_pct!=null?esc(v.full_watch_pct)+"%":"—"}</td><td>${esc((v.cover||"").slice(0,40))}</td></tr>`).join("")+`</table>` : "" },
+  async anRun(){
+    if(this._anBusy) return;
+    if(!this.anShots.length && !(this.anLast&&this.anLast.count)){ this.toast("Спершу встав скріни статистики"); return }
+    this._anBusy=true; $("#an_go").disabled=true; $("#an_msg").textContent="Надсилаю скріни…"; TR.add("аналіз: старт, скрінів "+this.anShots.length);
+    const r=await this.api("insights_run",{images:this.anShots,note:$("#an_note").value});
+    this._anBusy=false; $("#an_go").disabled=false;
+    if(!r||!r.ok){ $("#an_msg").textContent="Не вийшло: "+((r&&r.error)||"немає відповіді"); return }
+    this.anShots=[]; this.anDraw(); $("#an_note").value="";
+    $("#an_msg").textContent=`Готово · ≈ $${(r.cost||0).toFixed(2)}. Правила вже враховуються в наступному монтажі.`;
+    this.anLast=r; this.anShow(r) },
+  async anClear(){ if(!this._anClr){ this._anClr=true; this.toast("Натисни ще раз, щоб очистити базу аналізу");
+      setTimeout(()=>this._anClr=false,3000); return } this._anClr=false;
+    await this.api("insights_clear"); this.anShow({}); this.toast("Базу аналізу очищено") },
+
   // ---------- AI-помічник
   helpOpen(){
     const m=$("#helpm"); m.classList.add("on"); this.helpHist=this.helpHist||[];

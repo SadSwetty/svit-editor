@@ -63,7 +63,7 @@ try:
     BRIDGE_VERSION = (HOME / "VERSION").read_text().strip()
 except Exception:
     BRIDGE_VERSION = "?"
-BRIDGE_REV = 46      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
+BRIDGE_REV = 47      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
 SCRIPT_PATH = SCRIPTS_DIR / "Svit Editor.py"
 LOG_PATH = LOG_DIR / ("davinci_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
 SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "4:3": (1440, 1080),
@@ -3272,6 +3272,18 @@ def place_emoji(sess, mp, tl, items, anim):
         L("Емодзі: %s" % e)
 
 
+def place_hook(sess, mp, tl, items, anim):
+    """Текст-зачіпка на перші 2–3 с — своєю доріжкою, картинкою (не залежить від Text+ у Media Pool)."""
+    if not items:
+        return
+    try:
+        a = dict(anim or {}, anim="pop", text_fx="none")
+        place_text(sess, mp, tl, items, a)
+        L("Текст-зачіпка: %d" % len(items))
+    except Exception as e:
+        L("Текст-зачіпка: %s" % e)
+
+
 def style_params(data, plan):
     """Параметри вигляду з налаштувань (спільні для монтажу, «Вигляду» після монтажу і «Мого таймлайну»)."""
     fxs = float(data.get("fx_strength", 0.5))
@@ -4028,6 +4040,7 @@ def build(sess, data):
         add_subs(mp, plan.get("srt_all"), tl)
         place_text(sess, mp, tl, plan.get("text_all"), plan.get("text_anim"), TPL[0])
         place_emoji(sess, mp, tl, plan.get("emoji_all"), plan.get("text_anim"))
+        place_hook(sess, mp, tl, plan.get("hook_all"), plan.get("text_anim"))
     else:
         for i, v in enumerate(videos, 1):
             sess.status(0.1 + 0.8 * (i - 1) / len(videos), "Монтую ролик %d з %d" % (i, len(videos)))
@@ -4050,6 +4063,7 @@ def build(sess, data):
             add_subs(mp, v.get("srt"), tl)
             place_text(sess, mp, tl, v.get("text"), plan.get("text_anim"), TPL[0])
             place_emoji(sess, mp, tl, v.get("emoji"), plan.get("text_anim"))
+            place_hook(sess, mp, tl, v.get("hook"), plan.get("text_anim"))
             ranges.append((name, tl, a, b - 1))
 
     if data.get("auto_render") and ranges:

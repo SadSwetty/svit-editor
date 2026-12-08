@@ -144,7 +144,7 @@ def web_root():
         return src
 UPDATE_REPO = "SadSwetty/svit-editor"   # GitHub: власник/репозиторій, звідки брати оновлення
 RESTART_CODE = 75
-BRIDGE_REV = 46        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
+BRIDGE_REV = 47        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
 URLS = {"keys": "https://platform.claude.com/settings/keys",
         "billing": "https://platform.claude.com/settings/billing",
         "usage": "https://platform.claude.com/usage"}
@@ -1289,6 +1289,53 @@ class Api:
             svlog.log("Архів журналу не зберігся: %r" % e)
             return {"error": str(e)}
 
+    # ---------- «Аналіз»: статистика відео → правила для монтажу
+    def _insights_text(self):
+        try:
+            import insights
+            return insights.rules_text()
+        except Exception:       # noqa: BLE001
+            return ""
+
+    def insights_get(self, p=None):
+        import insights
+        d = insights.load()
+        return {"videos": d.get("videos", [])[-25:], "rules": d.get("rules", ""), "report": d.get("report", ""),
+                "next_tests": d.get("next_tests", []), "updated": d.get("updated", 0), "count": len(d.get("videos", []))}
+
+    def insights_run(self, p):
+        import insights
+        p = p or {}
+        try:
+            d = insights.analyze(p.get("images") or [], str(p.get("note") or "")[:1000],
+                                 lambda m: self._js("insightsStatus", m))
+            return {"ok": True, "videos": d.get("videos", [])[-25:], "rules": d.get("rules", ""),
+                    "report": d.get("report", ""), "next_tests": d.get("next_tests", []), "cost": d.get("cost", 0),
+                    "count": len(d.get("videos", []))}
+        except Exception as e:      # noqa: BLE001
+            svlog.log("Аналіз: %r" % (e,))
+            m = str(e)
+            if "credit balance" in m:
+                m = "На балансі Claude закінчились гроші — поповни на platform.claude.com → Billing."
+            return {"ok": False, "error": m[:400]}
+
+    def insights_save(self, p):
+        import insights
+        d = insights.load()
+        d["rules"] = str((p or {}).get("rules") or "")[:3000]
+        insights.save(d)
+        svlog.log("Аналіз: правила відредаговано вручну (%d симв.)" % len(d["rules"]))
+        return True
+
+    def insights_clear(self, p=None):
+        import insights
+        try:
+            insights.STORE.unlink()
+        except OSError:
+            pass
+        svlog.log("Аналіз: базу очищено")
+        return True
+
     def assistant_ask(self, p):
         """Чат «AI-помічник»: питання про програму + хвіст журналу → коротка відповідь Claude."""
         import assistant
@@ -1444,6 +1491,10 @@ class Api:
                 "talk_smooth": bool(st.get("talk_smooth", True)),
                 "agent": st.get("agent") if st.get("agent") in engine.AGENTS else "",
                 "talk_bleep": bool(st.get("talk_bleep", False)),
+                "hook_detect": bool(st.get("hook_detect", True)),
+                "hook_text": bool(st.get("hook_text", False)),
+                "hook_variants": int(st.get("hook_variants") or 0) if int(st.get("hook_variants") or 0) in (2, 3) else 0,
+                "insights": self._insights_text() if st.get("insights_on", True) else "",
             },
         }
         if job["settings"]["talk_mode"] and st.get("music_on") and (st.get("music") or {}).get("path"):
