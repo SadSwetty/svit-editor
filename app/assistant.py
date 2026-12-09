@@ -32,6 +32,11 @@ FAQ = """
   імпортуй файли в DaVinci.
 • Текст / субтитри без стилю, на окремій доріжці «Subtitle»: у Media Pool проєкту немає титру Text+. Перетягни
   Effects → Titles → Text+ у Media Pool. Без нього Svit малює текст картинками в тому ж стилі.
+• Замінити / оновити текст без нового монтажу (у т.ч. після оновлення чи перезапуску програми): відкрий у DaVinci
+  таймлайн монтажу → «Мій таймлайн» → «Оновити текст на цьому таймлайні» ($0). Або просто скажи помічнику
+  «онови текст на цьому таймлайні» — він зробить сам (дія run_action retext).
+• Svit вчиться з правок автора: перед кожним монтажем порівнює свої попередні таймлайни з тим, що людина змінила
+  в DaVinci (видалені, вкорочені, додані кліпи, переписаний текст), і передає це Claude як правила. Безкоштовно.
 • Текст після монтажу: на екрані результату панель «Текст наживо» — шрифт, колір, розмір, обведення, місце;
   правки одразу йдуть на таймлайн.
 • «Розмова» — для інтерв'ю й говорячої голови: ріже паузи, «е-е», повтори, ставить субтитри. Під трек чи
@@ -61,7 +66,8 @@ SYSTEM = """Ти — вбудований помічник програми Svit
 програмі (а якщо монтаж уже зібрано — текст на таймлайні оновиться сам). Коли людина просить щось змінити
 («текст вище», «зроби жовтим», «3 відео по 15 секунд», «увімкни текст-зачіпку»), — не пояснюй, де це клацнути,
 а зміни сам і коротко скажи, що зробив. Платні дії (сам монтаж, аналіз, розпізнавання) не запускай — запропонуй
-людині натиснути кнопку. Якщо не впевнений, що саме змінити, — перепитай.
+людині натиснути кнопку. Якщо не впевнений, що саме змінити, — перепитай. Коли людина просить оновити /
+замінити / виправити текст на вже готовому таймлайні — не пояснюй кроки, а виклич run_action з action=retext.
 Не переказуй журнал цілком, не показуй шляхи файлів без потреби, ніколи не показуй ключі. Технічні подробиці
 (назви функцій, рядки коду) — лише якщо людина сама питає.
 
@@ -163,9 +169,16 @@ OTHER = re.compile(r"(шрифт|анімац|ефект|перехід|пере
                    r"ключов|акцент|шрифт|монтаж|змонтуй|рендер|експорт|аналіз|розпізна|мов[аиу]\b|font|anim)", re.I)
 
 
+RETEXT = re.compile(r"(онови|оновити|заміни|замінити|перестав|переклади|постав заново|виправ|пофікс|зроби це)"
+                    r".{0,40}(текс|титр|субтитр|слова)|(текс|титр|субтитр).{0,40}(на (цьому |моєму |відкритому )?таймлайн|"
+                    r"без (нового )?монтаж)|(на цьому|з тим самим).{0,30}(таймлайн|текст)", re.I)
+
+
 def quick(q, settings):
     """Прості команди без Claude — безкоштовно. → (changes, відповідь) або None."""
     t = " " + q.lower().replace("ʼ", "'").strip() + " "
+    if len(t) < 110 and RETEXT.search(t) and not re.search(r"\b(чому|навіщо|скільки)\b", t):
+        return {}, "Оновлюю текст на відкритому таймлайні — без нового монтажу і без Claude.", "retext"
     if len(t) > 90 or QWORDS.search(t) or OTHER.search(t):
         return None
     ts = (settings or {}).get("text_style") or {}
@@ -346,8 +359,9 @@ def ask(history, question, settings=None, version="?", client=None):
         return {"ok": False, "text": ""}
     q = quick(question, settings)
     if q:
-        svlog.log("Помічник (безкоштовно, без Claude): %s → %s" % (question[:80], json.dumps(q[0], ensure_ascii=False)))
-        return {"ok": True, "text": q[1], "send_log": False, "cost": 0, "changes": q[0], "free": True}
+        act = q[2] if len(q) > 2 else ""
+        svlog.log("Помічник (безкоштовно, без Claude): «%s» → %s %s" % (question[:80], json.dumps(q[0], ensure_ascii=False), act))
+        return {"ok": True, "text": q[1], "send_log": False, "cost": 0, "changes": q[0], "free": True, "action": act}
     cfg = engine.load_cfg()
     if client is None:
         if not cfg.get("api_key"):
@@ -381,10 +395,16 @@ def ask(history, question, settings=None, version="?", client=None):
             "input_schema": {"type": "object", "properties": {
                 "changes": {"type": "object", "description": "ключ → нове значення"}},
                 "required": ["changes"]}}
+    tool2 = {"name": "run_action",
+             "description": "Виконати безкоштовну дію в програмі. retext — «Оновити текст»: заново поставити слова пісні / "
+                            "субтитри з поточним стилем на таймлайн монтажу, відкритий зараз у DaVinci (без Claude, $0, "
+                            "працює і для монтажів, зроблених до перезапуску чи оновлення програми).",
+             "input_schema": {"type": "object", "properties": {"action": {"type": "string", "enum": ["retext"]}},
+                              "required": ["action"]}}
     try:
         r = client.messages.create(model=MODEL, max_tokens=900,
                                    system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-                                   tools=[tool], messages=msgs)
+                                   tools=[tool, tool2], messages=msgs)
     except Exception as e:      # noqa: BLE001
         m = str(e)
         if "credit balance" in m:
@@ -402,6 +422,13 @@ def ask(history, question, settings=None, version="?", client=None):
     for b in r.content:
         if getattr(b, "type", "") == "tool_use" and getattr(b, "name", "") == "change_settings":
             changes.update(clean_changes((getattr(b, "input", None) or {}).get("changes")))
+    action = ""
+    for b in r.content:
+        if getattr(b, "type", "") == "tool_use" and getattr(b, "name", "") == "run_action":
+            a_ = (getattr(b, "input", None) or {}).get("action")
+            action = a_ if a_ in ("retext",) else action
+    if action and not text:
+        text = "Оновлюю текст на відкритому таймлайні."
     if changes and not text:
         text = "Готово — змінив: " + ", ".join(SETTABLE[k][-1].split(" —")[0].split(":")[0] for k in changes if k in SETTABLE) + "."
     send_log = LOG_MARK in text
@@ -420,4 +447,5 @@ def ask(history, question, settings=None, version="?", client=None):
         clean(question)[:160], len(text), " · радить надіслати журнал" if send_log else "", cost))
     if changes:
         svlog.log("Помічник змінив: %s" % json.dumps(changes, ensure_ascii=False))
-    return {"ok": True, "text": text, "send_log": send_log, "cost": round(cost, 4), "changes": changes}
+    return {"ok": True, "text": text, "send_log": send_log, "cost": round(cost, 4), "changes": changes,
+            "action": action}

@@ -124,9 +124,15 @@ def analyze(path, start, end):
     if len(inside) < 2:
         step = 60.0 / bpm
         inside = np.arange(start, end - 0.15, step)
-    # фрагмент починаємо точно з удару, щоб склейки лягали в ритм
-    if inside[0] - start < 0.6:
+    # Початок — там, де його поставила людина: раніше фрагмент зсувався вперед до першого удару (до 0,6 с) і
+    # зрізав затакт — перше слово рядка («А я…») звучало з середини. Тепер зсуваємо лише коли удар поруч
+    # (< 0,12 с); інакше затакт лишається, а сітка ударів іде від нього — склейки так само в ритм.
+    step0 = 60.0 / bpm
+    pickup = float(inside[0] - start)
+    if 0 <= pickup < 0.12 or pickup < 0:
         start = float(inside[0])
+    elif pickup < 0.5 * step0 and len(inside) > 2:
+        inside = inside[1:]                      # закороткий затакт зливаємо з першою долею, щоб не було кліпу-спалаху
     rel = [round(float(b - start), 3) for b in inside if b >= start - 1e-6]
     if not rel or rel[0] != 0.0:
         rel = [0.0] + rel

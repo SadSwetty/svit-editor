@@ -144,7 +144,7 @@ def web_root():
         return src
 UPDATE_REPO = "SadSwetty/svit-editor"   # GitHub: власник/репозиторій, звідки брати оновлення
 RESTART_CODE = 75
-BRIDGE_REV = 47        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
+BRIDGE_REV = 49        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
 URLS = {"keys": "https://platform.claude.com/settings/keys",
         "billing": "https://platform.claude.com/settings/billing",
         "usage": "https://platform.claude.com/usage"}
@@ -1349,6 +1349,15 @@ class Api:
                     "send_log": True}
 
     def send_logs(self, p):
+        try:                            # у журнал — як автор правив монтажі (щоб розробник бачив)
+            if self.bridge.ok:
+                import edits
+                edits.learn(self.bridge, self._builds())
+        except Exception as e:      # noqa: BLE001
+            svlog.log("Мої правки: %r" % (e,))
+        return self._send_logs(p)
+
+    def _send_logs(self, p):
         """«Надіслати журнал розробнику»: архів журналів — у папку «Svit Editor журнали» на Google Диску розробника
         (через його скрипт Google Apps Script). Ключ API в архів не потрапляє."""
         import base64
@@ -1495,6 +1504,7 @@ class Api:
                 "hook_text": bool(st.get("hook_text", False)),
                 "hook_variants": int(st.get("hook_variants") or 0) if int(st.get("hook_variants") or 0) in (2, 3) else 0,
                 "insights": self._insights_text() if st.get("insights_on", True) else "",
+                "edit_rules": str(st.get("_edit_rules") or "")[:2500],
             },
         }
         if job["settings"]["talk_mode"] and st.get("music_on") and (st.get("music") or {}).get("path"):
@@ -1583,6 +1593,12 @@ class Api:
                                           "Щоб редагувати текст у DaVinci, перетягни Effects → Titles → Text+ у Media Pool")
                 except Exception as e:      # noqa: BLE001
                     svlog.log("Перевірка Text+: %r" % (e,))
+            if st.get("learn_edits", True):
+                try:                    # як автор правив попередні монтажі — безкоштовно, до Claude
+                    import edits
+                    st = dict(st, _edit_rules=edits.learn(self.bridge, self._builds()))
+                except Exception as e:      # noqa: BLE001
+                    svlog.log("Мої правки: %r" % (e,))
             stamp = time.strftime("%Y%m%d_%H%M%S")
             out = HOME / "jobs" / stamp
             job = self.make_job(st, sources)

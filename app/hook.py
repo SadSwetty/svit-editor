@@ -231,11 +231,13 @@ def hook_text(src_id, hooks, top=4):
     return s
 
 
-def at(hooks, t0, t1):
-    """Найкраща оцінка в проміжку [t0, t1] (кадри знято рідко — беремо найближчий, якщо всередині немає)."""
+def at(hooks, t0, t1, far=3.0):
+    """Найкраща оцінка в проміжку [t0, t1]; кадри знято рідко, тож якщо всередині немає — найближчий до початку
+    (не далі far секунд: для суцільного дубля кадр поруч показує те саме кадрування)."""
     if not hooks:
         return None
     inside = [h for h in hooks if t0 - 0.3 <= h[0] <= t1 + 0.3]
     if inside:
         return max(inside, key=lambda h: h[1])
-    return min(hooks, key=lambda h: abs(h[0] - (t0 + t1) / 2)) if min(abs(h[0] - t0) for h in hooks) < 3 else None
+    near = min(hooks, key=lambda h: abs(h[0] - (t0 + 0.5)))
+    return near if abs(near[0] - (t0 + 0.5)) <= far else None

@@ -1997,6 +1997,10 @@ def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_video
         head += ["", "АНАЛІТИКА АВТОРА — що реально спрацювало в його попередніх відео (за статистикою переглядів і "
                  "утримання). Це важливіше за загальні поради: спирайся на це, коли вибираєш зачіпку, довжину, текст "
                  "і темп:\n" + str(s["insights"])[:3000]]
+    if s.get("edit_rules"):
+        head += ["", "ЯК АВТОР ПРАВИВ ТВОЇ ПОПЕРЕДНІ МОНТАЖІ (порівняння твоїх таймлайнів з тим, що він залишив у DaVinci). "
+                 "Це його живі рішення — вони важливіші за загальні правила вище; не повторюй того, що він виправляв:\n"
+                 + str(s["edit_rules"])[:2500]]
     head += ["", "МАТЕРІАЛ:"]
     for src in job["sources"]:
         head.append(f"- джерело {src['id']}: «{src['name']}», {hms(src['duration'])}")
@@ -2661,8 +2665,9 @@ def _climax_beat(mus):
 
 def enforce_hooks(plan, job):
     """Перший шматок ролика — найсильніший для першої секунди. Якщо Claude все ж поставив на старт слабкий кадр
-    (пейзаж, маленька фігура), а в цьому ж ролику є шматок, що чіпляє набагато краще, — міняємо їх місцями.
-    Під музику міняємо лише вміст (ритм лишається), шматки під ліпсінк не чіпаємо."""
+    (пейзаж, маленька фігура), міняємо його: (1) на ліпсінк-дубль, де саме на початку шматка пісні герой великим
+    планом; (2) або на сильніший шматок цього ж ролика (під музику міняється лише вміст, ритм лишається).
+    У різних роликах стараємось не повторювати ту саму зачіпку."""
     hooks = job.get("hooks") or {}
     if not hooks:
         return 0
@@ -2670,54 +2675,98 @@ def enforce_hooks(plan, job):
     mus = job.get("music_info")
     music = mus is not None
     sync = job.get("sync") or {}
-    n_sw, report = 0, []
+    durs = {str(x.get("id")): _f(x.get("duration"), 0) for x in job.get("sources", [])}
+    song0 = _f((mus or {}).get("start"), 0)
+    n_sw, report, used = 0, [], {}
+
+    def as_d(x):
+        return seg_from_list(x, music) if isinstance(x, (list, tuple)) else x
+
+    def sync_start(sid):
+        o = sync.get(sid) or {}
+        return song0 - _f(o.get("offset"), 0) if "offset" in o else None
+
     for v in plan.get("videos", []):
         segs = v.get("segments")
         if not isinstance(segs, list):
             continue
         idx = [k for k, x in enumerate(segs) if isinstance(x, (list, tuple)) or (isinstance(x, dict) and "source" in x)]
-        if len(idx) < 2:
+        if not idx:
             continue
-
-        def as_d(x):
-            return seg_from_list(x, music) if isinstance(x, (list, tuple)) else x
 
         def sc(k):
             d = as_d(segs[k])
             sid = str(int(_f(d.get("source"), 1)))
             t0 = _f(d.get("start"), 0)
+            if k == idx[0] and music and sid in sync and sync_start(sid) is not None:
+                t0 = sync_start(sid)             # ліпсінк: на старті ролика джерело стоїть там, де початок пісні
             t1 = t0 + (1.5 if music else max(0.5, min(2.0, _f(d.get("end"), t0 + 1.5) - t0)))
-            h = _hk.at(hooks.get(sid) or [], t0, t1)
-            return (h[1], h[2]) if h else (None, "")
+            h = _hk.at(hooks.get(sid) or [], t0, t1, far=8.0 if (music and sid in sync) else 3.0)
+            return (h[1], h[2], sid) if h else (None, "", sid)
 
-        def synced(k):
-            return str(int(_f(as_d(segs[k]).get("source"), 1))) in sync
         first = idx[0]
-        s0, k0 = sc(first)
+        s0, k0, sid0 = sc(first)
         if s0 is None:
             continue
-        report.append("«%s»: %d (%s)" % (str(v.get("title", ""))[:30], s0, k0))
-        if s0 >= 45 or synced(first):
-            continue
-        cands = [(sc(k)[0] or 0, k) for k in idx[1:min(len(idx), 10)] if not synced(k)]
-        if not cands:
-            continue
-        best, j = max(cands)
-        if best < s0 + 25:
-            continue
-        a, b = segs[first], segs[j]
-        if music and isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
-            a, b = list(a) + [None] * (11 - len(a)), list(b) + [None] * (11 - len(b))
-            for f in _CONTENT_IDX:
-                a[f], b[f] = b[f], a[f]
-            segs[first], segs[j] = a, b
-        elif music and isinstance(a, dict) and isinstance(b, dict):
-            for f in ("source", "start", "shot", "zoom", "zoom_end", "pan_x", "pan_y"):
-                a[f], b[f] = b.get(f), a.get(f)
-        else:
-            segs[first], segs[j] = b, a
-        n_sw += 1
-        report[-1] += " → поставив на старт шматок %d з оцінкою %d" % (j + 1, best)
+        line = "«%s»: %d (%s)" % (str(v.get("title", ""))[:30], s0, k0)
+        need = s0 < 45 or (used.get(sid0, 0) and s0 < 70)
+        if need:
+            nxt_sid = str(int(_f(as_d(segs[idx[1]]).get("source"), 0))) if len(idx) > 1 else ""
+            cands = []
+            if music:
+                for sid in sync:                 # (1) ліпсінк-дубль на початок пісні
+                    st = sync_start(sid)
+                    if st is None or st < 0 or st + 2.0 > durs.get(sid, 0) or sid == nxt_sid:
+                        continue
+                    h = _hk.at(hooks.get(sid) or [], st, st + 1.5, far=8.0)
+                    if h:
+                        cands.append((h[1] - 15 * used.get(sid, 0), "sync", sid, st, h))
+            for k in idx[1:min(len(idx), 10)]:   # (2) сильніший шматок цього ж ролика (не ліпсінк — той прив'язаний до пісні)
+                d = as_d(segs[k])
+                sid = str(int(_f(d.get("source"), 1)))
+                if music and (sid in sync or d.get("sync")):
+                    continue
+                sk = sc(k)
+                if sk[0] is not None:
+                    cands.append((sk[0] - 15 * used.get(sid, 0), "swap", sid, k, sk))
+            cands = [c for c in cands if c[0] >= max(45, s0 + 15)]
+            if cands:
+                best = max(cands, key=lambda c: c[0])
+                a = segs[first]
+                if best[1] == "sync":
+                    sid, st = best[2], best[3]
+                    if isinstance(a, (list, tuple)):
+                        a = list(a)
+                        a[0], a[1] = int(sid), round(st, 3)
+                        if len(a) > 3 and a[3] in ("wide", "detail"):
+                            a[3] = "close"
+                        segs[first] = a
+                    else:
+                        a["source"], a["start"] = int(sid), round(st, 3)
+                        if not music and "end" in a:
+                            a["end"] = round(st + 1.5, 3)
+                    line += " → на старт ліпсінк-дубль %s з оцінкою %d (%s)" % (sid, best[4][1], best[4][2])
+                    sid0 = sid
+                else:
+                    j = best[3]
+                    b = segs[j]
+                    if music and isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+                        a, b = list(a) + [None] * (11 - len(a)), list(b) + [None] * (11 - len(b))
+                        for f in _CONTENT_IDX:
+                            a[f], b[f] = b[f], a[f]
+                        segs[first], segs[j] = a, b
+                    elif music and isinstance(a, dict) and isinstance(b, dict):
+                        for f in ("source", "start", "shot", "zoom", "zoom_end", "pan_x", "pan_y"):
+                            a[f], b[f] = b.get(f), a.get(f)
+                    else:
+                        segs[first], segs[j] = b, a
+                    line += " → на старт шматок %d з оцінкою %d (%s)" % (j + 1, best[4][0], best[4][1])
+                    sid0 = best[2]
+                n_sw += 1
+            else:
+                line += " — сильнішого кадру на цей момент пісні немає"
+        used[sid0] = used.get(sid0, 0) + 1
+        report.append(line)
     if report:
         _log("Зачіпка (перший кадр, 0–99): " + "; ".join(report))
     return n_sw

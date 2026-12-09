@@ -130,6 +130,9 @@ class Comp:
         return Any("comp." + k)
 
 
+FRAME_MODEL = "floor"
+
+
 class MediaPoolItem:
     _n = 0
 
@@ -416,7 +419,10 @@ class MediaPool:
             if mpi.kind in ("still", "title"):
                 dur = ef - sf + 1
             else:
-                dur = max(1, int(round((ef - sf) * tl.fps() / sfps)))
+                # справжній DaVinci при різній частоті кадрів обрізає вниз (журнал 09.12: 17.51 с з 17 шматків
+                # 23.976→25 лягли як 431 кадр замість 438)
+                x = (ef - sf) * tl.fps() / sfps
+                dur = max(1, int(round(x)) if FRAME_MODEL == "round" else int(x + 1e-9))
             track = int(info.get("trackIndex", 1))
             mt = info.get("mediaType")
             kinds = []

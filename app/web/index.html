@@ -513,6 +513,8 @@
   <div class="mytlhead"><div><div class="h1" style="font-size:20px;margin:0">Ефекти на мій таймлайн</div>
     <div class="sub2" id="mytls">Шукаю відкритий таймлайн…</div></div><button class="btn" onclick="SV.myTimeline(false)">Закрити</button></div>
   <div class="adjtip">Хочеш, щоб ефекти були одним шаром над усім відео? Перетягни в DaVinci <b>Effects → Toolbox → Effects → Adjustment Clip</b> на верхню доріжку над усім таймлайном — Svit накладе ефекти саме на нього, а кліпи під ним не зачепить.</div>
+  <div class="row mytlretext"><button class="btn primary" id="mytlretext" onclick="SV.retextHere(this)">Оновити текст на цьому таймлайні · $0</button>
+    <span class="sanote">Слова пісні й субтитри — заново, з поточним стилем і висотою. Без нового монтажу й без Claude; працює і для монтажів, зроблених до оновлення програми.</span></div>
   <div id="mytlhold"></div>
 </div></div></div>
 <div class="modal helpm anm" id="anm" onclick="if(event.target===this)SV.anClose()"><div class="box"><div class="bar-title"><span>Svit Editor · Аналіз</span></div><div class="inner">
@@ -1102,6 +1104,10 @@ const SV = {
   droppedStart(n){ this.st.source_mode="dropped"; this.paint(); $("#matbig").textContent="Додаю…"; $("#matsub").textContent=n+" "+plural(n,"файл","файли","файлів")+" — шукаю в Media Pool"; },
   dropped(list){ this.sources.dropped=list; this.st.source_mode="dropped"; this.paint(); this.renderSources(); this.save();
     this.toast(list.length ? "Додано: "+list.length+" "+plural(list.length,"кліп","кліпи","кліпів") : "Не вдалося додати кліпи") },
+  async retextHere(b){ if(b.disabled) return; b.disabled=true; const old=b.textContent; b.textContent="Оновлюю…";
+    try{ this.save(); await new Promise(z=>setTimeout(z,400)); const r=await this.api("retext", this.st);
+      this.toast((!r||r.error) ? ((r&&r.error)||"Не вдалося оновити текст") : ("Текст оновлено: рядків "+r.found+" · таймлайнів "+r.timelines)) }
+    finally{ b.disabled=false; b.textContent=old } },
   async retext(){
     const b=$("#retextbtn"); if(b.disabled) return;
     b.disabled=true; const old=b.textContent; b.textContent="Оновлюю…";
@@ -1622,6 +1628,10 @@ const SV = {
     this._helpBusy=false; $("#helpgo").disabled=false;
     if(!r){ this.helpAdd("assistant","Помічник зараз не відповідає. Спробуй ще раз — або надішли журнал розробнику.",true); return }
     if(r.changes&&Object.keys(r.changes).length) await this.applyChanges(r.changes);
+    if(r.action==="retext"){ const w=this.helpAdd("sys","Ставлю текст на таймлайн…"); this.save();
+      await new Promise(z=>setTimeout(z,400));
+      const x=await this.api("retext", this.st); w.remove();
+      r.text = (!x||x.error) ? ("Не вийшло оновити текст: "+((x&&x.error)||"немає відповіді від DaVinci")) : ("Готово: текст оновлено на таймлайні (рядків "+x.found+"). Нового монтажу й Claude не треба було."); }
     const el=this.helpAdd("assistant",r.text||"…",!!r.send_log);
     if(r.free){ const t=document.createElement("small"); t.className="hfree"; t.textContent="безкоштовно · без Claude"; el.appendChild(t) }
     if(r.cost&&this.st) $("#helpq").focus() },

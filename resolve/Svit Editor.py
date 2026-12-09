@@ -63,7 +63,7 @@ try:
     BRIDGE_VERSION = (HOME / "VERSION").read_text().strip()
 except Exception:
     BRIDGE_VERSION = "?"
-BRIDGE_REV = 47      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
+BRIDGE_REV = 49      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
 SCRIPT_PATH = SCRIPTS_DIR / "Svit Editor.py"
 LOG_PATH = LOG_DIR / ("davinci_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
 SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "4:3": (1440, 1080),
@@ -327,10 +327,19 @@ class Watch:
                 T("стеження за DaVinci: знімок %.0f мс — наступний через %.0f с" % (took * 1000, self.every))
             if self.prev is not None and not quiet:
                 lines = self.diff(self.prev, d)
-                for ln in lines[:25]:
+                txt = [ln for ln in lines if "«Text+" in ln or "«svit_line" in ln]
+                main = [ln for ln in lines if ln not in txt]
+                for ln in main[:80]:
                     L("DaVinci · " + ln)
-                if len(lines) > 25:
-                    L("DaVinci · … ще %d змін" % (len(lines) - 25))
+                if len(main) > 80:
+                    L("DaVinci · … ще %d змін кліпів" % (len(main) - 80))
+                if txt:
+                    kinds = {}
+                    for ln in txt:
+                        k = ln.split(":", 1)[1].split("«")[0].strip() if ":" in ln else "змінено"
+                        kinds[k] = kinds.get(k, 0) + 1
+                    L("DaVinci · титри: " + ", ".join("%s %d" % kv for kv in kinds.items()) +
+                      ("" if len(txt) > 6 else " — " + " | ".join(t.split(": ", 1)[-1] for t in txt)))
             elif self.prev is None:
                 L("DaVinci · стежу за діями: сторінка %s, таймлайн «%s», доріжок %d" % (d.get("page"), d.get("timeline"),
                                                                                   len(d.get("tracks") or {})))
@@ -2089,6 +2098,96 @@ def place_bleeps(sess, mp, tl, vi, metas):
     L("  запікано слів: %d з %d" % (ok, len(jobs)))
 
 
+def append_exact(mp, tl, infos, metas, start, tfps):
+    """Шматки під трек — точно по сітці музики. DaVinci, коли частота кадрів джерела й таймлайну різна
+    (23.976 у 25), обрізає кожен шматок до цілого кадру вниз: на 17 склейках ролик виходив на 6–10 кадрів
+    коротшим за музику — склейки тікали з біту, ліпсінк роз'їжджався до кінця ролика, а текст наступних
+    роликів запізнювався. Тут кожен шматок кладемо окремо й міряємо, де він насправді закінчився: наступний
+    добирає/віддає кадр, тож похибка ніколи не більша за один кадр і не накопичується."""
+    items, pos, T, hist = [], int(start), 0.0, []
+    models = [(m, k) for k in (0, 1, -1) for m in ("floor", "round")]
+
+    def pred(model, n, ratio):
+        x = (n + model[1]) * ratio
+        return max(1, int(x + 1e-9) if model[0] == "floor" else int(round(x)))
+
+    for k, (info, (src, sg)) in enumerate(zip(infos, metas)):
+        T += max(1.0 / tfps, float(sg["end"]) - float(sg["start"]))
+        want_end = int(start) + int(round(T * tfps))
+        need = max(1, want_end - pos)
+        sfps = float(src.get("fps") or tfps) or tfps
+        ratio = tfps / sfps
+        # як саме цей DaVinci рахує довжину кліпу — вчимося на вже покладених шматках
+        model = max(models, key=lambda m: sum(1 for n_, r_, got_ in hist if pred(m, n_, r_) == got_))
+        base = int(round(need / ratio))
+        n = min(range(max(1, base - 2), base + 3), key=lambda c: (abs(pred(model, c, ratio) - need), abs(c - base)))
+        try:                                   # не вилазимо за кінець файлу
+            total = int(float(src.get("duration") or 0) * sfps)
+            if total > 2:
+                n = max(1, min(n, total - 1 - int(info["startFrame"])))
+        except Exception:
+            pass
+        inf = dict(info, endFrame=int(info["startFrame"]) + n)
+        if k == 0:
+            inf["recordFrame"] = int(start)
+        got = list(mp.AppendToTimeline([inf]) or [])
+        items += got
+        v = [t for t in got if is_video(t)]
+        try:
+            new_pos = int(v[-1].GetEnd()) if v else want_end
+        except Exception:
+            new_pos = want_end
+        if v:
+            hist.append((n, ratio, new_pos - pos))
+        pos = new_pos
+    return items
+
+
+def video_ranges(tl, n_videos, fps):
+    """Де на спільному таймлайні насправді стоять ролики: групи кліпів на V1, розділені паузою."""
+    try:
+        its = sorted(tl.GetItemListInTrack("video", 1) or [], key=lambda t: int(t.GetStart()))
+    except Exception:
+        return None
+    groups = []
+    for t in its:
+        a, b = int(t.GetStart()), int(t.GetEnd())
+        if groups and a - groups[-1][1] < fps * 1.0:
+            groups[-1][1] = max(groups[-1][1], b)
+        else:
+            groups.append([a, b])
+    return [g[0] for g in groups] if len(groups) == n_videos else None
+
+
+def retimer(videos, starts, t0, fps, gap_s=3.5):
+    """Час титрів Svit рахує від запланованих довжин роликів, а на таймлайні ролик може бути на кілька кадрів
+    коротшим/довшим і пауза між роликами округлюється до кадру — до 6-го ролика текст запізнювався на секунду
+    з гаком. Перераховуємо час кожного титру від справжнього початку його ролика."""
+    offs, off = [], 0.0
+    for v in videos or []:
+        offs.append(off)
+        off += float(v.get("duration") or 0) + gap_s
+    ok = bool(starts) and len(starts) == len(offs)
+    if ok:
+        delta = [(st - t0) / float(fps) - o for st, o in zip(starts, offs)]
+        worst = max(abs(d) for d in delta)
+        if worst > 0.03:
+            L("Текст: прив'язую до справжніх початків роликів (найбільший зсув %.2f с)" % worst)
+
+    def fix(items):
+        if not ok or not items:
+            return items
+        out = []
+        for it in items:
+            i = 0
+            for k, o in enumerate(offs):
+                if it["start"] >= o - 0.05:
+                    i = k
+            out.append(dict(it, start=it["start"] + delta[i], end=it["end"] + delta[i]))
+        return out
+    return fix
+
+
 def append_video(mp, tl, video, by_id, size, sess=None, at=None, fx_strength=0.5, stats=None, look_strength=0.6,
                  defer_song=None, overlay=None, tone=None, speed=0.6):
     """Кладе шматки ролика встик: перший — у задану позицію, решта — один за одним у кінець таймлайну.
@@ -2111,10 +2210,14 @@ def append_video(mp, tl, video, by_id, size, sess=None, at=None, fx_strength=0.5
         metas.append((src, sg))
     if not infos:
         return start, start
-    first = dict(infos[0], recordFrame=start)
-    items = list(mp.AppendToTimeline([first]) or [])
-    if len(infos) > 1:
-        items += list(mp.AppendToTimeline(infos[1:]) or [])
+    exact = bool(mus) and not any(sg.get("voice") or sg.get("voice_wav") or sg.get("mute") for _, sg in metas)
+    if exact:
+        items = append_exact(mp, tl, infos, metas, start, tfps)
+    else:
+        first = dict(infos[0], recordFrame=start)
+        items = list(mp.AppendToTimeline([first]) or [])
+        if len(infos) > 1:
+            items += list(mp.AppendToTimeline(infos[1:]) or [])
     vi = [ti for ti in items if is_video(ti)]
     try:
         end_frame = int(max(ti.GetEnd() for ti in vi)) if vi else start
@@ -3773,6 +3876,49 @@ def timeline_info(sess):
     return {"ok": True, "timeline": tl.GetName(), "clips": n, "adjust": len(adjustment_items(tl))}
 
 
+def timeline_dump(sess, data):
+    """Що зараз стоїть на таймлайнах монтажів Svit — щоб порівняти з планом і зрозуміти правки автора."""
+    project = sess.project
+    by_name = {}
+    for i in range(1, (project.GetTimelineCount() or 0) + 1):
+        t = project.GetTimelineByIndex(i)
+        if t:
+            by_name[t.GetName()] = t
+    fps_cache, out = {}, {}
+    for name in data.get("timelines") or []:
+        tl = by_name.get(name)
+        if not tl:
+            continue
+        fps = timeline_fps(tl)
+        vids, texts = [], []
+        for idx in range(1, (tl.GetTrackCount("video") or 1) + 1):
+            tname = ""
+            try:
+                tname = tl.GetTrackName("video", idx) or ""
+            except Exception:
+                pass
+            for ti in tl.GetItemListInTrack("video", idx) or []:
+                try:
+                    a, b = int(ti.GetStart()), int(ti.GetEnd())
+                    mpi = ti.GetMediaPoolItem()
+                    nm = ti.GetName() or ""
+                    if idx == 1 and mpi:
+                        if nm not in fps_cache:
+                            try:
+                                fps_cache[nm] = float(str(mpi.GetClipProperty("FPS") or 0).split()[0] or 0) or fps
+                            except Exception:
+                                fps_cache[nm] = fps
+                        lo = ti.GetLeftOffset()
+                        vids.append([nm, a, b, int(lo) if lo is not None else None, fps_cache[nm]])
+                    elif idx > 1 and ("Text" in tname or nm.startswith("Text+") or nm.startswith("svit_line")):
+                        tx = WATCH._text_of(ti) if not nm.startswith("svit_line") else None
+                        texts.append([a, b, tx if tx is not None else nm])
+                except Exception:
+                    continue
+        out[name] = {"fps": fps, "start": int(tl.GetStartFrame()), "video": vids, "text": texts}
+    return {"ok": True, "timelines": out}
+
+
 TPL = [None]
 ADJ = {"tpl": None, "tracks": {}}     # Adjustment Clip з Media Pool: творчі ефекти — на ньому, а не на кожному кліпі
 
@@ -3940,6 +4086,10 @@ def retext(sess, data):
             continue
         sess.status(0.35 + 0.6 * (n - 1) / len(jobs), "Ставлю текст · %d з %d" % (n, len(jobs)))
         project.SetCurrentTimeline(tl)
+        if data.get("layout") == "one":
+            fps_ = timeline_fps(tl)
+            items = retimer(videos, video_ranges(tl, len(videos), fps_), tl.GetStartFrame(), fps_,
+                            float(data.get("gap", 3.5)))(items)
         place_text(sess, mp, tl, items, plan.get("text_anim"), tpl, tracks.get(tl.GetName()))
         done += 1
     return {"ok": True, "timelines": done, "text_note": TEXT_STATE["note"]}
@@ -4038,9 +4188,10 @@ def build(sess, data):
         for mus, st in songs:          # треки — після всіх відео, щоб не зсували кінець таймлайну
             place_song(sess, mp, tl, mus, st)
         add_subs(mp, plan.get("srt_all"), tl)
-        place_text(sess, mp, tl, plan.get("text_all"), plan.get("text_anim"), TPL[0])
-        place_emoji(sess, mp, tl, plan.get("emoji_all"), plan.get("text_anim"))
-        place_hook(sess, mp, tl, plan.get("hook_all"), plan.get("text_anim"))
+        fix = retimer(videos, [r[2] for r in ranges], tl.GetStartFrame(), timeline_fps(tl), float(data.get("gap", 3.5)))
+        place_text(sess, mp, tl, fix(plan.get("text_all")), plan.get("text_anim"), TPL[0])
+        place_emoji(sess, mp, tl, fix(plan.get("emoji_all")), plan.get("text_anim"))
+        place_hook(sess, mp, tl, fix(plan.get("hook_all")), plan.get("text_anim"))
     else:
         for i, v in enumerate(videos, 1):
             sess.status(0.1 + 0.8 * (i - 1) / len(videos), "Монтую ролик %d з %d" % (i, len(videos)))
@@ -4192,6 +4343,8 @@ def main():
                         sess.respond(cid, textplus_status(sess))
                     elif cmd == "timeline_info":
                         sess.respond(cid, timeline_info(sess))
+                    elif cmd == "timeline_dump":
+                        sess.respond(cid, timeline_dump(sess, data))
                 except Exception as e:
                     tb = traceback.format_exc()
                     L("ПОМИЛКА в команді %s:\n%s" % (cmd, tb))
