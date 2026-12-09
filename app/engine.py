@@ -3870,6 +3870,44 @@ def lyric_chunks(timing, mus_start, offset, length):
             if ln.get(k):
                 w[k] = True
         out.append([w])
+    return _merge_flashes(out)
+
+
+def _merge_flashes(chunks, min_dur=0.7, max_chars=24):
+    """Пів рядка, що мигне на 0,3 с («А я» на початку, якщо спів почався трохи раніше вибраного шматка), —
+    приклеюємо до сусіда: «А я так хотів». Сильні слова (punch) не чіпаємо — їх розбито навмисно."""
+    out = [list(c) for c in chunks]
+    i = 0
+    while i < len(out):
+        c = out[i]
+        w = c[0] if len(c) == 1 else None
+        if w is None or w.get("punch"):
+            i += 1
+            continue
+        short = (w["end"] - w["start"] < min_dur) or len(w["word"].replace("*", "")) <= 4
+        if not short:
+            i += 1
+            continue
+        for j in (i + 1, i - 1):
+            if 0 <= j < len(out) and len(out[j]) == 1 and not out[j][0].get("punch"):
+                o_ = out[j][0]
+                a, b = (w, o_) if j > i else (o_, w)
+                gap = b["start"] - a["end"]
+                text = a["word"] + " " + b["word"]
+                if gap <= 0.4 and len(text.replace("*", "")) <= max_chars:
+                    m = dict(a, end=b["end"], word=text)
+                    if b.get("accent"):
+                        m["accent"] = True
+                    k = min(i, j)
+                    out[k:k + 2] = [[m]]
+                    i = max(0, k - 1)
+                    break
+        else:
+            i += 1
+    for k, c in enumerate(out):                      # і все одно не коротше пів секунди, якщо є куди
+        if len(c) == 1 and c[0]["end"] - c[0]["start"] < 0.5:
+            nxt = out[k + 1][0]["start"] if k + 1 < len(out) else c[0]["start"] + 0.5
+            c[0]["end"] = min(c[0]["start"] + 0.5, max(c[0]["end"], nxt))
     return out
 
 
@@ -5155,7 +5193,7 @@ def finalize_videos(job, data, videos, notes, out, version):
             if s.get("res") == "4k" and s.get("format") in textfx.SIZES:
                 HW, HH = HW * 2, HH * 2
             hst = dict(s.get("text_style") or {})
-            hst.update(as_image=True, pos="center", rap=0, upper=False,
+            hst.update(as_image=True, pos="center", y=None, rap=0, upper=False,
                        size=max(62.0, float(hst.get("size", 50)) * 1.25), outline=max(4, float(hst.get("outline", 0) or 0)))
             off, acc, made = 0.0, [], 0
             for i, v in enumerate(videos, 1):

@@ -10,6 +10,11 @@
     "Зум, ритм, субтитри, кошторис.": "Zoom, rhythm, subtitles, cost estimate.",
     "★ МОНТАЖ ★": "★ EDIT ★",
     // зачіпка й аналіз
+    "Висота тексту": "Text height",
+    "Висота": "Height",
+    "верх": "top",
+    "низ": "bottom",
+    "Точне місце тексту по вертикалі: тягни — і текст стане рівно туди в кожному ролику, без ручного переставляння в DaVinci. Кнопки «Зверху / По центру / Знизу» — швидкі пресети.": "Exact vertical text position: drag and the text lands right there in every video, no manual moving in DaVinci. “Top / Center / Bottom” are quick presets.",
     "Зачіпка": "Hook",
     "1 версія": "1 version",
     "2 варіанти": "2 variants",

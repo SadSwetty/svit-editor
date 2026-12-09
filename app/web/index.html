@@ -289,6 +289,7 @@
           </div>
           <div class="subhead" style="margin-top:14px">Позиція <span class="tfmt" id="tfmtnote"></span></div>
           <div class="tposgrid" id="tpos"><div class="tpos" data-p="top"><i><b></b></i><span>Зверху</span></div><div class="tpos" data-p="center"><i><b></b></i><span>По центру</span></div><div class="tpos" data-p="bottom"><i><b></b></i><span>Знизу</span></div></div>
+          <div class="stl" style="margin-top:8px"><label>Висота тексту <span class="val" id="tposyv"></span> <i class="i left" data-tip="Точне місце тексту по вертикалі: тягни — і текст стане рівно туди в кожному ролику, без ручного переставляння в DaVinci. Кнопки «Зверху / По центру / Знизу» — швидкі пресети.">i</i></label><input type="range" id="tposy" min="0" max="100" step="1"><div class="scale"><span>верх</span><span>низ</span></div></div>
           <div class="subhead" style="margin-top:14px">Анімація</div>
           <div class="animgrid" id="tanim"></div>
           <div class="stgrid" style="margin-top:8px"><div class="stl"><label>Сила <span class="val" id="tsv_anim_strength"></span></label><input type="range" min="0" max="100" step="5" data-ts="anim_strength"><div class="scale"><span>ледь</span><span>помітно</span></div></div><div class="stl"><label>Плавність <span class="val" id="tsv_anim_smooth"></span></label><input type="range" min="0" max="100" step="5" data-ts="anim_smooth"><div class="scale"><span>різко</span><span>плавно</span></div></div></div>
@@ -429,6 +430,7 @@
       <div class="stl"><label>Розмір <span class="val" id="rsizev"></span></label><input type="range" id="rsize" min="0" max="100" step="5"></div>
       <div class="stl"><label>Обведення <span class="val" id="routv"></span></label><input type="range" id="rout" min="0" max="100" step="5"></div>
       <div class="seg" id="rpos"><button data-v="top">Зверху</button><button data-v="center">По центру</button><button data-v="bottom">Знизу</button></div>
+      <div class="stl"><label>Висота <span class="val" id="rposyv"></span></label><input type="range" id="rposy" min="0" max="100" step="1"><div class="scale"><span>верх</span><span>низ</span></div></div>
       <div class="sanote" id="rtxtst"></div>
     </div>
     <div class="stylebox" id="stylebox">
@@ -708,7 +710,9 @@ const SV = {
     $$("#sfx button").forEach(b=>b.onclick=()=>{ this.sFx=b.dataset.v; this.sAnimPaint(); this.textLive(0) });
     $("#sfx_k").oninput=e=>{ this.sFxK=+e.target.value; this.sAnimPaint() };
     $("#sfx_k").onchange=()=>this.textLive(150);
-    $$("#tpos .tpos").forEach(b=>b.onclick=()=>{ this.ts().pos=b.dataset.p; this.textPaint(); this.save(); this.textPreview() });
+    $$("#tpos .tpos").forEach(b=>b.onclick=()=>{ this.ts().pos=b.dataset.p; this.ts().y=null; this.textPaint(); this.save(); this.textPreview() });
+    $("#tposy").addEventListener("input",e=>{ this.ts().y=+e.target.value; this.textPaint(); this.textPreviewSoon() });
+    $("#tposy").addEventListener("change",()=>this.save());
     $$("#tacc b").forEach(b=>b.onclick=()=>{ this.ts().accent=b.dataset.c; this.textPaint(); this.save(); this.textPreview() });
     $("#taccc").addEventListener("input",e=>{ this.ts().accent=e.target.value.toUpperCase(); this.textPaint(); this.textPreviewSoon() });
     $("#taccc").addEventListener("change",()=>this.save());
@@ -870,7 +874,8 @@ const SV = {
       "абстракція "+s.abstract+"%"].concat(s.ov_blur?["дрімі "+s.ov_blur_strength+"%"]:[]).concat(s.auto_tone?["автоконтраст"]:[]).concat(s.upscale?["апскейл"]:[]).concat(s.denoise?["шумодав"]:[]).concat(s.cinematic?["cinematic "+s.cinematic_level+"%"]:[]).concat(s.story_on?["сюжет за змістом"]:[]).concat(s.ov_hal?["halation "+s.ov_hal_strength+"%"]:[]).concat((s.look&&s.look!=="none")?[s.look==="auto"?"вінтаж: авто":"вінтаж: "+($(`.lkcard[data-lk=${s.look}] b`)||{}).textContent]:[]).join(" · ");
     this.estimate();
   },
-  textKey(){ const t=this.ts(); return JSON.stringify([t.font,t.size,t.color,t.outline,t.shadow,t.glow,t.halation,t.pos,t.upper,t.rap,t.accent,
+  posY(t){ return (t.y!=null&&t.y!=="") ? Math.round(+t.y) : ({top:12,center:50,bottom:80}[t.pos||"bottom"]??80) },
+  textKey(){ const t=this.ts(); return JSON.stringify([t.font,t.size,t.color,t.outline,t.shadow,t.glow,t.halation,t.pos,t.y,t.upper,t.rap,t.accent,
     this.st.lyrics_upper,this.st.text_mode,this.st.text_dyn_color]) },
   textStyleLive(){ if(!this.result) return; const k=this.textKey(); if(k===this._tsApplied) return;
     clearTimeout(this._tsT); this._tsT=setTimeout(()=>this.textStyleRun(),700) },
@@ -897,8 +902,10 @@ const SV = {
     sz.oninput=()=>{ this.ts().size=+sz.value; $("#rsizev").textContent=sz.value; this.save() };
     const ou=$("#rout"); ou.value=t.outline||0; $("#routv").textContent=ou.value;
     ou.oninput=()=>{ this.ts().outline=+ou.value; $("#routv").textContent=ou.value; this.save() };
-    $$("#rpos button").forEach(b=>{ b.classList.toggle("on",(t.pos||"bottom")===b.dataset.v);
-      b.onclick=()=>{ this.ts().pos=b.dataset.v; this.paint(); this.save(); this.textBoxInit() } });
+    $$("#rpos button").forEach(b=>{ b.classList.toggle("on",(t.pos||"bottom")===b.dataset.v && (t.y==null||t.y===""));
+      b.onclick=()=>{ this.ts().pos=b.dataset.v; this.ts().y=null; this.paint(); this.save(); this.textBoxInit() } });
+    const py=$("#rposy"); py.value=this.posY(t); $("#rposyv").textContent=py.value;
+    py.oninput=()=>{ this.ts().y=+py.value; $("#rposyv").textContent=py.value; $$("#rpos button").forEach(b=>b.classList.remove("on")); this.save() };
   },
   save(){ this.textStyleLive(); clearTimeout(this._sv); this._sv=setTimeout(()=>{
       const cur=JSON.parse(JSON.stringify(this.st)); const d=TR.diff(this._stLog||{},cur,"");
@@ -1342,7 +1349,8 @@ const SV = {
     $$("#tanim button").forEach(b=>b.classList.toggle("on",b.dataset.v===t.anim));
     $$("#tfx button").forEach(b=>b.classList.toggle("on",b.dataset.v===t.text_fx));
     this.fxPreview();
-    $$("#tpos .tpos").forEach(b=>b.classList.toggle("on",b.dataset.p===t.pos));
+    $$("#tpos .tpos").forEach(b=>b.classList.toggle("on",b.dataset.p===t.pos && (t.y==null||t.y==="")));
+    if(document.activeElement!==$("#tposy")) $("#tposy").value=this.posY(t); $("#tposyv").textContent=this.posY(t);
     const F=this.textFmt(); $("#tpos").classList.toggle("horiz", !F.vertical && !F.square); $("#tpos").classList.toggle("square", F.square);
     const tm=this.st.text_mode||"svit";
     $("#tpstat").style.display = tm==="svit" && !(+t.rap>0) ? "flex" : "none";
@@ -1380,7 +1388,7 @@ const SV = {
   textPreviewSoon(){ clearTimeout(this.tpT); this.tpT=setTimeout(()=>this.textPreview(),180) },
   async textPreview(){
     if(!$("#tprev")) return; const F=this.textFmt(); const src=(this.cur()||[])[0];
-    const key=JSON.stringify([this.ts().font,this.ts().size,this.ts().color,this.ts().outline,this.ts().shadow,this.ts().glow,this.ts().halation,this.ts().pos,this.ts().upper,this.ts().rap,this.ts().accent,this.st.lyrics_upper,F.fmt,F.res,src&&src.path,this.textSample()]);
+    const key=JSON.stringify([this.ts().font,this.ts().size,this.ts().color,this.ts().outline,this.ts().shadow,this.ts().glow,this.ts().halation,this.ts().pos,this.ts().y,this.ts().upper,this.ts().rap,this.ts().accent,this.st.lyrics_upper,F.fmt,F.res,src&&src.path,this.textSample()]);
     if(key===this.tpKey) return; this.tpKey=key; $("#tpload").classList.add("on");
     const st=Object.assign({}, this.ts(), {upper: !!this.st.lyrics_upper});
     const r=await this.api("text_preview", st, F.fmt, this.textSample(), src&&src.path||null, F.res);

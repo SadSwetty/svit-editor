@@ -303,7 +303,14 @@ def outline_rgb(color):
     return (255, 255, 255) if 0.2126 * r + 0.7152 * g + 0.0722 * b < 45 else (0, 0, 0)
 
 
-def position_box(pos, W, H, block_h):
+def position_box(pos, W, H, block_h, y=None):
+    """Верх блоку тексту. y — повзунок «Висота» 0 (верх) … 100 (низ), центр блоку; None — пресет pos."""
+    if y is not None and y != "":
+        try:
+            c = H * (0.06 + 0.88 * max(0.0, min(100.0, float(y))) / 100.0)
+            return int(max(0, min(H - block_h, c - block_h / 2.0)))
+        except (TypeError, ValueError):
+            pass
     vertical = H > W
     top_m, bot_m = (0.14, 0.21) if vertical else (0.08, 0.09)
     if pos == "top":
@@ -411,7 +418,7 @@ def _rap_try(text, st, W, H, px, stroke, rap, force=False):
     block_h = int(sum(heights) * 0.98)
     if not force and (max(lw for _, lw in lines) > W * 0.92 or block_h > H * 0.6):
         return None
-    y = position_box(st.get("pos", "bottom"), W, H, block_h)
+    y = position_box(st.get("pos", "bottom"), W, H, block_h, st.get("y"))
     fill = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     mask = Image.new("L", (W, H), 0)
     for (ln, lw), lh in zip(lines, heights):
@@ -448,7 +455,7 @@ def render(text, style, W, H):
         font, px, stroke, lines = _fit_line(probe, text, st, px, W * 0.84)
         asc, desc = font.getmetrics() if hasattr(font, "getmetrics") else (px, px // 4)
         lh = int((asc + desc) * 1.12)
-        y0 = position_box(st.get("pos", "bottom"), W, H, lh * len(lines))
+        y0 = position_box(st.get("pos", "bottom"), W, H, lh * len(lines), st.get("y"))
         mask = Image.new("L", (W, H), 0)
         fmask = Image.new("L", (W, H), 0)
         md, fd = ImageDraw.Draw(mask), ImageDraw.Draw(fmask)
@@ -514,7 +521,7 @@ def textplus_params(text, style, W, H):
     font, px, stroke, lines = _fit_line(ImageDraw.Draw(Image.new("L", (8, 8))), text, st, px, W * 0.84)
     asc, desc = font.getmetrics() if hasattr(font, "getmetrics") else (px, px // 4)
     lh = int((asc + desc) * 1.12)
-    y0 = position_box(st.get("pos", "bottom"), W, H, lh * len(lines))
+    y0 = position_box(st.get("pos", "bottom"), W, H, lh * len(lines), st.get("y"))
     cy = (y0 + lh * len(lines) / 2.0) / float(H)            # центр блоку від верху кадру
     fam, sty = "Arial", "Bold"
     try:
@@ -551,7 +558,7 @@ def word_layout(text, style, W, H):
     font, px, stroke, lines = _fit_line(draw, text, st, px, W * 0.84)
     asc, desc = font.getmetrics() if hasattr(font, "getmetrics") else (px, px // 4)
     lh = int((asc + desc) * 1.12)
-    y0 = position_box(st.get("pos", "bottom"), W, H, lh * len(lines))
+    y0 = position_box(st.get("pos", "bottom"), W, H, lh * len(lines), st.get("y"))
     out = []
     for i, ln in enumerate(lines):
         tw = draw.textlength(ln, font=font)
@@ -767,8 +774,10 @@ def render_emojis(lines, style, W, H, out_dir):
         side = int(px * 1.6)
         sc = side / float(max(em.size))
         em = em.resize((max(1, int(em.size[0] * sc)), max(1, int(em.size[1] * sc))), Image.LANCZOS)
-        y_text = position_box(st.get("pos", "bottom"), W, H, int(px * 1.5))
-        y = y_text - em.size[1] - int(px * 0.35) if st.get("pos") != "top" else y_text + int(px * 1.9)
+        y_text = position_box(st.get("pos", "bottom"), W, H, int(px * 1.5), st.get("y"))
+        yv = st.get("y")
+        top_like = (float(yv) < 30) if yv not in (None, "") else st.get("pos") == "top"
+        y = y_text - em.size[1] - int(px * 0.35) if not top_like else y_text + int(px * 1.9)
         canvas = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         canvas.alpha_composite(em, ((W - em.size[0]) // 2, max(0, y)))
         out_dir.mkdir(parents=True, exist_ok=True)
