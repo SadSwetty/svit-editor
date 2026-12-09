@@ -57,6 +57,11 @@ SYSTEM = """Ти — вбудований помічник програми Svit
 • Якщо в журналі збій програми (Traceback, «Звіт про збій», «впав», Exception у коді Svit), а не помилка людини —
   скажи простими словами, що бачиш помилку в самій програмі, що це виправить розробник, і в кінці відповіді
   окремим рядком постав рівно {mark} — у чаті з'явиться кнопка, яка надішле журнал розробнику.
+Ти можеш сам міняти налаштування програми інструментом change_settings — це безкоштовно і одразу видно в
+програмі (а якщо монтаж уже зібрано — текст на таймлайні оновиться сам). Коли людина просить щось змінити
+(«текст вище», «зроби жовтим», «3 відео по 15 секунд», «увімкни текст-зачіпку»), — не пояснюй, де це клацнути,
+а зміни сам і коротко скажи, що зробив. Платні дії (сам монтаж, аналіз, розпізнавання) не запускай — запропонуй
+людині натиснути кнопку. Якщо не впевнений, що саме змінити, — перепитай.
 Не переказуй журнал цілком, не показуй шляхи файлів без потреби, ніколи не показуй ключі. Технічні подробиці
 (назви функцій, рядки коду) — лише якщо людина сама питає.
 
@@ -66,6 +71,178 @@ SYSTEM = """Ти — вбудований помічник програми Svit
 {faq}
 ЩО НОВОГО В ОСТАННІХ ВЕРСІЯХ:
 {news}"""
+
+
+
+# ---------------------------------------------------------------- дії: помічник сам міняє налаштування
+SETTABLE = {
+    "text_style.y": ("int", 0, 100, "висота тексту: 0 верх … 100 низ (центр блоку)"),
+    "text_style.pos": ("enum", ["top", "center", "bottom"], "пресет місця тексту (скидає висоту)"),
+    "text_style.size": ("int", 0, 100, "розмір тексту"),
+    "text_style.color": ("color", "колір тексту #RRGGBB"),
+    "text_style.accent": ("color", "колір ключових слів #RRGGBB"),
+    "text_style.outline": ("int", 0, 100, "обведення"),
+    "text_style.shadow": ("int", 0, 100, "тінь"),
+    "text_style.glow": ("int", 0, 100, "світіння"),
+    "text_style.rap": ("int", 0, 100, "реперський стиль тексту"),
+    "text_style.font": ("str", "шрифт — назва, як у списку шрифтів (напр. «Georgia»)"),
+    "text_style.anim": ("enum", ["none", "fade", "rise", "drop", "slide_l", "slide_r", "pop", "zoom_in", "blur", "spin", "bounce", "flicker", "stretch", "float", "sway", "drift", "pulse", "breathe", "push", "shake", "wave", "glitch", "heartbeat", "neon", "tilt", "rise_float", "fall_out", "w_pop", "w_rise", "w_drop", "w_fade", "w_blur", "w_zoom", "w_spin", "w_bounce", "w_type", "w_karaoke"], "анімація тексту"),
+    "lyrics_upper": ("bool", "текст ВЕЛИКИМИ літерами"),
+    "subtitles": ("bool", "субтитри / текст на відео"),
+    "text_mode": ("enum", ["svit", "img", "srt"], "як ставити текст: Text+ / картинкою / субтитри DaVinci"),
+    "format": ("enum", ["9:16", "4:5", "1:1", "4:3", "16:9", "src"], "формат кадру"),
+    "res": ("enum", ["src", "hd", "4k"], "роздільність"),
+    "num": ("int", 1, 20, "скільки відео зробити"),
+    "dur_mode": ("enum", ["auto", "custom"], "тривалість: авто / вручну"),
+    "dur_custom": ("int", 5, 180, "тривалість кожного відео, с (разом з dur_mode=custom)"),
+    "layout": ("enum", ["one", "separate"], "усе на одному таймлайні / кожне окремо"),
+    "pace": ("enum", ["slow", "normal", "fast"], "темп монтажу"),
+    "music_vol": ("int", 0, 100, "гучність треку"),
+    "zoom_crop": ("bool", "кадрування під формат"),
+    "zoom_dynamic": ("bool", "динамічний зум"),
+    "zoom_strength": ("int", 0, 100, "сила зуму"),
+    "fx_on": ("bool", "ефекти"), "tr_on": ("bool", "переходи"),
+    "tr_speed": ("int", 0, 100, "швидкість переходів"),
+    "hook_text": ("bool", "текст-зачіпка на перші 2–3 с"),
+    "hook_variants": ("enum", [0, 2, 3], "варіанти зачіпки: 0 — одна версія"),
+    "insights_on": ("bool", "враховувати правила з «Аналізу»"),
+    "agent": ("enum", ["", "promo", "concert", "vlog", "trend"], "агент монтажу ('' — звичайний)"),
+    "transcribe": ("bool", "розпізнавати голос у відео"),
+    "think_deep": ("bool", "Claude думає ретельніше (дорожче)"),
+}
+
+COLORS = {"біл": "#FFFFFF", "жовт": "#FFD23F", "салат": "#E2F55C", "лайм": "#E2F55C", "черв": "#E0352B",
+          "помаран": "#FF8A3D", "оранж": "#FF8A3D", "рожев": "#F27BB8", "фіолет": "#A78BFA", "бузк": "#A78BFA",
+          "син": "#2B4BE0", "блакит": "#4FD1D9", "зелен": "#6FD27A", "чорн": "#111111", "кремов": "#EDE3CC",
+          "беж": "#EDE3CC", "золот": "#F2C94C", "сір": "#9A9A9A"}
+
+
+def clean_changes(ch):
+    """Лише відомі ключі, правильні типи й межі — помічник не зламає налаштування."""
+    out = {}
+    for k, v in (ch or {}).items():
+        spec = SETTABLE.get(k)
+        if not spec:
+            continue
+        t = spec[0]
+        try:
+            if t == "int":
+                out[k] = int(max(spec[1], min(spec[2], round(float(v)))))
+            elif t == "bool":
+                out[k] = v if isinstance(v, bool) else str(v).lower() in ("1", "true", "так", "on", "yes")
+            elif t == "enum":
+                vv = int(v) if isinstance(spec[1][0], int) else str(v)
+                if vv in spec[1]:
+                    out[k] = vv
+            elif t == "color":
+                m = re.fullmatch(r"#?([0-9a-fA-F]{6})", str(v).strip())
+                if m:
+                    out[k] = "#" + m.group(1).upper()
+            else:
+                out[k] = str(v)[:80]
+        except (TypeError, ValueError):
+            continue
+    if out.get("text_style.pos"):
+        out.setdefault("text_style.y", None)
+    if "dur_custom" in out:
+        out["dur_mode"] = "custom"
+    return out
+
+
+def _cur_y(ts):
+    y = (ts or {}).get("y")
+    if y not in (None, ""):
+        return float(y)
+    return {"top": 12, "center": 50, "bottom": 80}.get((ts or {}).get("pos") or "bottom", 80)
+
+
+QWORDS = re.compile(r"\b(чому|як |де |що |навіщо|скільки|можна|можеш|поясни|розкажи|допоможи|не працю|помилк)", re.I)
+
+
+OTHER = re.compile(r"(шрифт|анімац|ефект|перехід|переход|зум|музик|трек|гучн|лук|обвед|тін|світін|стил|агент|темп|"
+                   r"ключов|акцент|шрифт|монтаж|змонтуй|рендер|експорт|аналіз|розпізна|мов[аиу]\b|font|anim)", re.I)
+
+
+def quick(q, settings):
+    """Прості команди без Claude — безкоштовно. → (changes, відповідь) або None."""
+    t = " " + q.lower().replace("ʼ", "'").strip() + " "
+    if len(t) > 90 or QWORDS.search(t) or OTHER.search(t):
+        return None
+    ts = (settings or {}).get("text_style") or {}
+    ch, said = {}, []
+    num = lambda: [float(x.replace(",", ".")) for x in re.findall(r"\d+(?:[.,]\d+)?", t)]
+    if "текст" in t or "титр" in t or "субтитр" in t or "напис" in t or re.search(r"\b(вище|нижче)\b", t):
+        if re.search(r"\b(вище|піднім|підійм|вгору)", t):
+            ch["text_style.y"] = max(0, _cur_y(ts) - (num()[0] if num() else 10))
+            said.append("підняв текст")
+        elif re.search(r"\b(нижче|опуст|вниз\b)", t):
+            ch["text_style.y"] = min(100, _cur_y(ts) + (num()[0] if num() else 10))
+            said.append("опустив текст")
+        elif re.search(r"висот", t) and num():
+            ch["text_style.y"] = num()[0]
+            said.append("висота тексту %d" % num()[0])
+        elif re.search(r"по центру|в центр|посередині", t):
+            ch["text_style.pos"] = "center"
+            said.append("текст по центру")
+        elif re.search(r"зверху|вгорі|нагорі|наверх", t):
+            ch["text_style.pos"] = "top"
+            said.append("текст зверху")
+        elif re.search(r"знизу|внизу|донизу", t):
+            ch["text_style.pos"] = "bottom"
+            said.append("текст знизу")
+        if re.search(r"\b(більш|збільш|крупніш|великий)", t) and "літер" not in t:
+            ch["text_style.size"] = min(100, float(ts.get("size", 50)) + 10)
+            said.append("збільшив текст")
+        elif re.search(r"\b(менш|зменш|дрібніш|маленьк)", t):
+            ch["text_style.size"] = max(0, float(ts.get("size", 50)) - 10)
+            said.append("зменшив текст")
+        elif re.search(r"розмір", t) and num():
+            ch["text_style.size"] = num()[0]
+            said.append("розмір %d" % num()[0])
+        for stem, hx in COLORS.items():
+            if re.search(r"\b" + stem + r"(?!ьш)", t) and not re.search(r"(ключов|акцент)", t):
+                ch["text_style.color"] = hx
+                said.append("змінив колір")
+                break
+        if re.search(r"великими літерами|капс|caps", t):
+            ch["lyrics_upper"] = not re.search(r"\b(не|без|прибери|вимкни)\b", t)
+            said.append("великі літери" if ch["lyrics_upper"] else "звичайні літери")
+    m = re.search(r"\b(9[:/]16|16[:/]9|1[:/]1|4[:/]5|4[:/]3)\b", t)
+    if m:
+        ch["format"] = m.group(1).replace("/", ":")
+        said.append("формат " + ch["format"])
+    elif re.search(r"\bвертикальн", t):
+        ch["format"] = "9:16"
+        said.append("формат 9:16")
+    elif re.search(r"\bгоризонтальн", t):
+        ch["format"] = "16:9"
+        said.append("формат 16:9")
+    elif re.search(r"\bквадрат", t):
+        ch["format"] = "1:1"
+        said.append("формат 1:1")
+    m = re.search(r"\b(\d{1,2})\s*(відео|ролик|версі|штук)", t)
+    if m and not re.search(r"варіант", t):
+        ch["num"] = int(m.group(1))
+        said.append("%s відео" % m.group(1))
+    m = re.search(r"\b(?:по|на|тривалість|довжин\w*)\s*(\d{1,3})\s*(?:с\b|сек)", t)
+    if m:
+        ch["dur_custom"] = int(m.group(1))
+        said.append("по %s с" % m.group(1))
+    on = not re.search(r"\b(вимкни|вимкн|прибери|без|не треба|відключи)\b", t)
+    if re.search(r"текст[- ]зачіпк", t):
+        ch["hook_text"] = on
+        said.append("текст-зачіпка " + ("увімкнена" if on else "вимкнена"))
+    elif re.search(r"субтитр", t) and re.search(r"(увімкни|вимкни|прибери|додай|без)", t) and not said:
+        ch["subtitles"] = on
+        said.append("субтитри " + ("увімкнені" if on else "вимкнені"))
+    m = re.search(r"\b([23])\s*варіант", t)
+    if m:
+        ch["hook_variants"] = int(m.group(1))
+        said.append("%s варіанти зачіпки" % m.group(1))
+    ch = clean_changes(ch)
+    if not ch:
+        return None
+    return ch, "Готово: " + ", ".join(said) + "."
 
 
 class _UiText(html.parser.HTMLParser):
@@ -167,6 +344,10 @@ def ask(history, question, settings=None, version="?", client=None):
     question = (question or "").strip()
     if not question:
         return {"ok": False, "text": ""}
+    q = quick(question, settings)
+    if q:
+        svlog.log("Помічник (безкоштовно, без Claude): %s → %s" % (question[:80], json.dumps(q[0], ensure_ascii=False)))
+        return {"ok": True, "text": q[1], "send_log": False, "cost": 0, "changes": q[0], "free": True}
     cfg = engine.load_cfg()
     if client is None:
         if not cfg.get("api_key"):
@@ -192,10 +373,18 @@ def ask(history, question, settings=None, version="?", client=None):
     if len(msgs) > 1 and msgs[-2]["role"] == "user":       # два «user» поспіль — злити
         prev = msgs.pop(-2)
         msgs[-1]["content"].insert(0, {"type": "text", "text": prev["content"]})
+    tool = {"name": "change_settings",
+            "description": "Змінити налаштування Svit Editor (безкоштовно, одразу). Ключі й значення:\n" +
+                           "\n".join("%s — %s%s" % (k, v[-1], (" " + str(v[1])) if v[0] == "enum" else
+                                                    (" (%d–%d)" % (v[1], v[2]) if v[0] == "int" else ""))
+                                      for k, v in SETTABLE.items()),
+            "input_schema": {"type": "object", "properties": {
+                "changes": {"type": "object", "description": "ключ → нове значення"}},
+                "required": ["changes"]}}
     try:
         r = client.messages.create(model=MODEL, max_tokens=900,
                                    system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-                                   messages=msgs)
+                                   tools=[tool], messages=msgs)
     except Exception as e:      # noqa: BLE001
         m = str(e)
         if "credit balance" in m:
@@ -208,7 +397,13 @@ def ask(history, question, settings=None, version="?", client=None):
             t = "Не вдалося отримати відповідь: %s" % clean(m)[:200]
         svlog.log("Помічник: %s" % clean(m)[:300])
         return {"ok": False, "text": t}
-    text = "".join(getattr(b, "text", "") for b in r.content).strip()
+    text = "".join(getattr(b, "text", "") or "" for b in r.content if getattr(b, "type", "text") == "text").strip()
+    changes = {}
+    for b in r.content:
+        if getattr(b, "type", "") == "tool_use" and getattr(b, "name", "") == "change_settings":
+            changes.update(clean_changes((getattr(b, "input", None) or {}).get("changes")))
+    if changes and not text:
+        text = "Готово — змінив: " + ", ".join(SETTABLE[k][-1].split(" —")[0].split(":")[0] for k in changes if k in SETTABLE) + "."
     send_log = LOG_MARK in text
     text = text.replace(LOG_MARK, "").strip()
     u = getattr(r, "usage", None)
@@ -221,6 +416,8 @@ def ask(history, question, settings=None, version="?", client=None):
             engine.add_spend(cost)
         except Exception:       # noqa: BLE001
             pass
-    svlog.log("Помічник: питання %d симв., відповідь %d симв.%s, $%.4f" % (
-        len(question), len(text), " · радить надіслати журнал" if send_log else "", cost))
-    return {"ok": True, "text": text, "send_log": send_log, "cost": round(cost, 4)}
+    svlog.log("Помічник: «%s» → %d симв.%s, $%.4f" % (
+        clean(question)[:160], len(text), " · радить надіслати журнал" if send_log else "", cost))
+    if changes:
+        svlog.log("Помічник змінив: %s" % json.dumps(changes, ensure_ascii=False))
+    return {"ok": True, "text": text, "send_log": send_log, "cost": round(cost, 4), "changes": changes}

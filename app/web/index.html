@@ -536,12 +536,12 @@
 </div></div></div>
 <div class="modal helpm" id="helpm" onclick="if(event.target===this)SV.helpClose()"><div class="box"><div class="bar-title"><span>Svit Editor · AI-помічник</span></div><div class="inner">
   <div class="helphead"><div><div class="h1" style="font-size:20px;margin:0">Чим допомогти?</div>
-    <div class="sub2">Питай, як щось увімкнути чи змінити, або чому монтаж вийшов не так. Я бачу журнал роботи — якщо там помилка програми, підкажу надіслати його розробнику.</div></div>
+    <div class="sub2">Скажи, що змінити — «текст вище», «зроби жовтим», «3 відео по 15 с» — і я зроблю сам. Прості команди — безкоштовно, без Claude. Ще питай, як щось працює, чи чому монтаж вийшов не так: я бачу журнал.</div></div>
     <button class="btn" onclick="SV.helpClose()">Закрити</button></div>
   <div class="helplog" id="helplog"></div>
-  <div class="chips helpchips" id="helpchips"><span class="chip" data-q="Як змонтувати влог під закадровий голос?">Влог під закадровий голос</span><span class="chip" data-q="Як змінити шрифт і колір тексту після монтажу?">Змінити текст після монтажу</span><span class="chip" data-q="Чому останній монтаж вийшов не так? Подивись журнал.">Чому вийшло не так?</span><span class="chip" data-q="Як зробити монтаж дешевшим?">Як витратити менше</span></div>
+  <div class="chips helpchips" id="helpchips"><span class="chip" data-q="Текст трохи вище">Текст вище</span><span class="chip" data-q="Як змонтувати влог під закадровий голос?">Влог під закадровий голос</span><span class="chip" data-q="Як змінити шрифт і колір тексту після монтажу?">Змінити текст після монтажу</span><span class="chip" data-q="Чому останній монтаж вийшов не так? Подивись журнал.">Чому вийшло не так?</span><span class="chip" data-q="Як зробити монтаж дешевшим?">Як витратити менше</span></div>
   <div class="helpin"><textarea id="helpq" rows="2" placeholder="Напиши питання… (Enter — надіслати, Shift+Enter — новий рядок)"></textarea><button class="go" id="helpgo" onclick="SV.helpSend()">↑</button></div>
-  <div class="sanote helpnote">Відповідає Claude Haiku з твого ключа — приблизно пів цента за питання. Ключ і особисті дані в журналі не передаються.</div>
+  <div class="sanote helpnote">Прості команди (текст, колір, розмір, формат, кількість, тривалість) — безкоштовно. Решту відповідає Claude Haiku з твого ключа — приблизно пів цента. Ключ не передається.</div>
 </div></div></div>
 <div class="modal lipm" id="lipm" onclick="if(event.target===this)SV.lipClose()"><div class="box"><div class="bar-title"><span>Svit Editor · ліпсінк</span></div><div class="inner">
   <div class="h1" style="font-size:20px;margin:0">Де ти співаєш у кадр?</div>
@@ -1587,6 +1587,18 @@ const SV = {
     if(window.I18N&&this.st.ui_lang==="en") I18N.set("en");
     TR.add("помічник: відкрито"); setTimeout(()=>$("#helpq").focus(),60) },
   helpClose(){ $("#helpm").classList.remove("on") },
+  async applyChanges(ch){
+    // зміни від помічника: ті самі поля, що й руками в інтерфейсі; save() сам оновить текст на таймлайні
+    for(const [k,v] of Object.entries(ch||{})){
+      if(k.startsWith("text_style.")){ const f=k.slice(11);
+        if(f==="font"&&v){ const list=await this.api("list_fonts")||[]; const n=String(v).toLowerCase();
+          const hit=list.find(x=>(x.name||"").toLowerCase()===n)||list.find(x=>(x.name||"").toLowerCase().includes(n));
+          if(hit) this.ts().font=hit.path; continue }
+        this.ts()[f]=v }
+      else this.st[k]=v }
+    TR.add("помічник змінив: "+Object.keys(ch||{}).join(", "));
+    this.paint(); if(this.textPaint) this.textPaint(); if(this.result&&this.textBoxInit) this.textBoxInit();
+    this.save(); if(this.textPreviewSoon) this.textPreviewSoon() },
   helpMd(t){
     const esc=String(t||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
     return esc.replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/`([^`]+)`/g,"<code>$1</code>")
@@ -1609,7 +1621,9 @@ const SV = {
     const r=await this.api("assistant_ask",{q,history:hist}); wait.remove();
     this._helpBusy=false; $("#helpgo").disabled=false;
     if(!r){ this.helpAdd("assistant","Помічник зараз не відповідає. Спробуй ще раз — або надішли журнал розробнику.",true); return }
-    this.helpAdd("assistant",r.text||"…",!!r.send_log);
+    if(r.changes&&Object.keys(r.changes).length) await this.applyChanges(r.changes);
+    const el=this.helpAdd("assistant",r.text||"…",!!r.send_log);
+    if(r.free){ const t=document.createElement("small"); t.className="hfree"; t.textContent="безкоштовно · без Claude"; el.appendChild(t) }
     if(r.cost&&this.st) $("#helpq").focus() },
   sendLogs(note){
     let d=$("#sendlog"); if(!d){ d=document.createElement("div"); d.id="sendlog"; d.className="sendlog"; document.body.appendChild(d) }

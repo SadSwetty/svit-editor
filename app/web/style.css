@@ -713,3 +713,4 @@ textarea.storyidea{min-height:64px}
 .hookrow .seg{margin-right:6px}
 .hookrow .seg button{white-space:nowrap;width:auto;min-width:0;padding-left:10px;padding-right:10px}
 .hookrow{flex-wrap:wrap;row-gap:6px}
+.hmsg .hfree{display:block;margin-top:4px;font:10px var(--mono);opacity:.6;text-transform:uppercase;letter-spacing:.05em}

@@ -10,6 +10,9 @@
     "Зум, ритм, субтитри, кошторис.": "Zoom, rhythm, subtitles, cost estimate.",
     "★ МОНТАЖ ★": "★ EDIT ★",
     // зачіпка й аналіз
+    "Скажи, що змінити — «текст вище», «зроби жовтим», «3 відео по 15 с» — і я зроблю сам. Прості команди — безкоштовно, без Claude. Ще питай, як щось працює, чи чому монтаж вийшов не так: я бачу журнал.": "Tell me what to change — “move text up”, “make it yellow”, “3 videos, 15 s each” — and I'll do it. Simple commands are free, no Claude. Also ask how things work or why an edit went wrong: I can see the log.",
+    "Текст вище": "Text higher",
+    "Прості команди (текст, колір, розмір, формат, кількість, тривалість) — безкоштовно. Решту відповідає Claude Haiku з твого ключа — приблизно пів цента. Ключ не передається.": "Simple commands (text, color, size, format, count, length) are free. Everything else is answered by Claude Haiku on your key — about half a cent. Your key is never sent.",
     "Висота тексту": "Text height",
     "Висота": "Height",
     "верх": "top",
