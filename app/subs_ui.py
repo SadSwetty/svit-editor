@@ -613,7 +613,6 @@ def main():
             pass
     kw = {}
     try:
-        import plat
         if plat.IS_WIN:
             ver = (HERE / "VERSION").read_text().strip() if (HERE / "VERSION").exists() else "dev"
             kw["storage_path"] = plat.webview_storage(ver, "webview-subs")
