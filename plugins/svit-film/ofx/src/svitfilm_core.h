@@ -63,6 +63,9 @@ static const int kNumGrainProfiles = 13;
 // (Fuji Super G, патент US6667815); точні значення — з кривих granularity у тех. листах.
 static const float kIsoSigma48[] = {0.0030f, 0.0045f, 0.0060f};
 static const float kIsoGrainUM[] = {6.0f, 9.0f, 12.0f};
+// Видимість зерна. σ48 вище — фізична оцінка; на екрані (вікно DaVinci зменшує кадр) таке зерно майже зникає:
+// 35 мм ISO 500 давало ~2/255 при Amount 35. Як у Dehancer — підсилюємо до помітного на перегляді (~5/255).
+static const float kGrainGain = 2.6f;
 static const char* kHalProfileNames[] = {"Custom", "8 mm / Super 8", "8 mm / Super 8 No Remjet", "16 mm / Super 16",
     "16 mm / Super 16 No Remjet", "35 mm / Super 35", "35 mm / Super 35 No Remjet", "65 mm / 70 mm",
     "65 mm / 70 mm No Remjet"};
@@ -1278,8 +1281,8 @@ inline void renderFull(const float* src, std::ptrdiff_t srcRowFloats, float* dst
     // з ефективною апертурою √(піксель² + зерно²), щоб на дрібних пікселях не було «перезерна».
     const bool grainOn = P.grainOn && P.grainAmount > 0;
     float sigma48 = gp == 0 ? 0.0060f * sd.grain : kIsoSigma48[(gp - 1) % 3];
-    const float sizeUM = gp == 0 ? (float)P.grainSize : kIsoGrainUM[(gp - 1) % 3] * (float)P.grainSize / 12.0f;
-    sigma48 *= (float)P.grainAmount / 35.0f * (1.0f + 0.25f * std::max((float)P.pushPull, 0.0f)) *
+    const float sizeUM = (float)P.grainSize;   // мкм; пресети ставлять свій розмір у повзунок
+    sigma48 *= kGrainGain * (float)P.grainAmount / 35.0f * (1.0f + 0.25f * std::max((float)P.pushPull, 0.0f)) *
                (1.0f + 0.03f * (float)P.age * kStorageRate[std::clamp(P.storage, 0, 2)]);
     const float sigmaPix = sigma48 * 48.0f / std::sqrt(pixUM * pixUM + sizeUM * sizeUM);
     const float grainBlur = 0.5f * sizeUM / pixUM;

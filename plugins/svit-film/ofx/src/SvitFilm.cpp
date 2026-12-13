@@ -370,7 +370,7 @@ OfxStatus describeInContext(OfxImageEffectHandle effect, OfxPropertySetHandle /*
 
     defineGroup(ps, "gHal", "Halation");
     defineChoice(ps, "halProfile", "Profile", kHalProfileNames, kNumHalProfiles, 0, "gHal",
-                 "Film format and anti-halation backing. Custom = 35 mm and the backing of the chosen stock.");
+                 "Film format and anti-halation backing. Picking a profile sets the controls below and turns halation on. Custom = 35 mm and the backing of the chosen stock.");
     defineDouble(ps, "srcLimiter", "Source Limiter", 15.0, 0.0, 100.0, "gHal", "How bright a source must be to halate.", 1, 1);
     defineDouble(ps, "bgGain", "Background Gain", 80.0, 0.0, 100.0, "gHal", "Lower = halos only over darker backgrounds.", 1, 1);
     defineDouble(ps, "smoothness", "Smoothness", 50.0, 0.0, 100.0, "gHal", "Scattering in the emulsion: softer halos.", 1, 1);
@@ -388,8 +388,8 @@ OfxStatus describeInContext(OfxImageEffectHandle effect, OfxPropertySetHandle /*
 
     defineGroup(ps, "gGrain", "Film Grain");
     defineChoice(ps, "grainProfile", "Profile", kGrainProfileNames, kNumGrainProfiles, 0, "gGrain",
-                 "Format and speed. Custom = 35 mm, grain of the chosen stock, Size in micrometres.");
-    defineDouble(ps, "grainSize", "Size", 12.0, 1.0, 40.0, "gGrain", "Dye cloud size, micrometres (presets: relative to 12).", 0.1, 2);
+                 "Format and speed. Picking a profile sets Size, Amount and the tone controls below and turns grain on. Custom = 35 mm, grain of the chosen stock.");
+    defineDouble(ps, "grainSize", "Size", 12.0, 1.0, 40.0, "gGrain", "Dye cloud size, micrometres. Picking a Profile sets it.", 0.1, 2);
     defineDouble(ps, "grainAmount", "Amount", 35.0, 0.0, 100.0, "gGrain", "RMS granularity (35 = stock / preset value).", 1, 1);
     defineDouble(ps, "filmRes", "Film Resolution", 75.0, 0.0, 100.0, "gGrain", "Emulsion sharpness (MTF).", 1, 1);
     defineDouble(ps, "gShadows", "Shadows", 30.0, 0.0, 100.0, "gGrain", "Grain in the shadows.", 1, 1);
@@ -480,6 +480,8 @@ void launchUpdate() {
 int getI(OfxImageEffectHandle inst, const char* name, OfxTime t);
 double getD(OfxImageEffectHandle inst, const char* name, OfxTime t);
 
+static thread_local int gApplying = 0;   // ми самі зараз ставимо значення — вкладені зміни ігноруємо
+struct ApplyGuard { ApplyGuard() { ++gApplying; } ~ApplyGuard() { --gApplying; } };
 // поле «Profile Status»: показує, що профіль — оцінка, а не виміряні дані
 void updateStatus(OfxImageEffectHandle inst) {
     OfxParamSetHandle ps; OfxParamHandle h;
@@ -494,6 +496,7 @@ void updateStatus(OfxImageEffectHandle inst) {
 // повзунки скидаються в чистий стан (у режимі «поверх образу» це означає «рівно образ»).
 void applyLookParams(OfxImageEffectHandle inst) {
     if (!gParam->paramSetValue) return;
+    ApplyGuard guard;
     int i = getI(inst, "look", 0);
     bool all = getI(inst, "lookApplyAll", 0) != 0;
     svitfilm::Params P = svitfilm::neutralParams();
@@ -514,6 +517,7 @@ void applyLensPreset(OfxImageEffectHandle inst) {
     if (!gParam->paramSetValue) return;
     int i = getI(inst, "lensProfile", 0);
     if (i <= 0 || i > (int)svitfilm::lensPresets().size()) return;
+    ApplyGuard guard;
     const auto& L = svitfilm::lensPresets()[i - 1];
     OfxParamSetHandle ps; OfxParamHandle h;
     gEffect->getParamSet(inst, &ps);
@@ -523,6 +527,49 @@ void applyLensPreset(OfxImageEffectHandle inst) {
     setD("distortion", L.dist); setD("lensZoom", L.zoom); setD("chromAb", L.ca); setD("edgeBlur", L.blur); setD("swirl", L.swirl);
     setD("tiltShift", L.tilt); setD("lensVig", L.vig); setD("lensGlow", L.glow); setI("frameMode", L.frame); setD("frameSize", L.fsize); setD("frameSoft", L.fsoft);
     if (gParam->paramGetHandle(ps, "lensInfo", &h, nullptr) == kOfxStatOK) gParam->paramSetValue(h, L.info);
+}
+
+// пресети Film Grain і Halation: вибір профілю ставить свої значення в повзунки (як у Dehancer), а не
+// працює «невидимо під ними» — так було до 3.14, і здавалось, що пресет нічого не робить
+struct ParamBatch {      // кілька змін одним кроком (одне «Undo»), а DaVinci точно оновлює панель
+    OfxImageEffectHandle inst; OfxParamSetHandle ps = nullptr; OfxParamHandle h = nullptr;
+    explicit ParamBatch(OfxImageEffectHandle i, const char* what) : inst(i) {
+        gEffect->getParamSet(inst, &ps);
+        if (gParam->paramEditBegin) gParam->paramEditBegin(ps, what);
+    }
+    ~ParamBatch() { if (gParam->paramEditEnd) gParam->paramEditEnd(ps); }
+    void d(const char* n, double v) { if (gParam->paramGetHandle(ps, n, &h, nullptr) == kOfxStatOK) gParam->paramSetValue(h, v); }
+    void i(const char* n, int v) { if (gParam->paramGetHandle(ps, n, &h, nullptr) == kOfxStatOK) gParam->paramSetValue(h, v); }
+};
+void applyGrainPreset(OfxImageEffectHandle inst) {
+    if (!gParam->paramSetValue) return;
+    const int g = getI(inst, "grainProfile", 0);
+    if (g <= 0 || g >= svitfilm::kNumGrainProfiles) return;
+    const int iso = (g - 1) % 3, gauge = (g - 1) / 3;          // ISO 50/250/500; 8/16/35/65 мм
+    ApplyGuard guard;
+    ParamBatch b(inst, "Grain Profile");
+    b.i("grainOn", 1);
+    b.d("grainSize", svitfilm::kIsoGrainUM[iso]);
+    b.d("grainAmount", 35.0);
+    static const double res[4] = {55.0, 65.0, 75.0, 85.0}, sh[3] = {25.0, 30.0, 40.0}, hi[3] = {60.0, 65.0, 70.0},
+                        chr[3] = {55.0, 65.0, 75.0};
+    b.d("filmRes", res[gauge]);
+    b.d("gShadows", sh[iso]); b.d("gMid", 55.0); b.d("gHigh", hi[iso]);
+    b.d("chroma", chr[iso]);
+    b.i("grainMode", 0);
+}
+void applyHalPreset(OfxImageEffectHandle inst) {
+    if (!gParam->paramSetValue) return;
+    const int hp = getI(inst, "halProfile", 0);
+    if (hp <= 0 || hp >= svitfilm::kNumHalProfiles) return;
+    const bool noRemjet = (hp - 1) % 2 == 1;                  // без анти-ореольного шару — ореоли сильніші й ширші
+    ApplyGuard guard;
+    ParamBatch b(inst, "Halation Profile");
+    b.i("halOn", 1);
+    b.d("srcLimiter", noRemjet ? 10.0 : 15.0); b.d("bgGain", 80.0); b.d("smoothness", 50.0);
+    b.d("localDiff", noRemjet ? 30.0 : 15.0); b.d("globalDiff", noRemjet ? 40.0 : 25.0);
+    b.d("amplify", noRemjet ? 85.0 : 70.0); b.d("hue", noRemjet ? 35.0 : 50.0); b.d("blueComp", 100.0);
+    b.d("halImpact", noRemjet ? 85.0 : 70.0);
 }
 
 void setInfo(OfxImageEffectHandle inst, const std::string& text) {
@@ -563,13 +610,16 @@ OfxStatus instanceChanged(OfxImageEffectHandle inst, OfxPropertySetHandle inArgs
     gProp->propGetString(inArgs, kOfxPropName, 0, &name);
     gProp->propGetString(inArgs, kOfxPropChangeReason, 0, &reason);
     if (!type || !name || std::strcmp(type, kOfxTypeParameter)) return kOfxStatReplyDefault;
-    const bool user = !reason || !std::strcmp(reason, kOfxChangeUserEdited);
+    // DaVinci не завжди позначає вибір у меню як UserEdited — приймаємо все, крім наших власних змін
+    const bool user = gApplying == 0 && (!reason || std::strcmp(reason, kOfxChangePluginEdited) != 0);
     if (!std::strcmp(name, "favToggle") && user) toggleFavourite(inst);
     if (!std::strcmp(name, "favLook") && user) pickFavourite(inst);
-    if (!std::strcmp(name, "lensProfile") && (!reason || !std::strcmp(reason, kOfxChangeUserEdited))) applyLensPreset(inst);
+    if (!std::strcmp(name, "lensProfile") && user) applyLensPreset(inst);
+    if (!std::strcmp(name, "grainProfile") && user) applyGrainPreset(inst);
+    if (!std::strcmp(name, "halProfile") && user) applyHalPreset(inst);
     if (!std::strcmp(name, "update") && (!reason || !std::strcmp(reason, kOfxChangeUserEdited))) launchUpdate();
     if (!std::strcmp(name, "stock") || !std::strcmp(name, "filmOn")) updateStatus(inst);
-    if ((!std::strcmp(name, "look") || !std::strcmp(name, "lookAmount") || !std::strcmp(name, "lookApplyAll")) && (!reason || !std::strcmp(reason, kOfxChangeUserEdited)))
+    if ((!std::strcmp(name, "look") || !std::strcmp(name, "lookAmount") || !std::strcmp(name, "lookApplyAll")) && user)
         applyLookParams(inst);
     return kOfxStatOK;
 }

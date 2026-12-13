@@ -132,8 +132,8 @@ inline FramePlan buildPlan(const Params& P, int w, int h) {
     // зерно
     const bool grainOn = P.grainOn && P.grainAmount > 0;
     float sigma48 = gp == 0 ? 0.0060f * sd.grain : kIsoSigma48[(gp - 1) % 3];
-    const float sizeUM = gp == 0 ? (float)P.grainSize : kIsoGrainUM[(gp - 1) % 3] * (float)P.grainSize / 12.0f;
-    sigma48 *= (float)P.grainAmount / 35.0f * (1.0f + 0.25f * std::max((float)P.pushPull, 0.0f)) *
+    const float sizeUM = (float)P.grainSize;   // мкм; пресети ставлять свій розмір у повзунок
+    sigma48 *= kGrainGain * (float)P.grainAmount / 35.0f * (1.0f + 0.25f * std::max((float)P.pushPull, 0.0f)) *
                (1.0f + 0.03f * (float)P.age * kStorageRate[std::clamp(P.storage, 0, 2)]);
     k.sigmaPix = sigma48 * 48.0f / std::sqrt(pixUM * pixUM + sizeUM * sizeUM);
     const float grainBlur = 0.5f * sizeUM / pixUM;

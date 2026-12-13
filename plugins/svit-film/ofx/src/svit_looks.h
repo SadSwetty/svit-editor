@@ -232,6 +232,13 @@ inline bool applyLook(Params& P, int i, double amount = 1.0) {
         if (!f) return false;
         setField(L, *f, kv.v);
     }
+    // з 3.14 Size — абсолютні мікрони (раніше для пресетів — відносно 12): образ з пресетом зерна і без
+    // свого Size бере розмір хмарки цього пресету, тож образи виглядають як раніше
+    if (L.grainProfile > 0) {
+        bool hasSize = false;
+        for (auto& kv : looks()[i - 1].kv) if (!std::strcmp(kv.k, "grainSize")) hasSize = true;
+        if (!hasSize) L.grainSize = kIsoGrainUM[(std::clamp(L.grainProfile, 1, kNumGrainProfiles - 1) - 1) % 3];
+    }
     static const char* fromZero[] = {"grainAmount", "halImpact"};
     for (auto& f : lookFields()) {
         double d = getField(D, f), v = getField(L, f);

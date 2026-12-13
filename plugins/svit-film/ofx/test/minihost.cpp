@@ -81,6 +81,8 @@ static std::map<std::string, std::string> gStrings;
 static OfxStatus paramSetValue(OfxParamHandle h, ...) {
     Param* p = (Param*)h; va_list ap; va_start(ap, h);
     if (p->type == kOfxParamTypeString) gStrings[p->name] = va_arg(ap, const char*);
+    else if (p->type == kOfxParamTypeDouble) gOverride[p->name] = va_arg(ap, double);      // плагін сам змінив значення
+    else if (p->type == kOfxParamTypeChoice || p->type == kOfxParamTypeBoolean || p->type == kOfxParamTypeInteger) gOverride[p->name] = va_arg(ap, int);
     va_end(ap); return kOfxStatOK; }
 static OfxParameterSuiteV1 gParamSuite;
 
@@ -154,6 +156,19 @@ int main(int argc, char** argv) {
     printf("\n");
     auto inst = (OfxImageEffectHandle)&gInstProps;
     if (run(kOfxActionCreateInstance, inst, nullptr)) return 9;
+    // CHANGE=<параметр>[,<параметр>…] — як користувач вибрав щось у панелі (instanceChanged), потім друк значень
+    if (const char* ch = getenv("CHANGE")) {
+        std::string all = ch; size_t a = 0;
+        while (a <= all.size()) {
+            size_t b = all.find(',', a); if (b == std::string::npos) b = all.size();
+            std::string name = all.substr(a, b - a); a = b + 1; if (name.empty()) continue;
+            PropSet ca; setS((OfxPropertySetHandle)&ca, kOfxPropType, 0, kOfxTypeParameter); setS((OfxPropertySetHandle)&ca, kOfxPropName, 0, name.c_str());
+            setS((OfxPropertySetHandle)&ca, kOfxPropChangeReason, 0, getenv("REASON") ? getenv("REASON") : kOfxChangeUserEdited);
+            setD((OfxPropertySetHandle)&ca, kOfxPropTime, 0, 0.0);
+            run(kOfxActionInstanceChanged, inst, (OfxPropertySetHandle)&ca);
+        }
+        for (auto& kv : gOverride) printf("param %s = %g\n", kv.first.c_str(), kv.second);
+    }
     PropSet ra; setD((OfxPropertySetHandle)&ra, kOfxPropTime, 0, 12.0);
     int win[4] = {0, 0, W, H}; setIN((OfxPropertySetHandle)&ra, kOfxImageEffectPropRenderWindow, 4, win);
     {
