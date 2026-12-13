@@ -294,8 +294,14 @@ def sync_offset(song_path, video_path, song_env=None, window=None):
     fps = SR / HOP
     if not isinstance(song_env, dict):
         song_env = {"env": song_env} if isinstance(song_env, np.ndarray) else song_features(song_path)
-    yv = decode_mono(video_path)
-    v = onset_envelope(yv)
+    import acache
+    v = acache.get(video_path, "onset")
+    cb = acache.get(video_path, "chroma")
+    yv = None
+    if v is None or (song_env.get("chroma") is not None and cb is None):
+        yv = decode_mono(video_path)
+        v = acache.put(video_path, "onset", onset_envelope(yv).astype(np.float32))
+        cb = acache.put(video_path, "chroma", chroma(yv).astype(np.float32))
     if len(v) < fps * 4:
         return None, 0.0
     a = song_env["env"].astype(np.float64).copy()
@@ -324,7 +330,7 @@ def sync_offset(song_path, video_path, song_env=None, window=None):
     score = z(_xcorr(a, b) / norm)
     ca = song_env.get("chroma")
     if ca is not None:
-        cb = chroma(yv)
+        cb = cb if cb is not None else chroma(yv if yv is not None else decode_mono(video_path))
         la, lb = min(len(ca), len(a)), min(len(cb), len(b))
         if la == len(a) and lb == len(b):
             cc = sum(_xcorr(ca[:, j].astype(np.float64), cb[:, j].astype(np.float64)) for j in range(12))
@@ -365,10 +371,19 @@ def decode_stereo(path, start, end, sr=48000):
     return y[int(max(0, start) * sr):int(max(start, end) * sr)]
 
 
-def ducked_bed(path, start, end, voice, out_path, bed_db=-4.0, duck_db=-17.0, ramp=0.25, sr=48000):
+def ducked_bed(path, start, end, voice, out_path, bed_db=-4.0, duck_db=-17.0, ramp=0.25, sr=48000, drops=(), loop_to=0):
     """Музична підкладка під голос: шматок треку, який притихає там, де говорять (voice — [(від, до)] у секундах
     від початку ролика). Плавні переходи ramp секунд. Пише 16-бітний WAV."""
     y = decode_stereo(path, start, end, sr)
+    if loop_to and len(y) and len(y) < loop_to * sr:        # підкладка коротша за ролик — по колу, з плавним стиком
+        need = int(loop_to * sr)
+        h = min(int(0.5 * sr), len(y) // 4)
+        out = y.copy()
+        while len(out) < need:
+            r = np.linspace(0, 1, h, dtype=np.float32)[:, None]
+            tail = out[-h:] * (1 - r) + y[:h] * r
+            out = np.concatenate([out[:-h], tail, y[h:]])
+        y = out[:need]
     n = len(y)
     t = np.arange(n) / sr
     g_db = np.full(n, bed_db, np.float32)
@@ -380,7 +395,13 @@ def ducked_bed(path, start, end, voice, out_path, bed_db=-4.0, duck_db=-17.0, ra
         # трапеція: спуск за ramp до початку голосу, тримаємо, підйом після
         k = np.minimum(np.clip((t[m] - a0) / ramp, 0, 1), np.clip((b1 - t[m]) / ramp, 0, 1))
         g_db[m] = np.minimum(g_db[m], bed_db + (duck_db - bed_db) * k)
-    y = y * (10 ** (g_db / 20.0))[:, None]
+    g = (10 ** (g_db / 20.0)).astype(np.float32)
+    for a, b in drops:            # тиша перед найсильнішою фразою (як автор вручну 13.12)
+        a0, b1 = max(0.0, a - 0.15), b + 0.3
+        m = (t >= a0) & (t <= b1)
+        if m.any():
+            g[m] *= np.minimum(np.clip((a - t[m]) / 0.15, 0, 1) + np.clip((t[m] - b) / 0.3, 0, 1), 1.0)
+    y = y * g[:, None]
     y = np.clip(y, -1, 1)
     with wave.open(str(out_path), "wb") as w:
         w.setnchannels(2)

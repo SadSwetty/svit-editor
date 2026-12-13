@@ -3,6 +3,25 @@
    Тексти, які пише Claude (назви роликів, коментарі), позначені класом .noi і не чіпаються. */
 (function () {
   const EN = {
+    // 1.7.74 — мікрофон, музика під голос, перебивки, колір, субтитри під склейки
+    "Звук, музика й перебивки": "Sound, music and B-roll",
+    "Звук з мікрофона": "Mic audio",
+    "Окремий запис голосу (петличка, рекордер) — Svit сам знайде кожне відео на ньому й візьме звук звідти. Можна й просто поставити цей запис як трек: при увімкненій «Розмові» Svit сам зрозуміє, що це голос.": "A separate voice recording (lav, recorder): Svit finds every video in it and takes the sound from there. You can also just set it as the track: with Talk on, Svit understands it is the voice.",
+    "Музика під голос": "Music under the voice",
+    "Тихо під словами, голосніше в паузах, по колу; перед найсильнішою фразою — секунда тиші": "Quiet under words, louder in pauses, looped; a second of silence before the strongest line",
+    "Гучність музики під голосом": "Music level under the voice",
+    "Папка з перебивками": "B-roll folder",
+    "Архів, фото, обкладинки, відео з телефона — Claude ставить їх поверх обличчя, коли ти про це говориш": "Archive, photos, covers, phone clips: Claude puts them over your face when you talk about them",
+    "Слів у титрі (субтитри під склейки)": "Words per caption (captions under cuts)",
+    "по слову": "one word", "рядок": "line",
+    "Кольорова група на монтаж": "Colour group per edit",
+    "Усі кліпи ролику — в одній групі: на сторінці Color «Group Post-Clip» фарбує весь ролик разом, а кожен план — окремо": "All clips of the video in one group: on the Color page «Group Post-Clip» grades the whole video, each shot stays separate",
+    "Adjustment Clip на кожну склейку": "Adjustment Clip per cut",
+    "Доріжка «Svit Color» з окремим Adjustment Clip над кожним планом — фарбуй план за планом. Потрібен Adjustment Clip у Media Pool (один раз)": "A «Svit Color» track with an Adjustment Clip over every shot, so you grade shot by shot. Needs an Adjustment Clip in the Media Pool (once)",
+    "Субтитри під мої склейки · $0": "Captions under my cuts · $0",
+    "Перерізав розмову сам? Svit поставить короткі титри рівно під те, що зараз звучить на таймлайні, без «е-е». Без Claude і без нового розпізнавання.": "Re-cut the talk yourself? Svit places short captions exactly under what plays on the timeline now, without “umm”. No Claude, no new transcription.",
+    "Ставлю субтитри…": "Placing captions…",
+    "Субтитри під склейки: ": "Captions under cuts: ",
     // шапка
     "AI-монтаж · Claude × DaVinci": "AI editing · Claude × DaVinci",
     "Пишеш словами —": "You write words —",

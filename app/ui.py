@@ -144,7 +144,7 @@ def web_root():
         return src
 UPDATE_REPO = "SadSwetty/svit-editor"   # GitHub: власник/репозиторій, звідки брати оновлення
 RESTART_CODE = 75
-BRIDGE_REV = 49        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
+BRIDGE_REV = 50        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
 URLS = {"keys": "https://platform.claude.com/settings/keys",
         "billing": "https://platform.claude.com/settings/billing",
         "usage": "https://platform.claude.com/usage"}
@@ -291,6 +291,11 @@ class Api:
     # ---- стан
     def _cleanup_after_update(self):
         """Один раз на кожну нову версію: прибрати старі середовища, залишки оновлень і непотрібні моделі."""
+        try:
+            import acache
+            acache.prune()
+        except Exception:       # noqa: BLE001
+            pass
         try:
             cfg = engine.load_cfg()
             if cfg.get("cleaned_version") == VERSION:
@@ -544,6 +549,24 @@ class Api:
         return True
 
     # ---- музика
+    def pick_path(self, kind="audio"):
+        """Файл мікрофона / музики під голос або папка з перебивками для «Розмови»."""
+        import webview
+        if kind == "folder":
+            fk = getattr(getattr(webview, "FileDialog", None), "FOLDER", None) or webview.FOLDER_DIALOG
+            res = self._window.create_file_dialog(fk)
+        else:
+            fk = getattr(getattr(webview, "FileDialog", None), "OPEN", None) or webview.OPEN_DIALOG
+            res = self._window.create_file_dialog(
+                fk, allow_multiple=False,
+                file_types=("Аудіо й відео (" + ";".join("*" + e for e in sorted(set(music.AUDIO_EXT) | {".mp4", ".mov"}))
+                            + ")", "Усі файли (*.*)"))
+        self.silence()
+        if not res:
+            return None
+        p = res[0] if isinstance(res, (list, tuple)) else res
+        return {"path": str(p), "name": Path(p).name}
+
     def pick_music(self):
         import webview
         files = self._window.create_file_dialog(
@@ -894,6 +917,8 @@ class Api:
                                           "tr_speed": float(st.get("tr_speed", 60)) / 100.0,
                                           "tone_strength": self._tone_strength(st),
                                           "adjust_fx": bool(st.get("adjust_fx")),
+                                          "color_cuts": bool(st.get("color_cuts")),
+                                          "color_group": bool(st.get("color_group", True)),
                                           "overlay": {
                                               "blur": (float(st.get("ov_blur_strength", 30)) / 100.0) if st.get("ov_blur") else 0,
                                               "halation": (float(st.get("ov_hal_strength", 40)) / 100.0) if st.get("ov_hal") else 0},
@@ -1336,6 +1361,31 @@ class Api:
         svlog.log("Аналіз: базу очищено")
         return True
 
+    def subs_here(self, st=None):
+        """«Субтитри під мої склейки»: відкритий таймлайн → короткі титри рівно під те, що звучить. $0."""
+        import resub
+        st = st or engine.load_cfg().get("settings") or {}
+        try:
+            now = self.bridge.send("timeline_now", {}, timeout=60) or {}
+            if not now.get("ok"):
+                return {"error": now.get("error") or "DaVinci не відповів"}
+            out = HOME / "jobs" / ("resub_" + time.strftime("%Y%m%d_%H%M%S"))
+            out.mkdir(parents=True, exist_ok=True)
+            n = int(st.get("subs_words") or 3)
+            items, rep = resub.build_items(now, st, out, n_words=max(1, min(6, n)))
+            if not items:
+                return {"error": rep}
+            anim = {k: (st.get("text_style") or {}).get(k, d) for k, d in
+                    (("anim", "fade"), ("anim_strength", 50), ("anim_smooth", 50), ("text_fx", "none"), ("text_fx_k", 60))}
+            r = self.bridge.send("text_here", {"items": items, "anim": anim}, timeout=900) or {}
+            if not r.get("ok"):
+                return {"error": r.get("error") or "Не вдалося поставити титри"}
+            return {"ok": True, "placed": r.get("placed"), "timeline": r.get("timeline"), "report": rep,
+                    "note": r.get("text_note", "")}
+        except Exception as e:      # noqa: BLE001
+            svlog.log("Субтитри під склейки: " + traceback.format_exc())
+            return {"error": friendly_error(e)}
+
     def assistant_ask(self, p):
         """Чат «AI-помічник»: питання про програму + хвіст журналу → коротка відповідь Claude."""
         import assistant
@@ -1500,6 +1550,9 @@ class Api:
                 "talk_smooth": bool(st.get("talk_smooth", True)),
                 "agent": st.get("agent") if st.get("agent") in engine.AGENTS else "",
                 "talk_bleep": bool(st.get("talk_bleep", False)),
+                "talk_bed": str(st.get("talk_bed") or "") if st.get("talk_bed_on", True) else "",
+                "talk_bed_vol": float(st.get("talk_bed_vol", 35) or 35),
+                "talk_broll": str(st.get("talk_broll") or "") if st.get("talk_broll_on", True) else "",
                 "hook_detect": bool(st.get("hook_detect", True)),
                 "hook_text": bool(st.get("hook_text", False)),
                 "hook_variants": int(st.get("hook_variants") or 0) if int(st.get("hook_variants") or 0) in (2, 3) else 0,
@@ -1507,19 +1560,18 @@ class Api:
                 "edit_rules": str(st.get("_edit_rules") or "")[:2500],
             },
         }
-        if job["settings"]["talk_mode"] and st.get("music_on") and (st.get("music") or {}).get("path"):
-            # під трек / закадровий голос «Розмова» не працює: вона монтує те, що кажуть люди в кадрі,
-            # вимикає переходи й ефекти і слухає кожне з десятків відео. Трек головніший — монтуємо під нього.
-            job["settings"]["talk_mode"] = False
-            if str(st.get("lyrics") or "").strip() and not st.get("talk_transcribe_keep"):
-                job["settings"]["transcribe"] = False
-            svlog.log("Розмовне відео: вимкнено для цього монтажу — є трек/закадровий голос, монтую під нього"
-                      + ("" if job["settings"].get("transcribe") else " (голоси з відео не розпізнаю — титри з тексту треку)"))
-            try:
-                self._js("toast", "«Розмова» вимкнена для цього монтажу: є трек / закадровий голос — монтую під нього, "
-                                  "з твоїми переходами")
-            except Exception:       # noqa: BLE001  (емулятор без вікна)
-                pass
+        if job["settings"]["talk_mode"]:
+            mp_ = str(st.get("talk_mic") or "").strip()
+            if mp_ and Path(mp_).exists():
+                job["mic_path"] = mp_
+            elif st.get("music_on") and (st.get("music") or {}).get("path"):
+                # «Розмова» + трек: це може бути окремий мікрофон (як «Спіч.mp3» 13.12) або справжня пісня.
+                # Вирішує монтаж: шукає відео на записі; не знайде — монтує під трек, як раніше.
+                job["mic_try"] = st["music"]["path"]
+                job["settings_orig"] = {k: job["settings"].get(k) for k in
+                                        ("tr_on", "fx_on", "look", "cinematic", "abstract", "transcribe")}
+                job["settings_orig"]["lyrics"] = st.get("lyrics", "")
+                svlog.log("Розмовне відео + трек «%s»: перевірю, чи це запис мікрофона до цих відео" % st["music"].get("name", ""))
         if job["settings"]["talk_mode"]:      # розмовне відео: монтаж за змістом, без «кліпових» прийомів
             job["settings"].update(transcribe=True, cut_bad=True, cinematic=False, abstract=0, tr_on=False,
                                    fx_on=False, look="none")
@@ -1548,6 +1600,7 @@ class Api:
         elif st.get("music_on") and mu.get("path") and Path(mu["path"]).exists():
             job["music"] = {"path": mu["path"], "start": float(mu.get("start", 0)),
                             "end": float(mu.get("end", 30))}
+            job["video_length_orig"] = job["settings"]["video_length"]
             job["settings"]["video_length"] = f"рівно довжина фрагмента пісні ({float(mu.get('end', 30)) - float(mu.get('start', 0)):.0f} с)"
         return job
 

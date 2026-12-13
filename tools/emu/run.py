@@ -22,6 +22,11 @@ engine._log = lambda m, *a, **k: LOGS.append(str(m))
 
 
 def mono16k(path, src=None):
+    import mic as _mic
+    if _mic.entry(path):                           # окремий мікрофон — як у справжньому engine
+        a = _mic.audio(path, 16000)
+        w0 = engine.src_off(src) if src else 0.0
+        return a[int(w0 * 16000):] if w0 else a
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
                          capture_output=True).stdout
     a = np.frombuffer(raw, dtype=np.float32).copy()
@@ -103,6 +108,16 @@ def main():
     import ui
     api = ui.Api.__new__(ui.Api)
     job = api.make_job(st, sources)
+    if job.get("mic_path") or job.get("mic_try"):
+        class _J:
+            pass
+        J = _J()
+        J.job, J.warnings = job, []
+        J.report = lambda *x, **k: None
+        J.check = lambda: None
+        engine.Job.resolve_mic(J)
+        for w in J.warnings:
+            LOGS.append("ПОПЕРЕДЖЕННЯ: " + w)
     s = job["settings"]
     data = {}
     if a.asr.startswith("parakeet="):

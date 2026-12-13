@@ -716,3 +716,10 @@ textarea.storyidea{min-height:64px}
 .hmsg .hfree{display:block;margin-top:4px;font:10px var(--mono);opacity:.6;text-transform:uppercase;letter-spacing:.05em}
 .mytlretext{display:flex;gap:12px;align-items:center;margin:10px 0}
 .mytlretext .sanote{flex:1}
+
+/* вибір файлу/папки в «Розмові» */
+.pickrow{display:flex;align-items:center;gap:8px;margin:8px 0}
+.pickrow .pl{flex:1;font:600 18px var(--serif)}
+.pickrow .pl small{display:block;font:11px var(--mono);color:var(--muted);font-weight:400;margin-top:2px;line-height:1.4}
+.pickrow .pv{max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:11px var(--mono);opacity:.85}
+.pickrow .btn.x{min-width:0;padding-left:9px;padding-right:9px}

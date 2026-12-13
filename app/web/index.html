@@ -307,6 +307,8 @@
         <div class="fld"><label>Розміщення <i class="i left" data-tip="«Один таймлайн» — усі ролики підряд, кожен позначений маркером. «Окремі» — кожен ролик на своєму таймлайні.">i</i></label>
           <div class="seg" id="layout"><button data-v="one">Усе на одному таймлайні</button><button data-v="separate">Кожне відео окремо</button></div></div>
         <div style="margin-top:8px">
+          <div class="sw" data-k="color_group"><div class="lb">Кольорова група на монтаж<small>Усі кліпи ролику — в одній групі: на сторінці Color «Group Post-Clip» фарбує весь ролик разом, а кожен план — окремо</small></div><div class="tog"></div></div>
+          <div class="sw" data-k="color_cuts"><div class="lb">Adjustment Clip на кожну склейку<small>Доріжка «Svit Color» з окремим Adjustment Clip над кожним планом — фарбуй план за планом. Потрібен Adjustment Clip у Media Pool (один раз)</small></div><div class="tog"></div></div>
           <div class="sw" data-k="adjust_fx"><div class="lb">Ефекти окремо на Adjustment Clip<small>Фактура, halation, дрімі й зерно — одним шаром «Svit Look» над відео, щоб правити їх в одному місці</small></div><i class="i up" data-tip="На кліпах лишаються зуми, переходи й вирівнювання експозиції, а творчий вигляд — на Adjustment Clip зверху. Один раз у DaVinci перетягни Effects → Toolbox → Effects → Adjustment Clip на таймлайн, а з таймлайну — у Media Pool: Svit бере його звідти як основу.">i</i><div class="tog"></div></div>
           <div class="sw" data-k="auto_render"><div class="lb">Одразу експортувати MP4<small>У папку Фільми → Svit Editor</small></div><i class="i up" data-tip="Після монтажу DaVinci сам експортує кожен ролик окремим MP4.">i</i><div class="tog"></div></div>
         </div>
@@ -342,6 +344,18 @@
         <div class="sw" data-k="talk_accent"><div class="lb">Акценти в субтитрах<small>Ключові слова думки виходять окремо й більшими — як у CapCut</small></div><div class="tog"></div></div>
         <div class="sw" data-k="talk_align"><div class="lb">Лінійка: точні межі слів<small>Українська модель вирівнює кожне слово по звуку й чує «а-а», «е-е» і повтори, яких розпізнавання не записало. Один раз докачає ~0,6 ГБ</small></div><div class="tog"></div></div>
         <div class="sw" data-k="talk_smooth"><div class="lb">М'які склейки звуку<small>Плавний вхід і вихід звуку (8 мс) на кожній склейці — без клацань</small></div><div class="tog"></div></div>
+        <div class="subhead" style="margin-top:14px">Звук, музика й перебивки</div>
+        <div class="pickrow"><span class="pl">Звук з мікрофона<small>Окремий запис голосу (петличка, рекордер) — Svit сам знайде кожне відео на ньому й візьме звук звідти. Можна й просто поставити цей запис як трек: при увімкненій «Розмові» Svit сам зрозуміє, що це голос.</small></span>
+          <span class="pv" id="pk_talk_mic">—</span><button class="btn" data-pick="talk_mic" data-kind="audio">Вибрати</button><button class="btn x" data-clear="talk_mic">×</button></div>
+        <div class="pickrow"><span class="pl">Музика під голос<small>Тихо під словами, голосніше в паузах, по колу; перед найсильнішою фразою — секунда тиші</small></span>
+          <span class="pv" id="pk_talk_bed">—</span><button class="btn" data-pick="talk_bed" data-kind="audio">Вибрати</button><button class="btn x" data-clear="talk_bed">×</button></div>
+        <div class="fld" style="margin:4px 0 10px"><label>Гучність музики під голосом <span class="val" id="tbvval"></span></label>
+          <input type="range" id="tbedvol" min="0" max="100" step="5"></div>
+        <div class="pickrow"><span class="pl">Папка з перебивками<small>Архів, фото, обкладинки, відео з телефона — Claude ставить їх поверх обличчя, коли ти про це говориш</small></span>
+          <span class="pv" id="pk_talk_broll">—</span><button class="btn" data-pick="talk_broll" data-kind="folder">Вибрати</button><button class="btn x" data-clear="talk_broll">×</button></div>
+        <div class="fld" style="margin:4px 0 10px"><label>Слів у титрі (субтитри під склейки) <span class="val" id="swval"></span></label>
+          <input type="range" id="subswords" min="1" max="6" step="1">
+          <div class="scale"><span>по слову</span><span>2–4</span><span>рядок</span></div></div>
         <div class="sw" data-k="talk_bleep"><div class="lb">Запікувати мат<small>Лайка звучить як «пі-ік», у субтитрах — «б###». TikTok менше ріже охоплення</small></div><div class="tog"></div></div>
         <div class="sw" data-k="talk_punch"><div class="lb">Наближення на склейках<small>Середній ↔ крупний план, щоб сховати стрибок, коли ріжеться один кадр</small></div><div class="tog"></div></div>
         <div class="sw" data-k="subtitles"><div class="lb">Субтитри<small>Розпізнана мова — стилем з вкладки «Текст»</small></div><div class="tog"></div></div>
@@ -513,6 +527,8 @@
   <div class="mytlhead"><div><div class="h1" style="font-size:20px;margin:0">Ефекти на мій таймлайн</div>
     <div class="sub2" id="mytls">Шукаю відкритий таймлайн…</div></div><button class="btn" onclick="SV.myTimeline(false)">Закрити</button></div>
   <div class="adjtip">Хочеш, щоб ефекти були одним шаром над усім відео? Перетягни в DaVinci <b>Effects → Toolbox → Effects → Adjustment Clip</b> на верхню доріжку над усім таймлайном — Svit накладе ефекти саме на нього, а кліпи під ним не зачепить.</div>
+  <div class="row mytlretext"><button class="btn primary" id="mytlsubs" onclick="SV.subsHere(this)">Субтитри під мої склейки · $0</button>
+    <span class="sanote">Перерізав розмову сам? Svit поставить короткі титри рівно під те, що зараз звучить на таймлайні, без «е-е». Без Claude і без нового розпізнавання.</span></div>
   <div class="row mytlretext"><button class="btn primary" id="mytlretext" onclick="SV.retextHere(this)">Оновити текст на цьому таймлайні · $0</button>
     <span class="sanote">Слова пісні й субтитри — заново, з поточним стилем і висотою. Без нового монтажу й без Claude; працює і для монтажів, зроблених до оновлення програми.</span></div>
   <div id="mytlhold"></div>
@@ -602,7 +618,7 @@ const STEPS = [["listen","Слухаю слова"],["sound","Шукаю най�
 const DEFAULT_ST = {prompt:"",source_mode:"selected",num:"",len:0,format:"9:16",layout:"one",subtitles:true,
       auto_render:false,transcribe:true,frames:true,language:"",whisper_model:"medium",model:"claude-sonnet-5-5",
       fps:"30",pace:"normal",zoom_crop:true,zoom_dynamic:true,zoom_strength:35,adv_open:false,adv_tab:"frame",
-      music_on:false,music:null,fx_on:true,fx_allowed:["shake","flash","blur_in","glow"],fx_strength:50,abstract:25,look:"none",look_strength:60,tr_on:true,tr_allowed:["zoom","whip","dip","glitch"],ov_blur:false,ov_blur_strength:30,ov_hal:false,ov_hal_strength:40,tr_speed:60,auto_tone:true,auto_tone_strength:70,lyrics:"",lyrics_upper:false,text_mode:"svit",text_style:{font:"",size:50,color:"#FFFFFF",outline:0,shadow:40,glow:0,halation:0,pos:"bottom",anim:"fade",anim_strength:50,anim_smooth:50,rap:0,accent:"#E0352B",text_fx:"none",text_fx_k:60},dur_mode:"auto",dur_custom:20,song_sync:true,beta_updates:false,cinematic:false,cinematic_level:60,take_sync:true,match_exposure:false,adjust_fx:false,story_on:false,story_arc:"auto",story_idea:"",story_weight:70,story_whole:true,story_voice:true,music_more:[],music_multi:false,music_all:true,music_detect:true,res:"hd",upscale:false,denoise:"",music_vol:80,font_filter:"all",cut_bad:true,think_deep:false,lyrics_half:true,lyrics_punch:true,text_dyn_color:false,talk_mode:false,talk_tight:true,talk_hook:true,talk_punch:true,talk_condense:30,talk_accent:true,talk_pace:30,talk_emoji:false,talk_bleep:false,agent:"",talk_align:true,talk_smooth:true,hook_detect:true,hook_text:false,hook_variants:0,insights_on:true};
+      music_on:false,music:null,fx_on:true,fx_allowed:["shake","flash","blur_in","glow"],fx_strength:50,abstract:25,look:"none",look_strength:60,tr_on:true,tr_allowed:["zoom","whip","dip","glitch"],ov_blur:false,ov_blur_strength:30,ov_hal:false,ov_hal_strength:40,tr_speed:60,auto_tone:true,auto_tone_strength:70,lyrics:"",lyrics_upper:false,text_mode:"svit",text_style:{font:"",size:50,color:"#FFFFFF",outline:0,shadow:40,glow:0,halation:0,pos:"bottom",anim:"fade",anim_strength:50,anim_smooth:50,rap:0,accent:"#E0352B",text_fx:"none",text_fx_k:60},dur_mode:"auto",dur_custom:20,song_sync:true,beta_updates:false,cinematic:false,cinematic_level:60,take_sync:true,match_exposure:false,adjust_fx:false,story_on:false,story_arc:"auto",story_idea:"",story_weight:70,story_whole:true,story_voice:true,music_more:[],music_multi:false,music_all:true,music_detect:true,res:"hd",upscale:false,denoise:"",music_vol:80,font_filter:"all",cut_bad:true,think_deep:false,lyrics_half:true,lyrics_punch:true,text_dyn_color:false,talk_mode:false,talk_tight:true,talk_hook:true,talk_punch:true,talk_condense:30,talk_accent:true,talk_pace:30,talk_emoji:false,talk_bleep:false,agent:"",talk_align:true,talk_smooth:true,hook_detect:true,hook_text:false,hook_variants:0,insights_on:true,talk_bed_vol:35,subs_words:3,color_group:true,color_cuts:false,talk_mic:"",talk_bed:"",talk_broll:""};
 // «Скинути налаштування»: усе додаткове вимкнено, щоб нічого не витратити випадково.
 // Лишаються тільки кадри для Claude (без них він монтує наосліп) і кадрування під формат (безкоштовне).
 const OFF_ST = {subtitles:false,transcribe:false,fx_on:false,fx_allowed:[],tr_on:false,tr_allowed:[],zoom_dynamic:false,
@@ -732,6 +748,7 @@ const SV = {
         this.toast("Розмова: увімкнено слова, дублі, кадри й субтитри"+(this.st.music_on?". Музику краще вимкнути":"")) }
       if(v==="vlog"||v==="trend") this.st.transcribe=true;
       this.paint(); this.save() });
+    this.pickInit();
     $$("#hookv button").forEach(b=>b.onclick=()=>{ this.st.hook_variants=+b.dataset.v; this.paint(); this.save() });
     $("#hookt button").onclick=()=>{ this.st.hook_text=!this.st.hook_text; this.paint(); this.save() };
     $$("#dur button").forEach(b=>b.onclick=()=>{ this.st.dur_mode=b.dataset.v; if(b.dataset.v==="custom"&&!this.st.dur_custom) this.st.dur_custom=20;
@@ -804,6 +821,7 @@ const SV = {
   },
   paint(){
     const s=this.st;
+    this.pickPaint();
     $$("#dur button").forEach(b=>b.classList.toggle("on",b.dataset.v===(s.dur_mode||"auto")));
     $$("#hookv button").forEach(b=>b.classList.toggle("on",+b.dataset.v===(+s.hook_variants||0)));
     $("#hookt button").classList.toggle("on",!!s.hook_text);
@@ -897,7 +915,7 @@ const SV = {
     $$("#rpal b").forEach(b=>{ b.classList.toggle("on",(t.color||"#FFFFFF").toUpperCase()===String(b.dataset.c||"").toUpperCase());
       b.onclick=()=>{ this.ts().color=b.dataset.c; this.paint(); this.save(); this.textBoxInit() } });
     const sel=$("#rfont");
-    if(!this.fontsLoaded && !this._rfLoading){ this._rfLoading=true; this.loadFonts().then(()=>{ this._rfLoading=false; this.textBoxInit() }) }
+    if(!this.fontsLoaded && !this._rfLoading && !this._rfTried){ this._rfLoading=true; this._rfTried=true; this.loadFonts().then(()=>{ this._rfLoading=false; if(this.fontsLoaded) this.textBoxInit() }) }
     if($("#tfont")) sel.innerHTML=$("#tfont").innerHTML; sel.value=t.font||"";
     sel.onchange=()=>{ this.ts().font=sel.value; this.paint(); this.save() };
     const sz=$("#rsize"); sz.value=t.size==null?50:t.size; $("#rsizev").textContent=sz.value;
@@ -1104,6 +1122,23 @@ const SV = {
   droppedStart(n){ this.st.source_mode="dropped"; this.paint(); $("#matbig").textContent="Додаю…"; $("#matsub").textContent=n+" "+plural(n,"файл","файли","файлів")+" — шукаю в Media Pool"; },
   dropped(list){ this.sources.dropped=list; this.st.source_mode="dropped"; this.paint(); this.renderSources(); this.save();
     this.toast(list.length ? "Додано: "+list.length+" "+plural(list.length,"кліп","кліпи","кліпів") : "Не вдалося додати кліпи") },
+  async subsHere(b){ if(b.disabled) return; b.disabled=true; const old=b.textContent; b.textContent="Ставлю субтитри…";
+    try{ this.save(); await new Promise(z=>setTimeout(z,300)); const r=await this.api("subs_here", this.st);
+      this.toast((!r||r.error) ? ((r&&r.error)||"Не вдалося") : ("Субтитри під склейки: "+r.placed+" титрів на «"+r.timeline+"»")) }
+    finally{ b.disabled=false; b.textContent=old } },
+  pickInit(){
+    $$("[data-pick]").forEach(b=>b.onclick=async()=>{ const r=await this.api("pick_path", b.dataset.kind);
+      if(r&&r.path){ this.st[b.dataset.pick]=r.path; this.paint(); this.save() } });
+    $$("[data-clear]").forEach(b=>b.onclick=()=>{ this.st[b.dataset.clear]=""; this.paint(); this.save() });
+    $("#tbedvol").addEventListener("input",e=>{ this.st.talk_bed_vol=+e.target.value; this.paint() });
+    $("#tbedvol").addEventListener("change",()=>this.save());
+    $("#subswords").addEventListener("input",e=>{ this.st.subs_words=+e.target.value; this.paint() });
+    $("#subswords").addEventListener("change",()=>this.save()) },
+  pickPaint(){
+    for(const k of ["talk_mic","talk_bed","talk_broll"]){ const v=this.st[k]||""; const el=$("#pk_"+k);
+      if(el){ el.textContent=v? v.split(/[\\/]/).pop() : "—"; el.title=v } }
+    if($("#tbedvol")){ $("#tbedvol").value=this.st.talk_bed_vol??35; $("#tbvval").textContent=(this.st.talk_bed_vol??35)+"%" }
+    if($("#subswords")){ $("#subswords").value=this.st.subs_words??3; $("#swval").textContent=this.st.subs_words??3 } },
   async retextHere(b){ if(b.disabled) return; b.disabled=true; const old=b.textContent; b.textContent="Оновлюю…";
     try{ this.save(); await new Promise(z=>setTimeout(z,400)); const r=await this.api("retext", this.st);
       this.toast((!r||r.error) ? ((r&&r.error)||"Не вдалося оновити текст") : ("Текст оновлено: рядків "+r.found+" · таймлайнів "+r.timelines)) }
@@ -1628,6 +1663,9 @@ const SV = {
     this._helpBusy=false; $("#helpgo").disabled=false;
     if(!r){ this.helpAdd("assistant","Помічник зараз не відповідає. Спробуй ще раз — або надішли журнал розробнику.",true); return }
     if(r.changes&&Object.keys(r.changes).length) await this.applyChanges(r.changes);
+    if(r.action==="subs_here"){ const w=this.helpAdd("sys","Ставлю субтитри під склейки…"); this.save();
+      await new Promise(z=>setTimeout(z,300)); const x=await this.api("subs_here", this.st); w.remove();
+      r.text=(!x||x.error) ? ("Не вийшло: "+((x&&x.error)||"немає відповіді")) : ("Готово: "+x.placed+" титрів під склейки на «"+x.timeline+"». Без Claude, $0."); }
     if(r.action==="retext"){ const w=this.helpAdd("sys","Ставлю текст на таймлайн…"); this.save();
       await new Promise(z=>setTimeout(z,400));
       const x=await this.api("retext", this.st); w.remove();

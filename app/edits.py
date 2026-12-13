@@ -14,14 +14,21 @@ import svlog
 STORE = engine.HOME / "edits.json"
 
 
+VER = 2          # 1.7.72 рахував позицію в джерелі неправильно — його висновки викидаємо
+
+
 def load():
     try:
-        return json.loads(STORE.read_text(encoding="utf-8"))
+        d = json.loads(STORE.read_text(encoding="utf-8"))
+        if d.get("v") != VER:
+            return {"timelines": {}, "rules": "", "updated": 0, "v": VER}
+        return d
     except Exception:       # noqa: BLE001
-        return {"timelines": {}, "rules": "", "updated": 0}
+        return {"timelines": {}, "rules": "", "updated": 0, "v": VER}
 
 
 def save(d):
+    d["v"] = VER
     STORE.parent.mkdir(parents=True, exist_ok=True)
     tmp = STORE.with_suffix(".tmp")
     tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -70,34 +77,50 @@ def compare(build, dump):
     plan = _plan_segments(build)
     if not plan or not dump:
         return None
-    items = []
-    for tname, d in dump.items():
-        fps = float(d.get("fps") or 25)
-        for nm, a, b, lo, sfps in d.get("video") or []:
-            if lo is None:
+    def collect(scale):
+        out = []
+        for tname, d in dump.items():
+            fps = float(d.get("fps") or 25)
+            for nm, a, b, lo, sfps in d.get("video") or []:
+                if lo is None:
+                    continue
+                # DaVinci віддає LeftOffset у кадрах таймлайну (журнал 12.12: Sony 23.976 у таймлайні 25 — з поділом
+                # на частоту джерела позиція «пливла» на 4%, і майже всі шматки виглядали видаленими й доданими).
+                # Пробуємо обидва прочитання й беремо те, з яким план збігається краще.
+                s0 = lo / float(fps if scale == "tl" else (sfps or fps))
+                out.append({"tl": tname, "name": nm, "a": s0, "b": s0 + (b - a) / fps, "t0": a / fps,
+                            "dur": (b - a) / fps})
+        return out
+
+    def match(items):
+        used, matched, cursor = set(), {}, {}
+        for j, sg in enumerate(plan["segs"]):
+            cands = []
+            for i, it in enumerate(items):
+                if i in used or it["name"] != sg["name"]:
+                    continue
+                ov = min(it["b"], sg["b"]) - max(it["a"], sg["a"])
+                if ov > 0.3 * (sg["b"] - sg["a"]):
+                    cands.append((it["tl"], it["t0"], -ov, i))
+            if not cands:
                 continue
-            s0 = lo / float(sfps or fps)
-            items.append({"tl": tname, "name": nm, "a": s0, "b": s0 + (b - a) / fps, "t0": a / fps, "dur": (b - a) / fps})
+            # той самий момент джерела може стояти в плані двічі — беремо найближчий наступний по таймлайну
+            after = [c for c in cands if c[1] >= cursor.get(c[0], -1e9) - 0.05]
+            c = min(after or cands, key=lambda c: (c[1], c[2]))
+            used.add(c[3])
+            matched[j] = c[3]
+            cursor[c[0]] = c[1]
+        return used, matched
+
+    best = None
+    for scale in ("tl", "src"):
+        items_ = collect(scale)
+        used_, matched_ = match(items_)
+        if best is None or len(matched_) > len(best[2]):
+            best = (items_, used_, matched_)
+    items, used, matched = best
     if not items:
         return None
-    used, matched = set(), {}
-    cursor = {}
-    for j, sg in enumerate(plan["segs"]):
-        cands = []
-        for i, it in enumerate(items):
-            if i in used or it["name"] != sg["name"]:
-                continue
-            ov = min(it["b"], sg["b"]) - max(it["a"], sg["a"])
-            if ov > 0.3 * (sg["b"] - sg["a"]):
-                cands.append((it["tl"], it["t0"], -ov, i))
-        if not cands:
-            continue
-        # той самий момент джерела може стояти в плані двічі — беремо найближчий наступний по таймлайну
-        after = [c for c in cands if c[1] >= cursor.get(c[0], -1e9) - 0.05]
-        c = min(after or cands, key=lambda c: (c[1], c[2]))
-        used.add(c[3])
-        matched[j] = c[3]
-        cursor[c[0]] = c[1]
     if len(matched) < 0.3 * max(1, len(plan["segs"])):
         return None                                     # таймлайн перебудовано повністю — не порівнюємо
     deleted = [plan["segs"][j] for j in range(len(plan["segs"])) if j not in matched]
@@ -106,6 +129,11 @@ def compare(build, dump):
         sg, it = plan["segs"][j], items[i]
         trims.append((it["a"] - sg["a"], (it["b"] - sg["b"]), (it["dur"]) - (sg["b"] - sg["a"]), sg))
     added = [it for i, it in enumerate(items) if i not in used]
+    gone_names = {d["name"] for d in deleted}
+    twin = [a_ for a_ in added if a_["name"] in gone_names]
+    if len(twin) >= 3 and len(twin) >= 0.5 * len(added) and len(deleted) >= 0.1 * len(plan["segs"]):
+        # «видалив шматок з C3116 і додав шматок з C3116» масово — майже напевно не впізнали, а не правки
+        return {"unsure": True, "plan_n": len(plan["segs"]), "kept": len(matched), "deleted": deleted, "added": added}
     order = [plan["segs"][j]["v"] * 1000 + plan["segs"][j]["k"] for j, i in sorted(matched.items(), key=lambda x: (items[x[1]]["tl"], items[x[1]]["t0"]))]
     inv = sum(1 for x, y in zip(order, order[1:]) if y < x)
     # тексти
@@ -127,9 +155,10 @@ def compare(build, dump):
 
 def summarize(facts):
     """Кілька монтажів → правила для Claude (і рядок у журнал)."""
-    facts = [f for f in facts if f]
+    unsure = [f for f in facts if f and f.get("unsure")]
+    facts = [f for f in facts if f and not f.get("unsure")]
     if not facts:
-        return "", ""
+        return "", ("не впізнав %d монтаж(і) — висновків не роблю" % len(unsure)) if unsure else ""
     P = sum(f["plan_n"] for f in facts)
     dels = [d for f in facts for d in f["deleted"]]
     trims = [t for f in facts for t in f["trims"]]
@@ -237,6 +266,8 @@ def learn(bridge, builds, log=svlog.log):
                 "when": time.time(), "plan_n": f["plan_n"], "deleted": len(f["deleted"]), "added": len(f["added"])}
             facts.append(f)
     rules, line = summarize(facts)
+    if not rules and d.get("rules") and not any(f and not f.get("unsure") for f in facts):
+        pass                                             # старі правила лишаються, нових фактів немає
     if line:
         log("Мої правки (як автор редагував монтажі Svit): " + line)
         if rules:

@@ -18,7 +18,7 @@ python3 tools/emu/run.py --log <розпакований журнал> --video <
 ## Монтаж під трек (ліпсінк, слова пісні, кілька роликів)
 
 ```
-python3 tools/emu/music.py --log <розпакований журнал> [--seed N] [--fps 29.97] [--model round]
+python3 tools/emu/music_emu.py --log <розпакований журнал> [--seed N] [--fps 29.97] [--model round]
 ```
 
 Бере з журналу джерела, зсуви ліпсінку й таймінги рядків, генерує план у форматі Claude і проганяє справжні

@@ -208,7 +208,12 @@ class TimelineItem:
         return self.dur
 
     def GetLeftOffset(self, *a):
-        return self.sf
+        # як справжній DaVinci (журнал 12.12): у кадрах таймлайну, а не джерела
+        try:
+            sfps = float(self.mpi.info.get("fps") or self.tl.fps())
+            return int(round(self.sf * self.tl.fps() / sfps))
+        except Exception:
+            return self.sf
 
     def GetName(self):
         return self.mpi.GetName()
@@ -330,6 +335,13 @@ class Timeline:
 
     def GetTrackName(self, kind, i):
         return self.track_names.get((kind, i), "%s %d" % (kind[0].upper(), i))
+
+    def DeleteClips(self, items, ripple=False):
+        ids = {id(x) for x in items}
+        for kind in self.tracks:
+            for tr in self.tracks[kind]:
+                tr[:] = [x for x in tr if id(x) not in ids]
+        return True
 
     def GetItemListInTrack(self, kind, i):
         tr = self.tracks.get(kind, [])

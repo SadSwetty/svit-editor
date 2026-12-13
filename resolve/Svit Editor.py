@@ -7,6 +7,7 @@ Svit Editor — запуск з DaVinci Resolve (Workspace → Scripts → Svit 
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -63,7 +64,7 @@ try:
     BRIDGE_VERSION = (HOME / "VERSION").read_text().strip()
 except Exception:
     BRIDGE_VERSION = "?"
-BRIDGE_REV = 49      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
+BRIDGE_REV = 50      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
 SCRIPT_PATH = SCRIPTS_DIR / "Svit Editor.py"
 LOG_PATH = LOG_DIR / ("davinci_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
 SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "4:3": (1440, 1080),
@@ -329,10 +330,23 @@ class Watch:
                 lines = self.diff(self.prev, d)
                 txt = [ln for ln in lines if "«Text+" in ln or "«svit_line" in ln]
                 main = [ln for ln in lines if ln not in txt]
-                for ln in main[:80]:
-                    L("DaVinci · " + ln)
-                if len(main) > 80:
-                    L("DaVinci · … ще %d змін кліпів" % (len(main) - 80))
+                by_tr = {}
+                for ln in main:
+                    m = re.match(r"доріжка (\S+?):", ln)
+                    by_tr.setdefault(m.group(1) if m else "", []).append(ln)
+                for tr, lns in sorted(by_tr.items(), key=lambda kv: (not kv[0].startswith("V"), kv[0])):
+                    # V1 (монтаж) — найважливіше: підсумок по доріжці + перші рядки, щоб склейки не губились
+                    lim = 40 if tr.startswith("V") else 12
+                    if len(lns) > lim:
+                        kinds = {}
+                        for ln in lns:
+                            k = ln.split(":", 1)[1].split("«")[0].strip()
+                            kinds[k] = kinds.get(k, 0) + 1
+                        L("DaVinci · доріжка %s: %s" % (tr, ", ".join("%s %d" % kv for kv in kinds.items())))
+                    for ln in lns[:lim]:
+                        L("DaVinci · " + ln)
+                    if len(lns) > lim:
+                        L("DaVinci · доріжка %s: … ще %d" % (tr, len(lns) - lim))
                 if txt:
                     kinds = {}
                     for ln in txt:
@@ -2322,7 +2336,199 @@ def append_video(mp, tl, video, by_id, size, sess=None, at=None, fx_strength=0.5
     if adj_on:
         STYLE["grain"] = grain_saved
         place_adjust(sess, mp, tl, start, end_frame, video.get("look"), look_strength, ov_all, fx_strength, speed, stats)
+    if video.get("broll") and sess is not None:
+        place_broll(sess, mp, tl, video["broll"], start, size)
+    if COLOR.get("cuts"):
+        place_adjust_cuts(mp, tl, vi)
+    if COLOR.get("group"):
+        color_group(sess, vi, COLOR["group"])
     return start, end_frame
+
+
+COLOR = {"cuts": False, "group": "", "tpl": None, "track": {}, "groups": {}}
+
+
+def color_group(sess, items, name):
+    """Усі кліпи монтажу — в одну кольорову групу: на сторінці Color «Group Post-Clip» фарбує весь ролик разом,
+    а кожен план — як завжди окремо (замість ручного Adjustment Clip на кожній склейці)."""
+    try:
+        project = sess.project
+        g = COLOR["groups"].get(name)
+        if g is None:
+            for x in project.GetColorGroupsList() or []:
+                if x.GetName() == name:
+                    g = x
+            g = g or project.AddColorGroup(name)
+            COLOR["groups"][name] = g
+        if not g:
+            return False
+        n = sum(1 for ti in items if ti.AssignToColorGroup(g))
+        L("  Кольорова група «%s»: +%d кліпів" % (name, n))
+        return True
+    except Exception as e:
+        L("  Кольорова група: %s" % e)
+        return False
+
+
+def place_adjust_cuts(mp, tl, items):
+    """Adjustment Clip над кожним планом окремо (як автор різав вручну 12.12) — фарбувати план за планом."""
+    tpl = COLOR.get("tpl")
+    if tpl is None:
+        return 0
+    key = tl.GetName()
+    track = COLOR["track"].get(key)
+    if not track:
+        tl.AddTrack("video")
+        track = tl.GetTrackCount("video")
+        try:
+            tl.SetTrackName("video", track, "Svit Color")
+        except Exception:
+            pass
+        COLOR["track"][key] = track
+    n = 0
+    for ti in items:
+        try:
+            a, b = int(ti.GetStart()), int(ti.GetEnd())
+        except Exception:
+            continue
+        pos, guard = a, 0
+        while pos < b and guard < 20:          # Adjustment Clip у Media Pool коротший за план — встик
+            guard += 1
+            res = mp.AppendToTimeline([{"mediaPoolItem": tpl, "startFrame": 0, "endFrame": b - pos - 1,
+                                        "trackIndex": track, "recordFrame": pos}]) or []
+            if not res:
+                break
+            d = int(res[0].GetDuration() or 0)
+            if d <= 0:
+                break
+            pos += d
+            n += 1
+    return n
+
+
+def place_broll(sess, mp, tl, items, start, size):
+    """Перебивки поверх розмови (відео без звуку / фото) на доріжці «Svit B-roll», на весь кадр."""
+    fps = timeline_fps(tl)
+    track = None
+    for idx in range(2, (tl.GetTrackCount("video") or 1) + 1):
+        try:
+            if tl.GetTrackName("video", idx) == "Svit B-roll":
+                track = idx
+        except Exception:
+            pass
+    if not track:
+        tl.AddTrack("video")
+        track = tl.GetTrackCount("video")
+        try:
+            tl.SetTrackName("video", track, "Svit B-roll")
+        except Exception:
+            pass
+    placed = 0
+    for it in items:
+        try:
+            p = it["path"]
+            mpi = find_or_import(sess, p)
+            if mpi is None:
+                L("  Перебивка «%s»: не імпортувалась" % os.path.basename(p))
+                continue
+            n = max(1, int(round(float(it["dur"]) * fps)))
+            info = {"mediaPoolItem": mpi, "trackIndex": track, "recordFrame": int(start + round(float(it["at"]) * fps)),
+                    "mediaType": 1}
+            if it.get("kind") == "video":
+                sfps = float(str(mpi.GetClipProperty("FPS") or fps).split()[0] or fps)
+                sf = int(round(float(it.get("from") or 0) * sfps))
+                info.update(startFrame=sf, endFrame=sf + int(round(n * sfps / fps)) - 1)
+            else:
+                info.update(startFrame=0, endFrame=n - 1)
+            res = mp.AppendToTimeline([info]) or []
+            vi = [t for t in res if is_video(t)] or res
+            for t in res:
+                if not is_video(t):
+                    try:
+                        tl.DeleteClips([t], False)
+                    except Exception:
+                        pass
+            if vi and size:
+                try:                      # на весь кадр: DaVinci вписує, а нам треба заповнити
+                    w, h = [int(x) for x in str(mpi.GetClipProperty("Resolution") or "0x0").split("x")[:2]]
+                    if w and h:
+                        W, H = size
+                        z = max(W / float(w), H / float(h)) / min(W / float(w), H / float(h))
+                        vi[0].SetProperty("ZoomX", round(z, 4))
+                        vi[0].SetProperty("ZoomY", round(z, 4))
+                except Exception:
+                    pass
+            placed += 1 if vi else 0
+        except Exception as e:
+            L("  Перебивка: %s" % e)
+    L("  Перебивки: поставлено %d з %d" % (placed, len(items)))
+    return placed
+
+
+def timeline_now(sess, data):
+    """Відкритий таймлайн як є: кліпи на аудіо- й відеодоріжках з позицією в джерелі (для субтитрів під склейки автора)."""
+    tl = sess.project.GetCurrentTimeline()
+    if not tl:
+        return {"ok": False, "error": "У DaVinci не відкрито жодного таймлайну."}
+    fps = timeline_fps(tl)
+    out = {"ok": True, "name": tl.GetName(), "fps": fps, "start": int(tl.GetStartFrame()), "audio": [], "video": []}
+    for kind in ("audio", "video"):
+        for idx in range(1, (tl.GetTrackCount(kind) or 0) + 1):
+            try:
+                tname = tl.GetTrackName(kind, idx) or ""
+                if kind == "video" and tname in ("Svit Text", "Svit B-roll", "Svit Color", "Svit Look"):
+                    continue
+                for ti in tl.GetItemListInTrack(kind, idx) or []:
+                    mpi = ti.GetMediaPoolItem()
+                    if not mpi:
+                        continue
+                    lo = ti.GetLeftOffset()
+                    path = ""
+                    try:
+                        path = mpi.GetClipProperty("File Path") or ""
+                    except Exception:
+                        pass
+                    out[kind].append([idx, ti.GetName() or "", path, int(ti.GetStart()), int(ti.GetEnd()),
+                                      int(lo) if lo is not None else None])
+            except Exception as e:
+                L("timeline_now: %s" % e)
+    return out
+
+
+def text_here(sess, data):
+    """Субтитри на відкритий таймлайн: прибрати старі «Svit Text» і доріжку субтитрів, поставити нові."""
+    project = sess.project
+    mp = project.GetMediaPool()
+    tl = project.GetCurrentTimeline()
+    if not tl:
+        return {"ok": False, "error": "У DaVinci не відкрито жодного таймлайну."}
+    TEXT_STATE["note"] = ""
+    removed, keep = 0, []
+    for idx in range((tl.GetTrackCount("video") or 1), 1, -1):
+        try:
+            if tl.GetTrackName("video", idx) != "Svit Text":
+                continue
+            its = tl.GetItemListInTrack("video", idx) or []
+            if its:
+                tl.DeleteClips(its, False)
+                removed += len(its)
+            keep.append(idx)
+        except Exception:
+            pass
+    if data.get("clear_subs", True):
+        try:
+            for idx in range(1, (tl.GetTrackCount("subtitle") or 0) + 1):
+                its = tl.GetItemListInTrack("subtitle", idx) or []
+                if its:
+                    tl.DeleteClips(its, False)
+                    removed += len(its)
+        except Exception:
+            pass
+    items = data.get("items") or []
+    tpl = find_title_template(mp, verbose=False) if items and "tp" in items[0] else None
+    place_text(sess, mp, tl, items, data.get("anim"), tpl, sorted(keep) or None)
+    L("Субтитри під склейки: прибрано %d, поставлено %d на «%s»" % (removed, len(items), tl.GetName()))
+    return {"ok": True, "removed": removed, "placed": len(items), "timeline": tl.GetName(), "text_note": TEXT_STATE["note"]}
 
 
 def add_subs(mp, srt, tl=None):
@@ -3319,12 +3525,15 @@ def place_text(sess, mp, tl, items, anim, tpl=None, track=None):
             mp.SetCurrentFolder(root)
         except Exception:
             pass
-    tl.AddTrack("video")
-    track = tl.GetTrackCount("video")
-    try:
-        tl.SetTrackName("video", track, "Svit Text")
-    except Exception:
-        pass
+    if isinstance(track, (list, tuple)) and track:
+        track = int(track[0])            # «Оновити текст» / субтитри під склейки — на ту саму доріжку
+    elif not isinstance(track, int) or not track:
+        tl.AddTrack("video")
+        track = tl.GetTrackCount("video")
+        try:
+            tl.SetTrackName("video", track, "Svit Text")
+        except Exception:
+            pass
     fps = timeline_fps(tl)
     t0 = tl.GetStartFrame()
     ok, prev_end = 0, -1
@@ -4101,6 +4310,17 @@ def build(sess, data):
     mp = project.GetMediaPool()
     TPL[0] = None
     ADJ["tpl"], ADJ["tracks"] = None, {}
+    COLOR.update(cuts=False, group="", tpl=None, track={}, groups={})
+    if data.get("color_cuts"):
+        COLOR["tpl"] = find_adjust_template(mp)
+        COLOR["cuts"] = COLOR["tpl"] is not None
+        if not COLOR["cuts"]:
+            TEXT_STATE["note"] = (TEXT_STATE.get("note") or "") + (
+                "Adjustment Clip на кожну склейку: у Media Pool його немає. Перетягни Effects → Toolbox → Effects → "
+                "Adjustment Clip на будь-який таймлайн, а звідти — у Media Pool (один раз), і наступні монтажі "
+                "будуть з ним. Поки що всі кліпи — в одній кольоровій групі. ")
+    if data.get("color_group", True):
+        COLOR["group"] = ("Svit %s" % data.get("stamp", ""))[:40].strip()
     if data.get("adjust_fx"):
         ADJ["tpl"] = find_adjust_template(mp)
         if ADJ["tpl"] is None:
@@ -4345,6 +4565,10 @@ def main():
                         sess.respond(cid, timeline_info(sess))
                     elif cmd == "timeline_dump":
                         sess.respond(cid, timeline_dump(sess, data))
+                    elif cmd == "timeline_now":
+                        sess.respond(cid, timeline_now(sess, data))
+                    elif cmd == "text_here":
+                        sess.respond(cid, text_here(sess, data))
                 except Exception as e:
                     tb = traceback.format_exc()
                     L("ПОМИЛКА в команді %s:\n%s" % (cmd, tb))

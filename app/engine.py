@@ -579,10 +579,15 @@ class Transcriber:
         return segs, words
 
 
-def decode_audio_16k(path, check=lambda: None):
-    """Звук файлу як моно 16 кГц float32 — читаємо самі, щоб не залежати від версії PyAV у faster-whisper."""
+def decode_audio_16k(path, check=lambda: None, _raw=False):
+    """Звук файлу як моно 16 кГц float32 — читаємо самі, щоб не залежати від версії PyAV у faster-whisper.
+    Якщо до відео знайдено окремий мікрофон — звук мікрофона, вирівняний під відео (_raw=True — звук камери)."""
     import av
     import numpy as np
+    if not _raw:
+        import mic as _mic
+        if _mic.entry(path):
+            return _mic.audio(path, 16000)
     try:
         c = av.open(str(path))
     except Exception:
@@ -640,6 +645,11 @@ def load_mono16k(path, src=None):
     """Звук використаної частини файлу, моно 16 кГц float32."""
     import av
     import numpy as np
+    import mic as _mic
+    if _mic.entry(path):
+        a = _mic.audio(path, 16000)
+        w0 = src_off(src) if src else 0.0
+        return a[int(w0 * 16000):] if w0 else a
     try:
         c = av.open(str(path))
     except Exception:
@@ -1036,6 +1046,21 @@ def audio_energy(path, on_pct, check, duration):
     """Гучність по секундах, 0–9."""
     import av
     import numpy as np
+    import mic as _mic
+    import acache
+    if not _mic.entry(path):
+        hit = acache.get(path, "energy")
+        if isinstance(hit, list):
+            return hit
+    if _mic.entry(path):
+        y = _mic.audio(path, 8000)
+        levels = [20 * math.log10(float(np.sqrt(np.mean(y[i:i + 8000] ** 2))) + 1e-9)
+                  for i in range(0, len(y) - 7999, 8000)]
+        if not levels:
+            return []
+        lo = float(np.percentile(levels, 10))
+        span = max(float(np.percentile(levels, 98)) - lo, 1e-6)
+        return [int(max(0, min(9, round(9 * (v - lo) / span)))) for v in levels]
     try:
         c = av.open(str(path))
     except Exception:
@@ -1070,7 +1095,7 @@ def audio_energy(path, on_pct, check, duration):
     lo = float(np.percentile(levels, 10))
     hi = float(np.percentile(levels, 98))
     span = max(hi - lo, 1e-6)
-    return [int(max(0, min(9, round(9 * (v - lo) / span)))) for v in levels]
+    return acache.put(path, "energy", [int(max(0, min(9, round(9 * (v - lo) / span)))) for v in levels])
 
 
 def energy_text(levels):
@@ -1881,7 +1906,22 @@ TALK_RULES = """РОЗМОВНЕ ВІДЕО (головне правило ць�
   «в такому виді, в такому стані») — це стиль мови, а не повтор;
 - якщо роликів більше, ніж закінчених думок у матеріалі, — зроби менше роликів, а не повтори тих самих фраз;
 - жодних переходів, ефектів, «кліпового» нелінійного монтажу; кадрування — середній / крупний план на обличчі
-  (програма сама змінює крупність на склейках, щоб сховати стрибок)."""
+  (програма сама змінює крупність на склейках, щоб сховати стрибок);
+- шматок — це ЦІЛІ речення (зазвичай 3–25 с): починай з початку речення, закінчуй на його кінці. Запинки, «е-е» й
+  паузи всередині програма виріже сама — тож не дроби речення на дрібні шматки заради них;
+- довжина ролику — ЯК ПРОСИТЬ АВТОР (запит і «тривалість» вище важливіші за повноту): відбирай найсильніше, поки не
+  влізе. Якщо сенс справді не вміщується — зроби найближче до потрібної довжини і в "notes" чесно скажи, скільки
+  вийшло і чому (не віддавай мовчки 3 хвилини замість хвилини)."""
+
+TALK_BED_RULE = """МУЗИКА ПІД ГОЛОС: під розмову йде тиха музика. Для кожного ролику додай поле "music_drop": номер шматка
+(з 1, не перший), ПЕРЕД яким музику на ~1 с прибрати в тишу — перед найсильнішою, найемоційнішою фразою (так тиша
+підкреслить слова). Якщо такої фрази немає — не додавай поле."""
+
+BROLL_RULE = """ПЕРЕБИВКИ (B-roll): нижче — список файлів автора з коротким описом, що в них. Коли автор говорить про те, що
+є на перебивці (людина, місце, подія, альбом, фото), — постав її поверх його обличчя, поки він це каже. Для кожного
+ролику — поле "broll": [{"file": "назва файлу зі списку", "at": секунда ролику, "dur": 2–6, "from": секунда у файлі
+(для відео; для фото — 0)}]. Не більше однієї перебивки на 6–8 с, не на самому початку (зачіпка — обличчя), не
+перекривай найемоційніші фрази. Немає доречних — порожній список."""
 
 
 BAD_TAKES_RULES = """НЕВДАЛІ ДУБЛІ Й НЕЦІКАВЕ (увімкнено — прибирай суворо):
@@ -1970,6 +2010,10 @@ def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_video
     if s.get("talk_mode"):
         head += ["", TALK_RULES + ("" if s.get("talk_hook", True) else
                                    "\n- зачіпку з середини не став: ролик іде від початку думки.")]
+    if s.get("talk_mode") and s.get("talk_bed"):
+        head += ["", TALK_BED_RULE]
+    if job.get("broll"):
+        head += ["", BROLL_RULE]
         if s.get("subtitles") and s.get("talk_accent", True):
             head += ["АКЦЕНТИ: додай у JSON верхнього рівня поле \"talk_accents\": 3–8 ключових слів зі сказаного — "
                      "на яких тримається думка (нове, важливе, емоційне; не службові «і», «я», «так», «що»). Пиши "
@@ -2108,8 +2152,88 @@ def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_video
                                "(30–60% часу ролика), вайбові шматки — між ними, на паузах і інструменталі. Шматки "
                                "ліпсінку завжди ставлять у синхроні з піснею."
                                if any(sy.get("lip") for sy in job["sync"].values()) else "")})
+    if job.get("broll"):
+        content.append({"type": "text", "text": "ПЕРЕБИВКИ АВТОРА (файли для поля broll):"})
+        for b in job["broll"][:24]:
+            content.append({"type": "text", "text": "«%s» — %s" % (
+                b["name"], ("відео %.1f с" % b["dur"]) if b["kind"] == "video" else "фото")})
+            if b.get("thumb"):
+                content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                                            "data": b["thumb"]}})
     content.append({"type": "text", "text": "Склади план монтажу у форматі JSON."})
     return content
+
+
+BROLL_EXT_V = {".mp4", ".mov", ".m4v", ".mkv", ".mxf", ".avi", ".mts"}
+BROLL_EXT_I = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".tif", ".tiff", ".bmp"}
+
+
+def broll_files(folder, check=lambda: None, limit=24):
+    """Перебивки з папки: назва, тип, тривалість і маленький кадр для Claude (з середини відео)."""
+    import base64
+    import io
+    from PIL import Image
+    out = []
+    try:
+        files = sorted(p for p in Path(folder).iterdir() if p.is_file() and p.suffix.lower() in BROLL_EXT_V | BROLL_EXT_I)
+    except OSError:
+        return out
+    for p in files[:limit]:
+        check()
+        kind = "video" if p.suffix.lower() in BROLL_EXT_V else "image"
+        dur, img = 0.0, None
+        try:
+            if kind == "video":
+                import av
+                c = av.open(str(p))
+                try:
+                    st = c.streams.video[0]
+                    dur = float(c.duration or 0) / 1e6 or float(st.duration * st.time_base if st.duration else 0)
+                    c.seek(int(dur * 0.4 * 1e6))
+                    for fr in c.decode(st):
+                        img = fr.to_image()
+                        break
+                finally:
+                    c.close()
+            else:
+                img = Image.open(str(p))
+            thumb = None
+            if img is not None:
+                img = img.convert("RGB")
+                img.thumbnail((320, 320))
+                buf = io.BytesIO()
+                img.save(buf, "JPEG", quality=70)
+                thumb = base64.b64encode(buf.getvalue()).decode()
+            out.append({"name": p.name, "path": str(p), "kind": kind, "dur": round(dur, 2), "thumb": thumb})
+        except Exception as e:      # noqa: BLE001
+            _log(f"Перебивка «{p.name}»: {e!r}")
+    return out
+
+
+def broll_items(job, v):
+    """План Claude → перебивки для DaVinci: перевірені назви, межі ролику, не на першій секунді, не встик."""
+    files = {b["name"]: b for b in job.get("broll") or []}
+    out, last = [], -99.0
+    for x in sorted(v.get("broll") or [], key=lambda x: _f(x.get("at"), 0)):
+        if not isinstance(x, dict):
+            continue
+        b = files.get(str(x.get("file") or ""))
+        if not b:
+            continue
+        at = max(1.5, _f(x.get("at"), 0))
+        dur = max(1.0, min(6.0, _f(x.get("dur"), 3)))
+        if at >= v["duration"] - 0.5 or at < last + 2.0:
+            continue
+        dur = min(dur, v["duration"] - at)
+        fr = 0.0
+        if b["kind"] == "video":
+            fr = max(0.0, min(_f(x.get("from"), 0), max(0.0, b["dur"] - dur)))
+            if b["dur"] and b["dur"] < dur:
+                dur = b["dur"]
+        out.append({"path": b["path"], "kind": b["kind"], "at": round(at, 3), "dur": round(dur, 3), "from": round(fr, 3),
+                    "name": b["name"]})
+        last = at + dur
+    return out
 
 
 # ======================================================================= нарізка
@@ -2663,6 +2787,36 @@ def _climax_beat(mus):
     return max(range(len(sm)), key=lambda i: sm[i])
 
 
+def calm_long_cuts(plan, job):
+    """Повний кліп на пісню (від хвилини) з темпом тіктоку виходив рваним: 12.12 — 146 склейок на 2:48 (кожні
+    1,1 с), автор перемонтовував. Для довгих роликів найкоротші шматки зливаємо з попереднім (той самий план просто
+    триває довше — ритм лишається на ударах), поки середній шматок не стане природним для такої довжини."""
+    mi = job.get("music_info")
+    if not mi:
+        return 0
+    L = float(mi.get("length") or 0)
+    if L < 60:
+        return 0
+    pace = str(job.get("settings", {}).get("pace") or "normal")
+    want = {"fast": 1.9, "normal": 2.6, "slow": 3.4}.get(pace, 2.6)
+    beat = 60.0 / float(mi.get("bpm") or 120)
+    merged = 0
+    for v in plan.get("videos", []):
+        segs = v.get("segments")
+        if not isinstance(segs, list) or len(segs) < 4 or not all(isinstance(x, (list, tuple)) for x in segs):
+            continue
+        segs[:] = [list(x) for x in segs]
+        total = sum(max(1, int(_f(x[2], 1))) for x in segs) * beat
+        while len(segs) > 3 and total / len(segs) < want:
+            k = min(range(1, len(segs)), key=lambda i: (int(_f(segs[i][2], 1)), -i))
+            segs[k - 1][2] = int(_f(segs[k - 1][2], 1)) + int(_f(segs[k][2], 1))
+            del segs[k]
+            merged += 1
+    if merged:
+        _log("Темп для довгого кліпу (%.0f с): злив %d найкоротших шматків — у середньому ≥ %.1f с на план" % (L, merged, want))
+    return merged
+
+
 def enforce_hooks(plan, job):
     """Перший шматок ролика — найсильніший для першої секунди. Якщо Claude все ж поставив на старт слабкий кадр
     (пейзаж, маленька фігура), міняємо його: (1) на ліпсінк-дубль, де саме на початку шматка пісні герой великим
@@ -2942,7 +3096,9 @@ def voice_pieces(job, videos, out, xfade=0.04, sr=48000):
                 continue
             if src["path"] not in cache:
                 try:
-                    cache[src["path"]] = _m.decode_stereo(src["path"], 0, 1e9, sr)
+                    import mic as _mic
+                    cache[src["path"]] = (_mic.audio(src["path"], sr, stereo=True) if _mic.entry(src["path"])
+                                          else _m.decode_stereo(src["path"], 0, 1e9, sr))
                 except Exception as e:      # noqa: BLE001
                     _log(f"М'які склейки звуку: {e!r}")
                     cache[src["path"]] = None
@@ -3066,6 +3222,10 @@ def clean_plan(plan, job, data, prev_videos=None):
     except Exception as e:      # noqa: BLE001
         _log(f"Різні ролики: {e!r}")
     try:
+        calm_long_cuts(plan, job)
+    except Exception as e:      # noqa: BLE001
+        _log(f"Темп: {e!r}")
+    try:
         enforce_hooks(plan, job)
     except Exception as e:      # noqa: BLE001
         _log(f"Зачіпка: {e!r}")
@@ -3118,8 +3278,11 @@ def clean_plan(plan, job, data, prev_videos=None):
             videos.append({"title": title,
                            "caption": v.get("caption", ""), "hashtags": v.get("hashtags", []),
                            "why": v.get("why", ""), "segments": segs, "look": pick_look(v.get("look"), s, prev),
-                           "hook_text": str(v.get("hook_text") or "").strip()[:90],
+                           "hook_text": str(v.get("hook_text") or "").strip()[:90], "music_drop": v.get("music_drop"),
+                           "broll": v.get("broll") or [],  # перетворюється нижче, коли відома довжина
                            "duration": round(sum(x["end"] - x["start"] for x in segs), 2)})
+            if videos[-1]["broll"]:
+                videos[-1]["broll"] = broll_items(job, videos[-1])
             try:
                 sc = int(round(float(v.get("score"))))
                 videos[-1]["score"] = max(0, min(99, sc))
@@ -3783,7 +3946,8 @@ def punch_timing(timing, heard, accents=None, lyrics=""):
     def score(e):
         ws = e["text"].split()
         nws = [_norm_word(w) for w in ws]
-        if not 2 <= len(ws) <= 4 or e["end"] - e["start"] < 0.32 * len(ws):
+        # 2 слова («серед доміно») не дробимо: автор 12.12 сам склеював їх назад в один титр
+        if not 3 <= len(ws) <= 4 or e["end"] - e["start"] < 0.32 * len(ws):
             return 0, None
         hit = None
         for a in acc:
@@ -3823,13 +3987,21 @@ def punch_timing(timing, heard, accents=None, lyrics=""):
             hi = {max(range(len(ws)), key=lambda q: (durs[q], len(ws[q])))}
         starts = [max(e["start"], tt[0][0])] + [max(tt[q][0], e["start"]) for q in range(1, len(ws))]
         starts[0] = e["start"]                        # перше слово — з початку титру, без дірки перед ним
-        for q, w in enumerate(ws):
-            a = starts[q]
-            b = starts[q + 1] if q + 1 < len(ws) else e["end"]
+        # звичайні слова підряд лишаються разом («що упадуть | [навіки]»), окремо — лише сильне слово
+        groups = []
+        for q in range(len(ws)):
+            if groups and (q in hi) == (groups[-1][-1] in hi) and q not in hi:
+                groups[-1].append(q)
+            else:
+                groups.append([q])
+        for gi, g in enumerate(groups):
+            a = starts[g[0]]
+            b = starts[groups[gi + 1][0]] if gi + 1 < len(groups) else e["end"]
             if b - a < 0.12:
                 b = a + 0.12
-            out.append(dict(e, start=a, end=b, text=w, punch=True, accent=q in hi))
-        log.append("«%s» → %s%s" % (e["text"], " | ".join(("[%s]" % w) if q in hi else w for q, w in enumerate(ws)),
+            out.append(dict(e, start=a, end=b, text=" ".join(ws[q] for q in g), punch=True, accent=g[0] in hi))
+        log.append("«%s» → %s%s" % (e["text"], " | ".join(("[%s]" % ws[g[0]]) if g[0] in hi else " ".join(ws[q] for q in g)
+                                                         for g in groups),
                                     "" if heard_ok else " (час слів — за довжиною)"))
     _log("Сильні слова (%s): %s" % ("від Claude: " + ", ".join(" ".join(a) for a in acc) if acc else "кінці строф",
                                      "; ".join(log)))
@@ -4208,6 +4380,56 @@ class Job:
                                      f"(в інших не чути треку — вони підуть як звичайні кадри).")
         return out
 
+    def resolve_mic(self):
+        """Окремий мікрофон. Звук голосу може бути окремим файлом (поле «Звук з мікрофона» або трек, поставлений при
+        увімкненій «Розмові» — як «Спіч.mp3» 13.12). Шукаємо кожне відео на цьому записі; знайшли — монтаж розмови йде
+        за мікрофоном, а трек не вважається піснею. Не знайшли — це справді пісня/закадровий голос: як раніше."""
+        import mic as _mic
+        job = self.job
+        _mic.MAP.clear()
+        cand = job.get("mic_path") or job.get("mic_try")
+        if not cand:
+            return
+        self.report("prepare", 0.5, "Шукаю відео на записі мікрофона")
+        try:
+            rep = _mic.find(cand, job["sources"], self.check, _log)
+        except Cancelled:
+            raise
+        except Exception as e:      # noqa: BLE001
+            _log(f"Мікрофон: {e!r}")
+            rep = []
+        good = [r for r in rep if r[3]]
+        _log("Мікрофон «%s»: %s" % (Path(cand).name, "; ".join(
+            "%s → %s" % (n_, ("%.3f с (достовірність %.1f)" % (o_, c_)) if ok_ else "не знайдено")
+            for n_, o_, c_, ok_ in rep) or "—"))
+        if good:
+            job["mic"] = {"path": str(cand), "found": len(good), "of": len(rep),
+                          "map": {k: {"off": round(v["off"], 4), "dur": round(v["dur"], 3)} for k, v in _mic.MAP.items()}}
+            if job.get("mic_try"):          # трек виявився голосом — не пісня, не підкладка
+                job["music"] = None
+                job["music_info"] = None
+                job["settings"]["music_on"] = False
+                job["settings"]["lyrics"] = ""
+                if job.get("video_length_orig"):
+                    job["settings"]["video_length"] = job["video_length_orig"]
+            job["settings"]["talk_smooth"] = True        # звук на таймлайн — шматками з мікрофона
+            if len(good) < len(rep):
+                self.warnings.append("На записі мікрофона знайшов %d з %d відео — у решти звук з камери."
+                                     % (len(good), len(rep)))
+            return
+        if job.get("mic_try"):
+            # це не голос із цих відео — значить, справжній трек: монтаж під нього, як було до 1.7.74
+            orig = job.get("settings_orig") or {}
+            job["settings"]["talk_mode"] = False
+            for k in ("tr_on", "fx_on", "look", "cinematic", "abstract", "transcribe"):
+                if k in orig:
+                    job["settings"][k] = orig[k]
+            if str(orig.get("lyrics") or "").strip():
+                job["settings"]["transcribe"] = False
+            _log("Розмовне відео: вимкнено для цього монтажу — трек не є записом голосу з цих відео, монтую під нього")
+        else:
+            self.warnings.append("Не знайшов відео на записі мікрофона — звук узяв з камери.")
+
     def find_hooks(self, job, frames):
         """Детектор зачіпки: оцінка кожного знятого кадру для першої секунди ролика."""
         try:
@@ -4242,6 +4464,12 @@ class Job:
         _log(f"Глибина роздумів Claude: {set_effort(s)}")
         self.report("prepare", 0.5, "Готуюсь до аналізу")
         n = len(job["sources"])
+        self.resolve_mic()
+        s = self.s = job["settings"]
+        if s.get("talk_mode") and s.get("talk_broll") and Path(s["talk_broll"]).is_dir():
+            self.report("prepare", 0.5, "Дивлюсь перебивки")
+            job["broll"] = broll_files(s["talk_broll"], self.check)
+            _log("Перебивки: %d файлів у «%s»" % (len(job["broll"]), Path(s["talk_broll"]).name))
 
         tr = None
         if s.get("transcribe"):
@@ -4912,6 +5140,42 @@ def parse_json(text, need="videos"):
     return obj
 
 
+def talk_bed(job, videos, out, version):
+    """Музика під розмову (поле «Музика під голос»): тихо під словами, трохи голосніше в паузах, по колу, якщо
+    коротка, і тиша ~1 с перед найсильнішою фразою (Claude позначає шматок полем music_drop). Трек — на A2."""
+    s = job.get("settings", {})
+    bed = str(s.get("talk_bed") or "")
+    if not (s.get("talk_mode") and bed and Path(bed).exists()):
+        return
+    import music as _m
+    vol = float(s.get("talk_bed_vol", 35) or 35)
+    duck = -34.0 + 0.24 * vol             # 35 → −25.6 дБ під голосом; 100 → −10 дБ
+    for i, v in enumerate(videos, 1):
+        t, spans, starts = 0.0, [], []
+        for x in v["segments"]:
+            d = x["end"] - x["start"]
+            starts.append(t)
+            spans.append((t, t + d))
+            t += d
+        drops = []
+        k = v.get("music_drop")
+        try:
+            k = int(k)
+            if 2 <= k <= len(starts):
+                drops.append((max(0.0, starts[k - 1] - 0.9), starts[k - 1]))
+        except (TypeError, ValueError):
+            pass
+        try:
+            p = Path(out) / f"talkbed_v{version}_{i}.wav"
+            dur = _m.ducked_bed(bed, 0.0, t + 0.5, spans, p, bed_db=duck + 8, duck_db=duck, ramp=0.2,
+                                drops=drops, loop_to=t + 0.5)
+            v["music"] = {"path": str(p), "start": 0.0, "end": round(min(dur, t), 3), "track": 2}
+            _log("Музика під голос: ролик %d, %.1f с, під словами %.0f дБ%s" % (
+                i, min(dur, t), duck, (", тиша перед шматком %d" % k) if drops else ""))
+        except Exception as e:      # noqa: BLE001
+            _log(f"Музика під голос не вдалася: {e!r}")
+
+
 def duck_music(job, videos, out, version):
     """Сюжет з голосом під музику: трек іде на другу аудіодоріжку і притихає там, де говорять."""
     s = job.get("settings", {})
@@ -5030,6 +5294,7 @@ def finalize(job, data, text, out, version, plan=None):
     plan = plan if plan is not None else parse_json(text)
     videos = clean_plan(plan, job, data)
     duck_music(job, videos, out, version)
+    talk_bed(job, videos, out, version)
     build_soundtrack(job, videos, out, version)
     if not videos:
         raise RuntimeError("Claude не зміг скласти план: " + str(plan.get("notes", "")))
@@ -5383,6 +5648,7 @@ def revise(job_dir, edit_text, progress, cancel_event, rng=None):
         for x in videos:
             x["music"] = {k: mus[k] for k in ("path", "start", "end")}
         duck_music(job, videos, job_dir, version)
+        talk_bed(job, videos, job_dir, version)
     build_soundtrack(job, videos, job_dir, version)
     result = finalize_videos(job, data, videos, notes, job_dir, version)
     result.update({"cost": round(cost, 4), "month_total": month_total,

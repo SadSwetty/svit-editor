@@ -32,6 +32,10 @@ FAQ = """
   імпортуй файли в DaVinci.
 • Текст / субтитри без стилю, на окремій доріжці «Subtitle»: у Media Pool проєкту немає титру Text+. Перетягни
   Effects → Titles → Text+ у Media Pool. Без нього Svit малює текст картинками в тому ж стилі.
+• Окремий мікрофон: «Розмова» → «Звук з мікрофона» (або просто трек — Svit сам впізнає, що це голос). Музика під
+  голос, папка з перебивками, «Слів у титрі» — там само. «Мій таймлайн» → «Субтитри під мої склейки» ставить титри під
+  те, як людина сама перерізала розмову ($0).
+• Колір: «Кольорова група на монтаж» і «Adjustment Clip на кожну склейку» (потрібен Adjustment Clip у Media Pool).
 • Замінити / оновити текст без нового монтажу (у т.ч. після оновлення чи перезапуску програми): відкрий у DaVinci
   таймлайн монтажу → «Мій таймлайн» → «Оновити текст на цьому таймлайні» ($0). Або просто скажи помічнику
   «онови текст на цьому таймлайні» — він зробить сам (дія run_action retext).
@@ -177,6 +181,9 @@ RETEXT = re.compile(r"(онови|оновити|заміни|замінити|�
 def quick(q, settings):
     """Прості команди без Claude — безкоштовно. → (changes, відповідь) або None."""
     t = " " + q.lower().replace("ʼ", "'").strip() + " "
+    if len(t) < 110 and re.search(r"(субтитр|титр|текст).{0,40}(під|по) (мо[їя]|ці|цих|нов)\w* (склейк|нарізк|монтаж)|"
+                                  r"(склейк|нарізк).{0,30}(субтитр|титр)", t) and not re.search(r"\b(чому|навіщо)\b", t):
+        return {}, "Ставлю субтитри під склейки відкритого таймлайну — без Claude.", "subs_here"
     if len(t) < 110 and RETEXT.search(t) and not re.search(r"\b(чому|навіщо|скільки)\b", t):
         return {}, "Оновлюю текст на відкритому таймлайні — без нового монтажу і без Claude.", "retext"
     if len(t) > 90 or QWORDS.search(t) or OTHER.search(t):
@@ -398,8 +405,10 @@ def ask(history, question, settings=None, version="?", client=None):
     tool2 = {"name": "run_action",
              "description": "Виконати безкоштовну дію в програмі. retext — «Оновити текст»: заново поставити слова пісні / "
                             "субтитри з поточним стилем на таймлайн монтажу, відкритий зараз у DaVinci (без Claude, $0, "
-                            "працює і для монтажів, зроблених до перезапуску чи оновлення програми).",
-             "input_schema": {"type": "object", "properties": {"action": {"type": "string", "enum": ["retext"]}},
+                            "працює і для монтажів, зроблених до перезапуску чи оновлення програми). subs_here — «Субтитри під мої "
+                            "склейки»: людина сама перерізала розмову, і титри треба поставити під нові склейки відкритого "
+                            "таймлайну ($0).",
+             "input_schema": {"type": "object", "properties": {"action": {"type": "string", "enum": ["retext", "subs_here"]}},
                               "required": ["action"]}}
     try:
         r = client.messages.create(model=MODEL, max_tokens=900,
@@ -426,7 +435,7 @@ def ask(history, question, settings=None, version="?", client=None):
     for b in r.content:
         if getattr(b, "type", "") == "tool_use" and getattr(b, "name", "") == "run_action":
             a_ = (getattr(b, "input", None) or {}).get("action")
-            action = a_ if a_ in ("retext",) else action
+            action = a_ if a_ in ("retext", "subs_here") else action
     if action and not text:
         text = "Оновлюю текст на відкритому таймлайні."
     if changes and not text:

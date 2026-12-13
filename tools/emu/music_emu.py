@@ -8,7 +8,7 @@
 Перевіряє: довжину кожного ролика проти музики, кожну склейку проти сітки ударів, ліпсінк (момент джерела проти
 моменту пісні в КОЖНОМУ кадрі старту шматка), кожен титр проти свого рядка пісні й меж ролика, перший кадр.
 
-  python3 tools/emu/music.py --log <розпакований журнал> [--script <інший Svit Editor.py>] [--seed 1]
+  python3 tools/emu/music_emu.py --log <розпакований журнал> [--script <інший Svit Editor.py>] [--seed 1]
 """
 import argparse, json, random, re, sys, tempfile
 from pathlib import Path
