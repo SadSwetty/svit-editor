@@ -1479,6 +1479,33 @@ class Api:
     def open_logs_folder(self):
         svlog.open_folder()
 
+    def detect_kind(self, sources, track=""):
+        """Тип матеріалу для рядка «Розпізнав: …» — безкоштовно, без Claude."""
+        try:
+            import kind
+            srcs = [{"path": x.get("path"), "name": x.get("name"), "duration": x.get("duration"),
+                     "offset": x.get("offset", 0)} for x in (sources or []) if isinstance(x, dict)]
+            return kind.detect(srcs, track or None, log=svlog.log)
+        except Exception as e:      # noqa: BLE001
+            svlog.log("Тип матеріалу: %r" % (e,))
+            return None
+
+    def _apply_kind(self, st, sources):
+        """«Авто» — тип, який Svit розпізнав сам; інакше — вибраний. Під тип вмикається потрібне."""
+        import kind
+        k = st.get("kind") or "auto"
+        if k == "auto" and "kind" not in st and (st.get("talk_mode") or st.get("agent")):
+            k = "talk" if st.get("talk_mode") else st.get("agent")     # налаштування до 1.7.75
+        if k == "auto":
+            mu = st.get("music") or {}
+            tr = mu.get("path") if st.get("music_on") and mu.get("path") else None
+            r = kind.detect(sources, tr, log=svlog.log)
+            k = r["kind"]
+            svlog.log("Тип монтажу (Авто): %s — %s" % (r["label"], r["line"]))
+        else:
+            svlog.log("Тип монтажу (вручну): %s" % kind.KINDS.get(k, k))
+        return kind.apply(k, st)
+
     def make_job(self, st, sources):
         """Завдання для engine.Job з налаштувань вікна (окремо — щоб емулятор DaVinci збирав той самий монтаж)."""
         cfg = engine.load_cfg()
@@ -1497,7 +1524,7 @@ class Api:
                 "layout": layout, "layout_label": LAYOUT_LABELS[layout],
                 "subtitles": bool(st.get("subtitles")),
                 # сюжет за змістом мови потребує розпізнавання слів
-                "transcribe": bool(st.get("transcribe")) or bool(st.get("story_on")),
+                "transcribe": bool(st.get("transcribe")) or bool(st.get("story_on")) or bool(st.get("subtitles")),
                 "story_on": bool(st.get("story_on")),
                 "story_arc": st.get("story_arc") if st.get("story_arc") in ("auto", "hook", "chrono", "themes", "qa") else "auto",
                 "story_idea": str(st.get("story_idea") or "")[:2000],
@@ -1633,6 +1660,7 @@ class Api:
                                 "resolution": it.get("resolution", ""),
                                 # обрізаний кліп: беремо лише цю частину файлу
                                 "offset": float(it.get("offset") or 0), "trimmed": bool(it.get("trimmed"))})
+            st = self._apply_kind(st, sources)
             if (st.get("subtitles") or (st.get("music_on") and str(st.get("lyrics") or "").strip())) \
                     and st.get("text_mode", "svit") not in ("srt", "img"):
                 # у проєкті немає титру Text+ (новий проєкт) — малюємо текст картинками в тому ж стилі, а не

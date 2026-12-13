@@ -107,6 +107,7 @@ def main():
                         "trimmed": False})
     import ui
     api = ui.Api.__new__(ui.Api)
+    st = api._apply_kind(st, sources)       # «Тип»: Авто — як у вікні (налаштування до 1.7.75 — з talk_mode/agent)
     job = api.make_job(st, sources)
     if job.get("mic_path") or job.get("mic_try"):
         class _J:

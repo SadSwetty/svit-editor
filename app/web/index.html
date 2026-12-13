@@ -78,13 +78,15 @@
     <div class="card">
       <div class="ttl"><span class="num">1</span>Що змонтувати<span class="sp"></span>
         <button class="resetbtn aibtn" id="anbtn" onclick="SV.anOpen()" title="Кинь скріни статистики своїх відео з TikTok / Instagram — Svit знайде, що тримає глядача саме в тебе, і врахує це в наступних монтажах">↗ Аналіз</button>
+        <button class="resetbtn" id="tourbtn" onclick="SV.tour(0)" title="Покрокова інструкція: що де в програмі">?</button>
         <button class="resetbtn aibtn" id="aibtn" onclick="SV.helpOpen()" title="Запитай, як щось зробити в програмі, або чому монтаж вийшов не так — помічник бачить журнал і підкаже">✦ AI-помічник</button>
         <button class="resetbtn" id="resetbtn" onclick="SV.resetSettings()" title="Вимкнути все додаткове: ефекти, переходи, вінтаж, музику, субтитри, сюжет, «ретельніше думати», апскейл, шумодав — щоб нічого не витратити випадково. Текст завдання й вибрані відео лишаться. Натисни двічі.">↺ Скинути все</button>
         <i class="i" data-tip="Головне поле. Опиши своїми словами, що хочеш отримати: скільки відео, про що, які моменти брати, де робити зум, як кадрувати. Чим конкретніше — тим краще.">i</i></div>
-      <div class="durrow agentrow"><span class="durlbl">Агент</span>
-        <span class="seg dur" id="agent"><button data-v="">Звичайний</button><button data-v="talk">Розмова</button><button data-v="promo">Промо пісні</button><button data-v="concert">Концерт</button><button data-v="vlog">Влог</button><button data-v="trend">Тренд</button></span>
-        <i class="i" data-tip="Агент — монтажер зі своїм фахом. «Розмова» — інтерв'ю й говоряща голова (за змістом, без переходів). «Промо пісні» — зачіпка з найсильнішого рядка, склейки в біт, ролик, після якого хочеться послухати трек. «Концерт» — піки енергії, зал, дропи. «Влог» — історія дня по порядку, живий темп. «Тренд» — коротко, панчлайн у кінці, ролик закільцьований. «Звичайний» — без фаху, як раніше.">i</i>
-        <span class="durnote" id="agentnote"></span></div>
+      <div class="durrow kindrow" id="kindrow"><span class="durlbl">Тип</span>
+        <span class="kindnow" id="kindnow"><b id="kindlbl">Авто</b> <small id="kindwhy">виділи матеріал — Svit сам зрозуміє, що це</small></span>
+        <button class="linkbtn" id="kindchg" onclick="SV.kindPick()">змінити</button>
+        <span class="seg dur" id="kindseg"><button data-v="auto">Авто</button><button data-v="talk">Розмова</button><button data-v="promo">Ліпсінк / кліп</button><button data-v="concert">Концерт</button><button data-v="vlog">Влог</button><button data-v="trend">Тренд</button><button data-v="plain">Нарізка</button></span>
+        <i class="i" data-tip="Svit сам слухає матеріал (безкоштовно, кілька секунд): де говорять у камеру — розмова; де звучить твій трек — ліпсінк; гучна жива музика — концерт; мова впереміш з живими кадрами — влог. Під тип сам вмикає потрібне й ховає зайве в налаштуваннях. «Змінити» — якщо помилився. «Тренд» — коротко, панчлайн у кінці, закільцьовано: його Svit не вгадує, вибирай сам.">i</i></div>
       <div class="durrow hookrow"><span class="durlbl">Зачіпка</span>
         <span class="seg dur" id="hookv"><button data-v="0">1 версія</button><button data-v="2">2 варіанти</button><button data-v="3">3 варіанти</button></span>
         <span class="seg dur" id="hookt"><button data-v="1">Текст-зачіпка</button></span>
@@ -156,10 +158,10 @@
 
     <div class="card adv" id="adv">
       <div class="tabs" id="tabs">
-        <button data-t="frame">Кадр</button><button data-t="pace">Динаміка</button><button data-t="zoom">Зуми</button><button data-t="fx">Ефекти</button><button data-t="color">Колір</button><button data-t="text">Текст</button><button data-t="story">Сюжет</button><button data-t="talk">Розмова</button><button data-t="result">Результат</button><button data-t="analysis">Аналіз</button>
+        <button data-t="pic">Картинка</button><button data-t="fx">Ефекти</button><button data-t="sound">Звук</button><button data-t="text">Текст</button><button data-t="edit">Монтаж</button><button data-t="result">Результат</button>
       </div>
 
-      <div class="tab" data-t="frame">
+      <div class="tab" data-t="pic">
         <div class="fld"><label>Співвідношення сторін <i class="i left" data-tip="Розмір готових відео. Якщо джерело іншої форми, кадр сам наблизиться й обріжеться, а Claude вибере, яку частину показати.">i</i></label>
           <div class="fmts" id="fmts"></div></div>
         <div class="fld" style="margin-top:16px"><label>Частота кадрів (FPS) <i class="i left" data-tip="Скільки кадрів за секунду матиме таймлайн і готове відео. 24 — кіно, 25 — стандарт для Європи, 30 — соцмережі, 60 — дуже плавно. «Як у джерела» — без змін.">i</i></label>
@@ -170,30 +172,19 @@
         <div class="sw" data-k="upscale"><div class="lb">AI-апскейл (Super Scale)<small>Кліпам, меншим за вихід (наприклад Full HD у 4K-таймлайні), DaVinci домалює деталі</small></div><i class="i up" data-tip="Super Scale з DaVinci Studio: 2×, 3× або 4× — Svit сам вирахує, скільки треба кожному кліпу. Кліпи, яким вистачає роздільності, не чіпаються. Ставиться на кліп у Media Pool (Clip Attributes → Video). Важке для комп'ютера: для плавного перегляду зроби Optimized Media.">i</i><div class="tog"></div></div>
         <div class="fld" style="margin-top:12px"><label>Шумодав <i class="i left" data-tip="Прибирає цифровий шум (темні сцени, високе ISO на концертах). Окремий вузол Remove Noise першим у Fusion кожного кліпу — його можна підкрутити чи вимкнути вручну. Сильніший шумодав м'якшить дрібні деталі.">i</i></label>
           <div class="seg" id="dn"><button data-v="">Вимк.</button><button data-v="low">Легкий</button><button data-v="mid">Середній</button><button data-v="high">Сильний</button></div></div>
-        <div class="subhead">Cinematic <span class="beta">бета</span><i class="i" data-tip="Режим для кліпів, лірик-відео і короткого кіно. Claude монтує не як швидку нарізку для TikTok, а як кліп: довші плани, що дихають, повільні плавні наїзди, склейки на фразах і рядках пісні, крупні плани на приспів, деталі між куплетами. Якщо ти зняв кілька дублів під трек — увімкни музику, і Svit сам вирівняє дублі з піснею, щоб губи збігались.">i</i></div>
-        <div class="sw" data-k="cinematic" style="margin-top:6px"><div class="lb">Cinematic mode<small>Монтаж як у кліпах і кіно, а не як швидка нарізка</small></div><div class="tog"></div></div>
-        <div class="cinehelp">Для кліпу, лірик-відео, короткого фільму. Довші плани, повільні наїзди, склейки на фразах пісні, крупні плани на приспів.</div>
-        <div class="fld ovopt" id="cineopt"><label>Кінематографічність <span class="val" id="cinev"></span></label>
-          <input type="range" id="cines" min="10" max="100" step="5">
-          <div class="scale"><span>легко</span><span>кліп</span><span>кіно</span></div></div>
-        <div class="sw ovopt" data-k="take_sync" id="syncopt"><div class="lb">Синхрон дублів (lip-sync)<small>Кілька дублів під трек — Svit знайде, де в пісні кожен, і різатиме між ними в синхроні. Потрібна музика в блоці 3</small></div><div class="tog"></div></div>
+        <div class="subhead">Колір</div>
+        <div class="sw" data-k="auto_tone"><div class="lb">Автоконтраст і експозиція<small>Svit дивиться на кожне відео й сам підбирає контраст, чорне й гаму</small></div><i class="i" data-tip="Пласке (лог) відео отримає більше контрасту, темне — трохи світліше, підняті чорні опустяться. Кожне джерело — окремо. Правиться у Fusion: вузол BrightnessContrast першим у ланцюжку.">i</i><div class="tog"></div></div>
+        <div class="fld ovopt" id="toneopt"><label>Сила корекції <span class="val" id="tnv"></span></label>
+          <input type="range" id="tns" min="10" max="100" step="5">
+          <div class="scale"><span>делікатно</span><span>помітно</span><span>повністю</span></div></div>
+        <div class="sw" data-k="match_exposure"><div class="lb">Вирівняти експозицію і контраст<small>Спершу всі відео стають ± однакові за яскравістю й контрастом, а вже поверх — творчі ефекти</small></div><i class="i" data-tip="Svit міряє яскравість, чорне й біле кожного джерела і підтягує їх до спільної середини: темне світлішає, пересвічене темнішає, пласке отримує контраст, надто контрастне — м'якшає. Це перший вузол SvTone у Fusion кожного кліпу, а фактура, halation і зерно ідуть уже після нього.">i</i><div class="tog"></div></div>
+          <div class="sw" data-k="color_group"><div class="lb">Кольорова група на монтаж<small>Усі кліпи ролику — в одній групі: на сторінці Color «Group Post-Clip» фарбує весь ролик разом, а кожен план — окремо</small></div><div class="tog"></div></div>
+          <div class="sw" data-k="color_cuts"><div class="lb">Adjustment Clip на кожну склейку<small>Доріжка «Svit Color» з окремим Adjustment Clip над кожним планом — фарбуй план за планом. Потрібен Adjustment Clip у Media Pool (один раз)</small></div><div class="tog"></div></div>
+          <div class="sw" data-k="adjust_fx"><div class="lb">Ефекти окремо на Adjustment Clip<small>Фактура, halation, дрімі й зерно — одним шаром «Svit Look» над відео, щоб правити їх в одному місці</small></div><i class="i up" data-tip="На кліпах лишаються зуми, переходи й вирівнювання експозиції, а творчий вигляд — на Adjustment Clip зверху. Один раз у DaVinci перетягни Effects → Toolbox → Effects → Adjustment Clip на таймлайн, а з таймлайну — у Media Pool: Svit бере його звідти як основу.">i</i><div class="tog"></div></div>
       </div>
 
-
-      <div class="tab" data-t="pace">
-        <div class="fld"><label>Темп нарізки <i class="i left" data-tip="Як часто будуть склейки. Швидка — короткі шматки для TikTok і Reels. Повільна — довгі плани з природними паузами, як у влогах на YouTube.">i</i></label>
-          <div class="paces" id="paces">
-            <div class="pace" data-v="fast"><div class="pi"><svg viewBox="0 0 44 44" fill="none" stroke="#141414" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><path d="M25 3 L9 24 H20 L16 41 L35 17 H23 Z" fill="#FBFAF6"/><path d="M4 10 h5 M2 17 h4 M38 30 h4"/></svg></div><b>Швидка</b><small>TikTok, Reels. Склейки кожні 1–2 с, без пауз</small></div>
-            <div class="pace" data-v="normal"><div class="pi"><svg viewBox="0 0 44 44" fill="none" stroke="#141414" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><path d="M12 40 L19 5 H25 L32 40 Z" fill="#FBFAF6"/><path d="M22 33 L31 10"/><rect x="28" y="12" width="6" height="5" fill="#141414"/><path d="M10 40 H34"/></svg></div><b>Нормальна</b><small>Баланс. Шматки 3–6 с, ритм тримається</small></div>
-            <div class="pace" data-v="slow"><div class="pi"><svg viewBox="0 0 44 44" fill="none" stroke="#141414" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><circle cx="22" cy="24" r="11" fill="#FBFAF6"/><path d="M22 24 m0 -5 a5 5 0 1 1 -5 5 a2.5 2.5 0 1 1 2.5 -2.5"/><path d="M4 36 H34 Q40 36 40 30 L40 24"/><path d="M36 22 L33 12 M40 22 L42 13"/><circle cx="33" cy="11" r="1.5" fill="#141414"/><circle cx="42" cy="12" r="1.5" fill="#141414"/></svg></div><b>Повільна</b><small>YouTube, влог. Довгі плани, природні паузи</small></div>
-          </div></div>
-        <div class="fld" style="margin-top:16px"><label>Абстрактність ідей <span class="val" id="abval"></span> <i class="i left" data-tip="Наскільки сміливо Claude вигадує. Ліворуч — класичний зрозумілий монтаж за правилами. Посередині — асоціативні склейки, візуальні рими, нелінійність. Праворуч — артхаус: монтаж як сон чи знайдена плівка, lost wave, dreamcore, свідоме ламання правил.">i</i></label>
-          <input type="range" id="abstr" min="0" max="100" step="5">
-          <div class="scale"><span>класика</span><span>творчо</span><span>артхаус</span></div>
-          <div class="abhint" id="abhint"></div></div>
-      </div>
-
-      <div class="tab" data-t="zoom">
+      <div class="tab" data-t="fx">
+        <div class="subhead" style="margin-top:0">Зум</div>
         <div class="sw" data-k="zoom_crop"><div class="lb">Кадрування<small>Статично наближує і зсуває кадр, щоб головне було в центрі</small></div><i class="i" data-tip="Наприклад, горизонтальне відео у вертикальному форматі: Claude вибере, яку частину кадру показати і наскільки наблизити. Це не ефект — просто правильний кадр.">i</i><div class="tog"></div></div>
         <div class="sw" data-k="zoom_dynamic"><div class="lb">Динамічний зум<small>Легкий плавний рух — наїзди й від'їзди, щоб картинка жила</small></div><i class="i up" data-tip="На кожному шматку кадр повільно наближається або віддаляється на кілька відсотків. Робиться через Fusion, тож експорт трохи довший.">i</i><div class="tog"></div></div>
         <div id="zoomopts">
@@ -201,10 +192,9 @@
             <input type="range" id="zstr" min="0" max="100" step="5">
             <div class="scale"><span>ледь-ледь</span><span>помітно</span><span>виразно</span></div></div>
         </div>
-      </div>
-
-      <div class="tab" data-t="fx">
-        <div class="sw" data-k="match_exposure"><div class="lb">Вирівняти експозицію і контраст<small>Спершу всі відео стають ± однакові за яскравістю й контрастом, а вже поверх — творчі ефекти</small></div><i class="i" data-tip="Svit міряє яскравість, чорне й біле кожного джерела і підтягує їх до спільної середини: темне світлішає, пересвічене темнішає, пласке отримує контраст, надто контрастне — м'якшає. Це перший вузол SvTone у Fusion кожного кліпу, а фактура, halation і зерно ідуть уже після нього.">i</i><div class="tog"></div></div>
+        <div class="tabnote" data-when="talk">Для розмовного відео ефекти на склейках, переходи й вінтаж не ставляться — монтаж іде за змістом. Зум і «На весь ролик» працюють.</div>
+        <div data-when="!talk">
+        <div class="subhead">Ефекти на склейках</div>
         <div class="sw" data-k="fx_on"><div class="lb">Ефекти <span class="beta">бета</span><small>Claude ставить їх сам — під біт, референси й настрій</small></div><i class="i" data-tip="Ефекти робляться через Fusion у DaVinci, тож експорт трохи довший. Познач, які дозволено — Claude використає їх лише там, де вони підсилюють момент.">i</i><div class="tog"></div></div>
         <div id="fxopts">
           <div class="fxgrid" id="fxgrid"><div class="fxcard" data-fx="shake"><b>Тряска</b><small>на ударах і дропах</small></div><div class="fxcard" data-fx="flash"><b>Спалах</b><small>різке світло на сильній долі</small></div><div class="fxcard" data-fx="fade_in"><b>З темряви</b><small>проявлення: початок, нова частина</small></div><div class="fxcard" data-fx="blur_in"><b>З розмиття</b><small>мрійливий вхід у кадр</small></div><div class="fxcard" data-fx="rgb"><b>RGB-глітч</b><small>розшарування кольорів на склейці</small></div><div class="fxcard" data-fx="glow"><b>Світіння</b><small>сцена, світло, прожектори</small></div><div class="fxcard" data-fx="bw"><b>Чорно-біле</b><small>драма, ностальгія</small></div><div class="fxcard" data-fx="grain"><b>Зерно</b><small>плівкова фактура</small></div></div>
@@ -212,12 +202,7 @@
             <input type="range" id="fxstr" min="10" max="100" step="5">
             <div class="scale"><span>делікатно</span><span>помітно</span><span>на повну</span></div></div>
         </div>
-        <div class="subhead">Повільний зум</div>
-        <div class="sw" data-k="zoom_dynamic" style="margin-top:6px"><div class="lb">Плавний наїзд / від'їзд<small>Автоматизація зуму на кожному шматку (ключові кадри у Fusion)</small></div><div class="tog"></div></div>
-        <div class="fld ovopt" id="fxzoom"><label>Сила зуму <span class="val" id="zval2"></span></label>
-          <input type="range" id="zstr2" min="0" max="100" step="5">
-          <div class="scale"><span>ледь-ледь</span><span>помітно</span><span>виразно</span></div></div>
-
+        </div>
         <div class="subhead">На весь ролик <span class="beta">бета</span><i class="i" data-tip="Як Adjustment Clip поверх нарізки: ефект однаковий на всьому ролику. Накладається на кожен шматок у Fusion — правиться там же, у вузлах Blur і SoftGlow (halation).">i</i></div>
         <div class="sw" data-k="ov_blur" style="margin-top:6px"><div class="lb">Дрімі-розмиття<small>М'яке сяйво як уві сні: розмита копія світиться поверх різкого кадру</small></div><div class="tog"></div></div>
         <div class="fld ovopt" id="ovblur"><label>Сила розмиття <span class="val" id="ovbv"></span></label>
@@ -227,7 +212,7 @@
         <div class="fld ovopt" id="ovhal"><label>Сила halation <span class="val" id="ovhv"></span></label>
           <input type="range" id="ovhs" min="5" max="100" step="5">
           <div class="scale"><span>натяк</span><span>помітно</span><span>горить</span></div></div>
-
+        <div data-when="!talk">
         <div class="subhead">Переходи <span class="beta">бета</span><i class="i" data-tip="Переходи між шматками через Fusion: кінець одного плану і початок наступного анімуються разом. Більшість склейок лишаються прямими — Claude ставить переходи на сильні долі, зміни частин і настрою.">i</i></div>
         <div class="sw" data-k="tr_on" style="margin-top:6px"><div class="lb">Переходи між планами<small>Claude ставить їх сам, приблизно на кожну 3–5-ту склейку</small></div><div class="tog"></div></div>
         <div class="fld ovopt" id="trspd"><label>Швидкість переходів і спалаху <span class="val" id="tsv"></span></label>
@@ -239,30 +224,46 @@
         <div class="fld" id="lkopts" style="margin-top:14px"><label>Сила вінтажу <span class="val" id="lkval"></span></label>
           <input type="range" id="lkstr" min="10" max="100" step="5">
           <div class="scale"><span>натяк</span><span>помітно</span><span>убита плівка</span></div></div>
+        </div>
       </div>
 
-      <div class="tab" data-t="color">
-        <div class="sw" data-k="auto_tone"><div class="lb">Автоконтраст і експозиція<small>Svit дивиться на кожне відео й сам підбирає контраст, чорне й гаму</small></div><i class="i" data-tip="Пласке (лог) відео отримає більше контрасту, темне — трохи світліше, підняті чорні опустяться. Кожне джерело — окремо. Правиться у Fusion: вузол BrightnessContrast першим у ланцюжку.">i</i><div class="tog"></div></div>
-        <div class="fld ovopt" id="toneopt"><label>Сила корекції <span class="val" id="tnv"></span></label>
-          <input type="range" id="tns" min="10" max="100" step="5">
-          <div class="scale"><span>делікатно</span><span>помітно</span><span>повністю</span></div></div>
-      </div>
-
-      <div class="tab" data-t="text">
-        <div class="subhead">Слова пісні <i class="i left" data-tip="Встав текст пісні — по рядку на субтитр. Svit послухає трек з «Монтаж під аудіо», знайде, коли звучить кожен рядок, і покладе субтитри на окрему доріжку саме в такт співу. Порожні рядки й позначки [Приспів] пропускаються. Розпізнавання працює на твоєму комп'ютері, безкоштовно.">i</i></div>
-        <textarea id="lyrics" class="lyrics" placeholder="Встав сюди текст пісні — кожен рядок стане субтитром.&#10;&#10;[Куплет 1]&#10;Перший рядок пісні&#10;Другий рядок пісні"></textarea>
-        <div class="lyrstat" id="lyrstat"></div>
+      <div class="tab" data-t="sound">
+        <div class="tabnote" data-when="!talk !music">Трек вибирається в блоці «Музика» вище. Коли він є, тут з'являться налаштування ліпсінку; для розмовного відео — мікрофон і музика під голос.</div>
+        <div data-when="music !talk">
+        <div class="subhead" style="margin-top:0">Трек у відео</div>
         <div class="sw" data-k="song_sync" style="margin-top:8px"><div class="lb">У відео грає цей трек<small>Знято під пісню з колонки — Svit підгонить відео під імпортований трек, щоб губи й рухи збігались</small></div><i class="i up" data-tip="Svit порівнює звук кожного відео з треком і знаходить, яке місце пісні в ньому звучить. Тоді шматки відео стають на таймлайн рівно під той момент пісні.">i</i><div class="tog"></div></div>
         <div class="sw" data-k="lip_auto"><div class="lb">У відео є ліпсінк<small>Svit сам знайде відео, де ти співаєш під трек, поставить їх у синхрон і чергуватиме з вайбовими кадрами</small></div><i class="i up" data-tip="Svit слухає звук кожного відео і шукає в ньому трек. Де знайшов — це ліпсінк: шматки стають рівно в синхрон з піснею. Якщо якесь відео не знайдеться — познач його вручну кнопкою нижче, для позначених Svit слухає уважніше.">i</i><div class="tog"></div></div>
         <div class="liprow"><div class="lb">Ліпсінк-відео вручну<small id="lipinfo">Познач відео, де ти співаєш у кадр — Svit поставить їх у синхрон з треком і чергуватиме з вайбовими кадрами</small></div><button class="btn" onclick="SV.lipOpen()">Вибрати</button></div>
-        <div class="liprow"><div class="lb">Оновити текст на таймлайні<small id="retextinfo">Без Claude і без нового монтажу — $0. Бере поточні слова й стиль і заново ставить титри на останній монтаж (або на відкритий таймлайн Svit)</small></div><button class="btn" id="retextbtn" onclick="SV.retext()">Оновити</button></div>
+        </div>
+        <div data-when="talk">
+        <div class="subhead" style="margin-top:0">Голос</div>
+        <div class="pickrow"><span class="pl">Звук з мікрофона<small>Окремий запис голосу (петличка, рекордер) — Svit сам знайде кожне відео на ньому й візьме звук звідти. Можна й просто поставити цей запис як трек: при увімкненій «Розмові» Svit сам зрозуміє, що це голос.</small></span>
+          <span class="pv" id="pk_talk_mic">—</span><button class="btn" data-pick="talk_mic" data-kind="audio">Вибрати</button><button class="btn x" data-clear="talk_mic">×</button></div>
+        <div class="pickrow"><span class="pl">Музика під голос<small>Тихо під словами, голосніше в паузах, по колу; перед найсильнішою фразою — секунда тиші</small></span>
+          <span class="pv" id="pk_talk_bed">—</span><button class="btn" data-pick="talk_bed" data-kind="audio">Вибрати</button><button class="btn x" data-clear="talk_bed">×</button></div>
+        <div class="fld" style="margin:4px 0 10px"><label>Гучність музики під голосом <span class="val" id="tbvval"></span></label>
+          <input type="range" id="tbedvol" min="0" max="100" step="5"></div>
+        <div class="sw" data-k="talk_smooth"><div class="lb">М'які склейки звуку<small>Плавний вхід і вихід звуку (8 мс) на кожній склейці — без клацань</small></div><div class="tog"></div></div>
+        <div class="sw" data-k="talk_bleep"><div class="lb">Запікувати мат<small>Лайка звучить як «пі-ік», у субтитрах — «б###». TikTok менше ріже охоплення</small></div><div class="tog"></div></div>
+        </div>
+      </div>
+
+      <div class="tab" data-t="text">
+        <div data-when="music !talk">
+        <div class="subhead">Слова пісні <i class="i left" data-tip="Встав текст пісні — по рядку на субтитр. Svit послухає трек з «Монтаж під аудіо», знайде, коли звучить кожен рядок, і покладе субтитри на окрему доріжку саме в такт співу. Порожні рядки й позначки [Приспів] пропускаються. Розпізнавання працює на твоєму комп'ютері, безкоштовно.">i</i></div>
+        <textarea id="lyrics" class="lyrics" placeholder="Встав сюди текст пісні — кожен рядок стане субтитром.&#10;&#10;[Куплет 1]&#10;Перший рядок пісні&#10;Другий рядок пісні"></textarea>
+        <div class="lyrstat" id="lyrstat"></div>
         <div class="sw" data-k="lyrics_half"><div class="lb">Пів рядка на титр<small>Довгий рядок пісні ділиться навпіл — текст міняється вдвічі частіше</small></div><div class="tog"></div></div>
-        <div class="sw" data-k="text_dyn_color"><div class="lb">Динамічний колір<small>Світлий кадр під текстом — шрифт темний, темний кадр — шрифт світлий (твій колір), щоб текст завжди було видно</small></div><div class="tog"></div></div>
         <div class="sw" data-k="lyrics_punch"><div class="lb">Сильні слова<small>Інколи рядок іде по одному слову — точно в такт співу, а найсильніше слово більше й кольором акценту</small></div><div class="tog"></div></div>
         <div class="sw" data-k="lyrics_upper"><div class="lb">ВЕЛИКИМИ ЛІТЕРАМИ<small>Інакше — як написано в тексті</small></div><div class="tog"></div></div>
+        </div>
         <div class="subhead" style="margin-top:18px">Субтитри з мови</div>
-          <div class="sw" data-k="subtitles"><div class="lb">Субтитри<small>Розпізнана мова з відео (інтерв'ю, влоги) — тим самим стилем, що нижче</small></div><i class="i" data-tip="Потрібне «Слухати слова» на вкладці «Аналіз».">i</i><div class="tog"></div></div>
-
+        <div class="sw" data-k="subtitles"><div class="lb">Субтитри<small>Розпізнана мова з відео (інтерв'ю, влоги) — тим самим стилем, що нижче</small></div><i class="i" data-tip="Розпізнавання мови вмикається само.">i</i><div class="tog"></div></div>
+        <div data-when="talk" class="sw" data-k="talk_accent"><div class="lb">Акценти в субтитрах<small>Ключові слова думки виходять окремо й більшими — як у CapCut</small></div><div class="tog"></div></div>
+        <div data-when="talk" class="fld" style="margin:4px 0 10px"><label>Слів у титрі (субтитри під склейки) <span class="val" id="swval"></span></label>
+          <input type="range" id="subswords" min="1" max="6" step="1">
+          <div class="scale"><span>по слову</span><span>2–4</span><span>рядок</span></div></div>
+        <div class="sw" data-k="text_dyn_color"><div class="lb">Динамічний колір<small>Світлий кадр під текстом — шрифт темний, темний кадр — шрифт світлий (твій колір), щоб текст завжди було видно</small></div><div class="tog"></div></div>
         <div class="subhead" style="margin-top:18px">Вигляд тексту <i class="i left" data-tip="Svit-текст — Svit малює кожен рядок твоїм шрифтом, кольором, світінням і halation та кладе на окрему доріжку з анімацією. Субтитри DaVinci — звичайна доріжка субтитрів, стиль налаштовується в Inspector.">i</i></div>
         <div class="seg" id="tmode"><button data-v="svit">Редагований Text+</button><button data-v="img">Картинкою</button><button data-v="srt">Субтитри DaVinci</button></div>
         <div class="tedit" id="tedit"></div>
@@ -299,22 +300,42 @@
         </div>
       </div>
 
-      <div class="tab" data-t="result">
-        <div class="grid" style="margin-bottom:16px">
-          <div class="fld"><label>Скільки відео зробити <i class="i left" data-tip="Скільки окремих готових роликів зробити з усього матеріалу. «Авто» — Claude візьме кількість з твого запиту.">i</i></label><select id="num"></select></div>
-          <div class="fld" style="display:none"><label>Довжина кожного відео <i class="i" data-tip="Скільки триватиме КОЖЕН готовий ролик (а не відео-джерело). «Авто» — за запитом.">i</i></label><select id="len"></select></div>
+      <div class="tab" data-t="edit">
+        <div data-when="talk">
+        <div class="subhead" style="margin-top:0">Розмова</div>
+        <div class="fld" style="margin:4px 0 12px"><label>Стиснути думку <span class="val" id="tcval"></span></label>
+          <input type="range" id="tcond" min="0" max="100" step="10">
+          <div class="scale"><span>як сказав</span><span>без повторів</span><span>коротка вижимка</span></div></div>
+        <div class="fld" style="margin:4px 0 12px"><label>Темп склейок <span class="val" id="tpval"></span></label>
+          <input type="range" id="tpace" min="0" max="100" step="10">
+          <div class="scale"><span>щільно</span><span>природно</span><span>з повітрям</span></div></div>
+        <div class="sw" data-k="talk_tight"><div class="lb">Прибирати паузи й «ееее»<small>Вирізає мовчання між словами всередині фраз</small></div><div class="tog"></div></div>
+        <div class="sw" data-k="talk_hook"><div class="lb">Почати з найсильнішої фрази<small>Перший шматок — зачіпка з будь-якого місця, далі думка по порядку</small></div><div class="tog"></div></div>
+        <div class="sw" data-k="talk_punch"><div class="lb">Наближення на склейках<small>Середній ↔ крупний план, щоб сховати стрибок, коли ріжеться один кадр</small></div><div class="tog"></div></div>
+        <div class="pickrow"><span class="pl">Папка з перебивками<small>Архів, фото, обкладинки, відео з телефона — Claude ставить їх поверх обличчя, коли ти про це говориш</small></span>
+          <span class="pv" id="pk_talk_broll">—</span><button class="btn" data-pick="talk_broll" data-kind="folder">Вибрати</button><button class="btn x" data-clear="talk_broll">×</button></div>
         </div>
-        <div class="fld"><label>Розміщення <i class="i left" data-tip="«Один таймлайн» — усі ролики підряд, кожен позначений маркером. «Окремі» — кожен ролик на своєму таймлайні.">i</i></label>
-          <div class="seg" id="layout"><button data-v="one">Усе на одному таймлайні</button><button data-v="separate">Кожне відео окремо</button></div></div>
-        <div style="margin-top:8px">
-          <div class="sw" data-k="color_group"><div class="lb">Кольорова група на монтаж<small>Усі кліпи ролику — в одній групі: на сторінці Color «Group Post-Clip» фарбує весь ролик разом, а кожен план — окремо</small></div><div class="tog"></div></div>
-          <div class="sw" data-k="color_cuts"><div class="lb">Adjustment Clip на кожну склейку<small>Доріжка «Svit Color» з окремим Adjustment Clip над кожним планом — фарбуй план за планом. Потрібен Adjustment Clip у Media Pool (один раз)</small></div><div class="tog"></div></div>
-          <div class="sw" data-k="adjust_fx"><div class="lb">Ефекти окремо на Adjustment Clip<small>Фактура, halation, дрімі й зерно — одним шаром «Svit Look» над відео, щоб правити їх в одному місці</small></div><i class="i up" data-tip="На кліпах лишаються зуми, переходи й вирівнювання експозиції, а творчий вигляд — на Adjustment Clip зверху. Один раз у DaVinci перетягни Effects → Toolbox → Effects → Adjustment Clip на таймлайн, а з таймлайну — у Media Pool: Svit бере його звідти як основу.">i</i><div class="tog"></div></div>
-          <div class="sw" data-k="auto_render"><div class="lb">Одразу експортувати MP4<small>У папку Фільми → Svit Editor</small></div><i class="i up" data-tip="Після монтажу DaVinci сам експортує кожен ролик окремим MP4.">i</i><div class="tog"></div></div>
+        <div data-when="!talk">
+        <div class="fld"><label>Темп нарізки <i class="i left" data-tip="Як часто будуть склейки. Швидка — короткі шматки для TikTok і Reels. Повільна — довгі плани з природними паузами, як у влогах на YouTube.">i</i></label>
+          <div class="paces" id="paces">
+            <div class="pace" data-v="fast"><div class="pi"><svg viewBox="0 0 44 44" fill="none" stroke="#141414" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><path d="M25 3 L9 24 H20 L16 41 L35 17 H23 Z" fill="#FBFAF6"/><path d="M4 10 h5 M2 17 h4 M38 30 h4"/></svg></div><b>Швидка</b><small>TikTok, Reels. Склейки кожні 1–2 с, без пауз</small></div>
+            <div class="pace" data-v="normal"><div class="pi"><svg viewBox="0 0 44 44" fill="none" stroke="#141414" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><path d="M12 40 L19 5 H25 L32 40 Z" fill="#FBFAF6"/><path d="M22 33 L31 10"/><rect x="28" y="12" width="6" height="5" fill="#141414"/><path d="M10 40 H34"/></svg></div><b>Нормальна</b><small>Баланс. Шматки 3–6 с, ритм тримається</small></div>
+            <div class="pace" data-v="slow"><div class="pi"><svg viewBox="0 0 44 44" fill="none" stroke="#141414" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><circle cx="22" cy="24" r="11" fill="#FBFAF6"/><path d="M22 24 m0 -5 a5 5 0 1 1 -5 5 a2.5 2.5 0 1 1 2.5 -2.5"/><path d="M4 36 H34 Q40 36 40 30 L40 24"/><path d="M36 22 L33 12 M40 22 L42 13"/><circle cx="33" cy="11" r="1.5" fill="#141414"/><circle cx="42" cy="12" r="1.5" fill="#141414"/></svg></div><b>Повільна</b><small>YouTube, влог. Довгі плани, природні паузи</small></div>
+          </div></div>
+        <div class="fld" style="margin-top:16px"><label>Абстрактність ідей <span class="val" id="abval"></span> <i class="i left" data-tip="Наскільки сміливо Claude вигадує. Ліворуч — класичний зрозумілий монтаж за правилами. Посередині — асоціативні склейки, візуальні рими, нелінійність. Праворуч — артхаус: монтаж як сон чи знайдена плівка, lost wave, dreamcore, свідоме ламання правил.">i</i></label>
+          <input type="range" id="abstr" min="0" max="100" step="5">
+          <div class="scale"><span>класика</span><span>творчо</span><span>артхаус</span></div>
+          <div class="abhint" id="abhint"></div></div>
+        <div class="subhead">Cinematic <span class="beta">бета</span><i class="i" data-tip="Режим для кліпів, лірик-відео і короткого кіно. Claude монтує не як швидку нарізку для TikTok, а як кліп: довші плани, що дихають, повільні плавні наїзди, склейки на фразах і рядках пісні, крупні плани на приспів, деталі між куплетами. Якщо ти зняв кілька дублів під трек — увімкни музику, і Svit сам вирівняє дублі з піснею, щоб губи збігались.">i</i></div>
+        <div class="sw" data-k="cinematic" style="margin-top:6px"><div class="lb">Cinematic mode<small>Монтаж як у кліпах і кіно, а не як швидка нарізка</small></div><div class="tog"></div></div>
+        <div class="cinehelp">Для кліпу, лірик-відео, короткого фільму. Довші плани, повільні наїзди, склейки на фразах пісні, крупні плани на приспів.</div>
+        <div class="fld ovopt" id="cineopt"><label>Кінематографічність <span class="val" id="cinev"></span></label>
+          <input type="range" id="cines" min="10" max="100" step="5">
+          <div class="scale"><span>легко</span><span>кліп</span><span>кіно</span></div></div>
+        <div class="sw ovopt" data-k="take_sync" id="syncopt"><div class="lb">Синхрон дублів (lip-sync)<small>Кілька дублів під трек — Svit знайде, де в пісні кожен, і різатиме між ними в синхроні. Потрібна музика в блоці 3</small></div><div class="tog"></div></div>
         </div>
-      </div>
-
-      <div class="tab" data-t="story">
+        <div data-when="vlog|plain|trend">
+        <div class="subhead">Історія за змістом</div>
         <div class="sw" data-k="story_on"><div class="lb">Сторітелінг за змістом <span class="beta">бета</span><small>Svit слухає всі відео, розуміє, про що говорять, і складає з цього логічну історію</small></div><i class="i" data-tip="Спершу Claude читає розшифровки всіх файлів цілком і пише сюжет: логлайн, гачок, розвиток, кульмінацію, фінал, які фрази взяти, а які викинути (повтори, «ееее», технічні розмови). Потім монтує за цим сюжетом. Розпізнавання слів вмикається само. Для влогів, інтерв'ю, бекстейджів, історій.">i</i><div class="tog"></div></div>
         <div class="ovopt" id="storyopt">
           <div class="fld" style="margin-top:10px"><label>Структура історії <i class="i left" data-tip="Авто — Claude обере сам. Гачок → фінал — сильна фраза на початку, потім розвиток і думка, що все закриває. Хронологія — як усе відбувалось. За темами — блоки, кожен зі своєю думкою. Питання → відповідь — як інтерв'ю.">i</i></label>
@@ -328,53 +349,32 @@
           <div class="sw" data-k="story_whole" style="margin-top:10px"><div class="lb">Не різати фрази<small>Шматок триває, доки людина не договорить — навіть під біт</small></div><div class="tog"></div></div>
           <div class="sw" data-k="story_voice"><div class="lb">Голос поверх музики<small>Де говорять — звучить голос з відео, трек притихає під ним</small></div><i class="i up" data-tip="Коли увімкнено «Монтаж під аудіо»: голос іде на доріжку A1 разом з відео, музика — на A2 і плавно притихає там, де говорять. Без музики звук з відео звучить завжди.">i</i><div class="tog"></div></div>
         </div>
-      </div>
-
-      <div class="tab" data-t="talk">
-        <div class="sw" data-k="talk_mode"><div class="lb">Розмовне відео<small>Інтерв'ю, влог, «говоряща голова»: монтаж за змістом і в порядку думки — без переходів, ефектів і кліпового монтажу</small></div><div class="tog"></div></div>
-        <div class="sanote" style="margin:6px 0 10px">Коли увімкнено, Svit сам вмикає «Слухати слова», «Прибирати невдалі дублі», «Дивитись кадри» й «Субтитри», а «Кінематограф», переходи й ефекти для цього монтажу не використовує. Музику краще вимкнути.</div>
-        <div class="fld" style="margin:4px 0 12px"><label>Стиснути думку <span class="val" id="tcval"></span></label>
-          <input type="range" id="tcond" min="0" max="100" step="10">
-          <div class="scale"><span>як сказав</span><span>без повторів</span><span>коротка вижимка</span></div></div>
-        <div class="fld" style="margin:4px 0 12px"><label>Темп склейок <span class="val" id="tpval"></span></label>
-          <input type="range" id="tpace" min="0" max="100" step="10">
-          <div class="scale"><span>щільно</span><span>природно</span><span>з повітрям</span></div></div>
-        <div class="sw" data-k="talk_tight"><div class="lb">Прибирати паузи й «ееее»<small>Вирізає мовчання між словами всередині фраз</small></div><div class="tog"></div></div>
-        <div class="sw" data-k="talk_hook"><div class="lb">Почати з найсильнішої фрази<small>Перший шматок — зачіпка з будь-якого місця, далі думка по порядку</small></div><div class="tog"></div></div>
-        <div class="sw" data-k="talk_accent"><div class="lb">Акценти в субтитрах<small>Ключові слова думки виходять окремо й більшими — як у CapCut</small></div><div class="tog"></div></div>
-        <div class="sw" data-k="talk_align"><div class="lb">Лінійка: точні межі слів<small>Українська модель вирівнює кожне слово по звуку й чує «а-а», «е-е» і повтори, яких розпізнавання не записало. Один раз докачає ~0,6 ГБ</small></div><div class="tog"></div></div>
-        <div class="sw" data-k="talk_smooth"><div class="lb">М'які склейки звуку<small>Плавний вхід і вихід звуку (8 мс) на кожній склейці — без клацань</small></div><div class="tog"></div></div>
-        <div class="subhead" style="margin-top:14px">Звук, музика й перебивки</div>
-        <div class="pickrow"><span class="pl">Звук з мікрофона<small>Окремий запис голосу (петличка, рекордер) — Svit сам знайде кожне відео на ньому й візьме звук звідти. Можна й просто поставити цей запис як трек: при увімкненій «Розмові» Svit сам зрозуміє, що це голос.</small></span>
-          <span class="pv" id="pk_talk_mic">—</span><button class="btn" data-pick="talk_mic" data-kind="audio">Вибрати</button><button class="btn x" data-clear="talk_mic">×</button></div>
-        <div class="pickrow"><span class="pl">Музика під голос<small>Тихо під словами, голосніше в паузах, по колу; перед найсильнішою фразою — секунда тиші</small></span>
-          <span class="pv" id="pk_talk_bed">—</span><button class="btn" data-pick="talk_bed" data-kind="audio">Вибрати</button><button class="btn x" data-clear="talk_bed">×</button></div>
-        <div class="fld" style="margin:4px 0 10px"><label>Гучність музики під голосом <span class="val" id="tbvval"></span></label>
-          <input type="range" id="tbedvol" min="0" max="100" step="5"></div>
-        <div class="pickrow"><span class="pl">Папка з перебивками<small>Архів, фото, обкладинки, відео з телефона — Claude ставить їх поверх обличчя, коли ти про це говориш</small></span>
-          <span class="pv" id="pk_talk_broll">—</span><button class="btn" data-pick="talk_broll" data-kind="folder">Вибрати</button><button class="btn x" data-clear="talk_broll">×</button></div>
-        <div class="fld" style="margin:4px 0 10px"><label>Слів у титрі (субтитри під склейки) <span class="val" id="swval"></span></label>
-          <input type="range" id="subswords" min="1" max="6" step="1">
-          <div class="scale"><span>по слову</span><span>2–4</span><span>рядок</span></div></div>
-        <div class="sw" data-k="talk_bleep"><div class="lb">Запікувати мат<small>Лайка звучить як «пі-ік», у субтитрах — «б###». TikTok менше ріже охоплення</small></div><div class="tog"></div></div>
-        <div class="sw" data-k="talk_punch"><div class="lb">Наближення на склейках<small>Середній ↔ крупний план, щоб сховати стрибок, коли ріжеться один кадр</small></div><div class="tog"></div></div>
-        <div class="sw" data-k="subtitles"><div class="lb">Субтитри<small>Розпізнана мова — стилем з вкладки «Текст»</small></div><div class="tog"></div></div>
-        <div class="sw" data-k="transcribe"><div class="lb">Слухати слова<small>Без цього розмовне відео не змонтувати</small></div><div class="tog"></div></div>
-        <div class="sw" data-k="cut_bad"><div class="lb">Прибирати невдалі дублі<small>Фальстарти, повтори фраз, «ще раз»</small></div><div class="tog"></div></div>
-        <div class="sw" data-k="frames"><div class="lb">Дивитись кадри<small>Щоб тримати обличчя в кадрі</small></div><div class="tog"></div></div>
-      </div>
-      <div class="tab" data-t="analysis">
-        <div class="sw" data-k="transcribe"><div class="lb">Слухати слова<small>Для інтерв'ю, влогів і субтитрів. На довгих концертах займає час</small></div><i class="i" data-tip="Розпізнає слова й тексти пісень з таймкодами. Працює на твоєму комп'ютері, безкоштовно.">i</i><div class="tog"></div></div>
+        </div>
+        <div class="subhead">Як Svit дивиться й слухає</div>
+        <div data-when="!talk" class="sw" data-k="transcribe"><div class="lb">Слухати слова<small>Для інтерв'ю, влогів і субтитрів. На довгих концертах займає час</small></div><i class="i" data-tip="Розпізнає слова й тексти пісень з таймкодами. Працює на твоєму комп'ютері, безкоштовно.">i</i><div class="tog"></div></div>
         <div class="fld" style="margin:2px 0 12px"><label>Імена й назви для розпізнавання <i class="i" data-tip="Через кому: як пишуться імена, назви, бренди, сленг — наприклад «Svit Editor, SadSvit, Настя». Розпізнавання слів (Whisper) підлаштується, і в субтитрах буде «Svit Editor», а не «Світ -едітор». Імена з тексту запиту додаються самі. Безкоштовно — працює на твоєму комп'ютері.">i</i></label>
           <input id="vocab" placeholder="Svit Editor, SadSvit, Настя" spellcheck="false"></div>
-        <div class="sw" data-k="cut_bad"><div class="lb">Прибирати невдалі дублі<small>Фальстарти й повтори фраз, «ще раз», телефон у руках, камера в підлогу, розфокус</small></div><i class="i up" data-tip="Svit шукає в розшифровці фрази, сказані кілька разів, і репліки на кшталт «ще раз», «стоп», «заново». Claude бере лише останній вдалий дубль, а по кадрах пропускає моменти, де людина дивиться в телефон, поправляє камеру, камера дивиться в підлогу чи розфокусована. Найкраще працює разом зі «Слухати слова» і «Дивитись кадри».">i</i><div class="tog"></div></div>
+        <div data-when="!talk" class="sw" data-k="cut_bad"><div class="lb">Прибирати невдалі дублі<small>Фальстарти й повтори фраз, «ще раз», телефон у руках, камера в підлогу, розфокус</small></div><i class="i up" data-tip="Svit шукає в розшифровці фрази, сказані кілька разів, і репліки на кшталт «ще раз», «стоп», «заново». Claude бере лише останній вдалий дубль, а по кадрах пропускає моменти, де людина дивиться в телефон, поправляє камеру, камера дивиться в підлогу чи розфокусована. Найкраще працює разом зі «Слухати слова» і «Дивитись кадри».">i</i><div class="tog"></div></div>
+        <div data-when="!talk" class="sw" data-k="frames"><div class="lb">Дивитись кадри<small>Щоб правильно кадрувати й обирати красиві моменти</small></div><i class="i up" data-tip="Claude подивиться маленькі кадри з відео: де сцена, де люди, що відбувається.">i</i><div class="tog"></div></div>
+        <div data-when="talk" class="sw" data-k="talk_align"><div class="lb">Лінійка: точні межі слів<small>Українська модель вирівнює кожне слово по звуку й чує «а-а», «е-е» і повтори, яких розпізнавання не записало. Один раз докачає ~0,6 ГБ</small></div><div class="tog"></div></div>
         <div class="sw" data-k="think_deep"><div class="lb">Ретельніше думати<small>Claude довше обмірковує план. Дорожче приблизно в 1.5–2 рази</small></div><i class="i up" data-tip="Перед планом Claude «думає», і ці роздуми оплачуються. Типово Svit просить думати коротко — монтаж дешевший і швидший. Увімкни для складних запитів: сюжет, інтерв'ю, багато різних ідей в одному запиті.">i</i><div class="tog"></div></div>
-        <div class="sw" data-k="frames"><div class="lb">Дивитись кадри<small>Щоб правильно кадрувати й обирати красиві моменти</small></div><i class="i up" data-tip="Claude подивиться маленькі кадри з відео: де сцена, де люди, що відбувається.">i</i><div class="tog"></div></div>
         <div class="grid" style="margin-top:10px">
           <div class="fld"><label>Мова відео</label><select id="lang"></select></div>
           <div class="fld"><label>Якість розпізнавання <i class="i up" data-tip="Точніше — повільніше. Нова якість один раз докачається.">i</i></label><select id="whisper"></select></div>
         </div>
         <div class="fld" style="margin-top:12px"><label>Модель Claude <i class="i left up" data-tip="Sonnet — найкращий баланс. Opus — найрозумніший для складних запитів. Haiku — найдешевший для простих задач.">i</i></label><select id="model"></select></div>
+      </div>
+
+      <div class="tab" data-t="result">
+        <div class="grid" style="margin-bottom:16px">
+          <div class="fld"><label>Скільки відео зробити <i class="i left" data-tip="Скільки окремих готових роликів зробити з усього матеріалу. «Авто» — Claude візьме кількість з твого запиту.">i</i></label><select id="num"></select></div>
+          <div class="fld" style="display:none"><label>Довжина кожного відео <i class="i" data-tip="Скільки триватиме КОЖЕН готовий ролик (а не відео-джерело). «Авто» — за запитом.">i</i></label><select id="len"></select></div>
+        </div>
+        <div class="fld"><label>Розміщення <i class="i left" data-tip="«Один таймлайн» — усі ролики підряд, кожен позначений маркером. «Окремі» — кожен ролик на своєму таймлайні.">i</i></label>
+          <div class="seg" id="layout"><button data-v="one">Усе на одному таймлайні</button><button data-v="separate">Кожне відео окремо</button></div></div>
+        <div style="margin-top:8px">
+          <div class="sw" data-k="auto_render"><div class="lb">Одразу експортувати MP4<small>У папку Фільми → Svit Editor</small></div><i class="i up" data-tip="Після монтажу DaVinci сам експортує кожен ролик окремим MP4.">i</i><div class="tog"></div></div>
+        </div>
       </div>
     </div>
   </div>
@@ -617,16 +617,16 @@ const STEPS = [["listen","Слухаю слова"],["sound","Шукаю най�
 
 const DEFAULT_ST = {prompt:"",source_mode:"selected",num:"",len:0,format:"9:16",layout:"one",subtitles:true,
       auto_render:false,transcribe:true,frames:true,language:"",whisper_model:"medium",model:"claude-sonnet-5-5",
-      fps:"30",pace:"normal",zoom_crop:true,zoom_dynamic:true,zoom_strength:35,adv_open:false,adv_tab:"frame",
+      fps:"30",pace:"normal",zoom_crop:true,zoom_dynamic:true,zoom_strength:35,adv_open:false,adv_tab:"pic",
       music_on:false,music:null,fx_on:true,fx_allowed:["shake","flash","blur_in","glow"],fx_strength:50,abstract:25,look:"none",look_strength:60,tr_on:true,tr_allowed:["zoom","whip","dip","glitch"],ov_blur:false,ov_blur_strength:30,ov_hal:false,ov_hal_strength:40,tr_speed:60,auto_tone:true,auto_tone_strength:70,lyrics:"",lyrics_upper:false,text_mode:"svit",text_style:{font:"",size:50,color:"#FFFFFF",outline:0,shadow:40,glow:0,halation:0,pos:"bottom",anim:"fade",anim_strength:50,anim_smooth:50,rap:0,accent:"#E0352B",text_fx:"none",text_fx_k:60},dur_mode:"auto",dur_custom:20,song_sync:true,beta_updates:false,cinematic:false,cinematic_level:60,take_sync:true,match_exposure:false,adjust_fx:false,story_on:false,story_arc:"auto",story_idea:"",story_weight:70,story_whole:true,story_voice:true,music_more:[],music_multi:false,music_all:true,music_detect:true,res:"hd",upscale:false,denoise:"",music_vol:80,font_filter:"all",cut_bad:true,think_deep:false,lyrics_half:true,lyrics_punch:true,text_dyn_color:false,talk_mode:false,talk_tight:true,talk_hook:true,talk_punch:true,talk_condense:30,talk_accent:true,talk_pace:30,talk_emoji:false,talk_bleep:false,agent:"",talk_align:true,talk_smooth:true,hook_detect:true,hook_text:false,hook_variants:0,insights_on:true,talk_bed_vol:35,subs_words:3,color_group:true,color_cuts:false,talk_mic:"",talk_bed:"",talk_broll:""};
 // «Скинути налаштування»: усе додаткове вимкнено, щоб нічого не витратити випадково.
 // Лишаються тільки кадри для Claude (без них він монтує наосліп) і кадрування під формат (безкоштовне).
 const OFF_ST = {subtitles:false,transcribe:false,fx_on:false,fx_allowed:[],tr_on:false,tr_allowed:[],zoom_dynamic:false,
   auto_tone:false,ov_blur:false,ov_hal:false,look:"none",music_on:false,music:null,lyrics:"",song_sync:false,take_sync:false,
   music_detect:false,music_multi:false,music_more:[],cinematic:false,story_on:false,think_deep:false,upscale:false,denoise:"",
-  match_exposure:false,adjust_fx:false,cut_bad:false,auto_render:false,lyrics_half:false,lyrics_punch:false,talk_mode:false,agent:"",talk_bleep:false,hook_text:false,hook_variants:0};
+  match_exposure:false,adjust_fx:false,cut_bad:false,auto_render:false,lyrics_half:false,lyrics_punch:false,talk_mode:false,agent:"",kind:"auto",talk_bleep:false,hook_text:false,hook_variants:0};
 // що лишається після «Скинути налаштування»: це не налаштування монтажу
-const KEEP_ON_RESET = ["prompt","ui_lang","welcome_hide","beta_updates","source_mode","log_who"];
+const KEEP_ON_RESET = ["prompt","ui_lang","welcome_hide","beta_updates","source_mode","log_who","tour_done"];
 
 // ---- детальний журнал: кожна дія у вікні (без ШІ — пише сама сторінка) → trace_<час>.log
 const TR={q:[], t:null,
@@ -667,6 +667,10 @@ const SV = {
     this.st = Object.assign(JSON.parse(JSON.stringify(DEFAULT_ST)), s.settings||{});
     this._stLog = JSON.parse(JSON.stringify(this.st)); TR.add("вікно відкрито, версія "+(s.version||"?"));
     this.st.fx_allowed=(this.st.fx_allowed||[]).filter(x=>x!=="slowmo");
+    // 1.7.75: 6 вкладок замість 10; тип монтажу — сам (Авто)
+    this.st.adv_tab = {frame:"pic",color:"pic",pace:"edit",zoom:"fx",story:"edit",talk:"edit",analysis:"edit"}[this.st.adv_tab] || this.st.adv_tab || "pic";
+    if(!["pic","fx","sound","text","edit","result"].includes(this.st.adv_tab)) this.st.adv_tab="pic";
+    if(!this.st.kind) this.st.kind="auto";
     this.sources = s.sources || {};
     this.shots = s.shots || [];
     this.refs = s.refs || [];
@@ -678,6 +682,7 @@ const SV = {
     this.whatsnew = s.whatsnew || null; this.version = s.version || "";
     if(!this.st.welcome_hide){ $("#wver").textContent = s.version || ""; $("#wnoshow").checked=false; setTimeout(()=>$("#welcome").classList.add("on"), 250) }
     else if(this.whatsnew) setTimeout(()=>this.showWhatsNew(), 400);
+    else setTimeout(()=>this.tourMaybe(), 700);
     $$("#vertag").forEach(e=>e.textContent = "v"+(s.version||"—"));
     this.keyInfo(s.key_tail); RATE = s.rate || 1000;
     $("#costcoin").innerHTML = coin(26);
@@ -741,13 +746,8 @@ const SV = {
     $$("#tfontf button").forEach(b=>b.onclick=()=>{ this.st.font_filter=b.dataset.v; this.save(); this.fontsRender() });
     $$("[data-ts]").forEach(r=>{ r.addEventListener("input",e=>{ this.ts()[r.dataset.ts]=+e.target.value; this.textPaint(); if(!r.dataset.ts.startsWith("anim")) this.textPreviewSoon() });
       r.addEventListener("change",()=>{ this.save(); if(r.dataset.ts.startsWith("anim")) this.textAnimPlay(); if(r.dataset.ts==="text_fx_k") this.fxPreview() }) });
-    $$("#agent button").forEach(b=>b.onclick=()=>{ const v=b.dataset.v;
-      this.st.agent = v==="talk" ? "" : v;
-      const was=this.st.talk_mode; this.st.talk_mode = v==="talk";
-      if(this.st.talk_mode&&!was){ Object.assign(this.st,{transcribe:true,cut_bad:true,frames:true,subtitles:true});
-        this.toast("Розмова: увімкнено слова, дублі, кадри й субтитри"+(this.st.music_on?". Музику краще вимкнути":"")) }
-      if(v==="vlog"||v==="trend") this.st.transcribe=true;
-      this.paint(); this.save() });
+    $$("#kindseg button").forEach(b=>b.onclick=()=>{ this.st.kind=b.dataset.v; this.kindOpen=false;
+      if(b.dataset.v==="auto") this.kindDetect(true); this.paint(); this.save() });
     this.pickInit();
     $$("#hookv button").forEach(b=>b.onclick=()=>{ this.st.hook_variants=+b.dataset.v; this.paint(); this.save() });
     $("#hookt button").onclick=()=>{ this.st.hook_text=!this.st.hook_text; this.paint(); this.save() };
@@ -780,7 +780,6 @@ const SV = {
     $("#tcond").addEventListener("input",e=>{this.st.talk_condense=+e.target.value; this.paint(); this.save()});
     $("#tpace").addEventListener("input",e=>{this.st.talk_pace=+e.target.value; this.paint(); this.save()});
     $("#fxstr").addEventListener("input",e=>{this.st.fx_strength=+e.target.value; this.paint(); this.save()});
-    $("#zstr2").addEventListener("input",e=>{this.st.zoom_strength=+e.target.value; this.paint(); this.save()});
     $$("#stylebox input[data-st]").forEach(r=>{
       r.addEventListener("input",e=>{ if(!this.style) return; const k=r.dataset.st; this.style[k]=+e.target.value; if(k==="grain") this.style.grain_auto=false; this.stylePaint() });
       r.addEventListener("change",()=>{ if(this.style){ this.styleKeep(); this.styleQueue() } }) });
@@ -799,8 +798,6 @@ const SV = {
       this.st.fx_allowed = a.includes(k) ? a.filter(x=>x!==k) : a.concat([k]); this.paint(); this.save() });
     $$(".fmt").forEach(b=>b.onclick=()=>{this.st.format=b.dataset.v; this.paint(); this.save()});
     $$(".sw").forEach(b=>b.onclick=e=>{ if(e.target.classList.contains("i")) return; const k=b.dataset.k; this.st[k]=!this.st[k];
-      if(k==="talk_mode"&&this.st.talk_mode){ Object.assign(this.st,{transcribe:true,cut_bad:true,frames:true,subtitles:true});
-        this.toast("Розмовне відео: увімкнено слова, дублі, кадри й субтитри"+(this.st.music_on?". Музику краще вимкнути":"")) }
       this.paint(); this.save()});
     const d=$("#drop");
     ["dragenter","dragover"].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.add("over")}));
@@ -825,11 +822,7 @@ const SV = {
     $$("#dur button").forEach(b=>b.classList.toggle("on",b.dataset.v===(s.dur_mode||"auto")));
     $$("#hookv button").forEach(b=>b.classList.toggle("on",+b.dataset.v===(+s.hook_variants||0)));
     $("#hookt button").classList.toggle("on",!!s.hook_text);
-    $(".hookrow").style.display = s.talk_mode ? "none" : "";
-    const ag = s.talk_mode ? "talk" : (s.agent||"");
-    $$("#agent button").forEach(b=>b.classList.toggle("on",b.dataset.v===ag));
-    if($("#agentnote")) $("#agentnote").textContent = {talk:"налаштування — у вкладці «Розмова»",promo:"найкраще з музикою й текстом пісні",
-      concert:"найкраще з треком концерту",vlog:"голос лишається, музика — фоном",trend:"7–15 с, закільцьовано"}[ag]||"";
+    this.kindPaint(); this.kindCheck();
     $("#durcust").style.display = s.dur_mode==="custom" ? "inline-flex" : "none"; if(document.activeElement!==$("#dursec")) $("#dursec").value=s.dur_custom||20;
     $("#durnote").textContent = s.music_on&&s.music&&s.music.path&&!this.soundtrack() ? "з музикою — довжина = вибраний шматок треку" : "";
     $("#prompt").value=s.prompt; if(document.activeElement!==$("#lyrics")) $("#lyrics").value=s.lyrics||""; this.lyrStat(); this.lipInfo(); $("#num").value=s.num; $("#len").selectedIndex=s.len||0; $("#lang").value=s.language||"";
@@ -867,8 +860,6 @@ const SV = {
     const f=$("#fxstr"); f.value=s.fx_strength; $("#fxval").textContent=s.fx_strength+"%";
     $("#cineopt").classList.toggle("off",!s.cinematic); $("#syncopt").classList.toggle("off",!s.cinematic);
     $("#cines").value=s.cinematic_level; $("#cinev").textContent=s.cinematic_level+"%";
-    $("#fxzoom").classList.toggle("off",!s.zoom_dynamic);
-    $("#zstr2").value=s.zoom_strength; $("#zval2").textContent="до ±"+Math.round(motionMax(s.zoom_strength)*100)+"%";
     $("#trspd").classList.toggle("off",!s.tr_on);
     $("#tsp").value=s.tr_speed; { const fr=Math.round(2+(100-s.tr_speed)/100*10); $("#tsv").textContent=fr+" кадр. · спалах "+Math.max(1,Math.round(1+(100-s.tr_speed)/100*5)) }
     $("#toneopt").classList.toggle("off",!s.auto_tone);
@@ -1089,6 +1080,7 @@ const SV = {
   curF(){ return this.cur() },
   toggleAllNames(){ this.namesAll=!this.namesAll; this.renderSources() },
   renderSources(){
+    setTimeout(()=>this.kindCheck(),0);
     const all=this.cur(), list=this.curF(), tot=list.reduce((a,b)=>a+(b.duration||0),0);
     if(!all.length){ $("#matbig").textContent="Нічого не вибрано";
       $("#matsub").textContent = {selected:"Виділи кліпи в Media Pool і натисни «Оновити»",folder:"Відкрий потрібну папку в Media Pool і натисни «Оновити»",timeline:"Відкрий таймлайн з кліпами і натисни «Оновити»",dropped:"Перетягни кліпи з DaVinci або з папки прямо в це вікно"}[this.st.source_mode];
@@ -1126,6 +1118,44 @@ const SV = {
     try{ this.save(); await new Promise(z=>setTimeout(z,300)); const r=await this.api("subs_here", this.st);
       this.toast((!r||r.error) ? ((r&&r.error)||"Не вдалося") : ("Субтитри під склейки: "+r.placed+" титрів на «"+r.timeline+"»")) }
     finally{ b.disabled=false; b.textContent=old } },
+  // ---- тип монтажу: Svit сам розпізнає (Авто) або вибраний вручну
+  kindRes:null, kindOpen:false, _kindSeq:0,
+  kindEff(){ const k=this.st.kind||"auto"; return k!=="auto" ? k : ((this.kindRes&&this.kindRes.kind) || "plain") },
+  kindPick(){ this.kindOpen=!this.kindOpen; this.kindPaint() },
+  kindPaint(){
+    const k=this.st.kind||"auto", eff=this.kindEff(), r=this.kindRes;
+    const NAME={talk:"розмовне відео",promo:"ліпсінк / кліп під трек",concert:"концерт",vlog:"влог",trend:"тренд",plain:"нарізка"};
+    $$("#kindseg button").forEach(b=>b.classList.toggle("on",b.dataset.v===k));
+    $("#kindseg").style.display=this.kindOpen?"":"none";
+    $("#kindchg").textContent=this.kindOpen?"готово":"змінити";
+    if(k!=="auto"){ $("#kindlbl").textContent=NAME[k]||k; $("#kindwhy").textContent="вибрано вручну · «Авто» — хай Svit вирішує сам" }
+    else if(this._kindBusy){ $("#kindlbl").textContent="Авто"; $("#kindwhy").textContent="слухаю матеріал…" }
+    else if(r){ $("#kindlbl").textContent=NAME[r.kind]||r.label; $("#kindwhy").textContent="розпізнав сам: "+r.line }
+    else { $("#kindlbl").textContent="Авто"; $("#kindwhy").textContent="виділи матеріал — Svit сам зрозуміє, що це" }
+    $(".hookrow").style.display = eff==="talk" ? "none" : "";
+    // показуємо лише те, що стосується цього відео; сховане не губиться
+    const music = !!(this.st.music_on && ((this.st.music&&this.st.music.path) || (this.st.music_more||[]).length));
+    const tok = t => t==="music" ? music : t==="talk" ? eff==="talk" : t===eff;
+    const ok = expr => expr.trim().split(/\s+/).every(w => { const neg=w[0]==="!", x=neg?w.slice(1):w;
+      const v = x.split("|").some(tok); return neg ? !v : v });
+    $$("#adv [data-when]").forEach(e=>e.classList.toggle("hid", !ok(e.dataset.when)));
+  },
+  kindCheck(){   // змінився матеріал чи трек — розпізнати заново
+    const tr=this.st.music_on&&this.st.music&&this.st.music.path ? this.st.music.path : "";
+    const sig=(this.curF()||[]).map(x=>(x.path||x.name)+":"+(x.duration||0)).join("|")+"#"+tr;
+    if(sig!==this._kindSig){ this._kindSig=sig; this.kindDetect() } },
+  kindDetect(force){
+    clearTimeout(this._kindT);
+    this._kindT=setTimeout(async()=>{
+      if((this.st.kind||"auto")!=="auto" && !force) return;
+      const list=this.curF(); const seq=++this._kindSeq;
+      if(!list.length){ this.kindRes=null; this.kindPaint(); return }
+      const tr = this.st.music_on&&this.st.music&&this.st.music.path ? this.st.music.path : "";
+      this._kindBusy=true; this.kindPaint();
+      let r=null; try{ r=await this.api("detect_kind", list, tr) }catch(e){}
+      if(seq!==this._kindSeq) return;
+      this._kindBusy=false; this.kindRes=(r&&r.kind)?r:null; this.kindPaint();
+      if(r&&r.kind) TR.add("тип: "+r.kind+" — "+r.line) },350) },
   pickInit(){
     $$("[data-pick]").forEach(b=>b.onclick=async()=>{ const r=await this.api("pick_path", b.dataset.kind);
       if(r&&r.path){ this.st[b.dataset.pick]=r.path; this.paint(); this.save() } });
@@ -1143,16 +1173,6 @@ const SV = {
     try{ this.save(); await new Promise(z=>setTimeout(z,400)); const r=await this.api("retext", this.st);
       this.toast((!r||r.error) ? ((r&&r.error)||"Не вдалося оновити текст") : ("Текст оновлено: рядків "+r.found+" · таймлайнів "+r.timelines)) }
     finally{ b.disabled=false; b.textContent=old } },
-  async retext(){
-    const b=$("#retextbtn"); if(b.disabled) return;
-    b.disabled=true; const old=b.textContent; b.textContent="Оновлюю…";
-    try{
-      this.save();
-      const r=await this.api("retext", this.st);
-      if(!r || r.error) this.toast((r&&r.error)||"Не вдалося оновити текст");
-      else this.toast("Текст оновлено: рядків "+r.found+" · таймлайнів "+r.timelines);
-    } finally { b.disabled=false; b.textContent=old }
-  },
   droppedFail(msg){ this.renderSources(); this.toast(msg) },
   async clearDropped(){ await this.api("clear_dropped"); this.sources.dropped=[]; this.renderSources(); this.save() },
   async togglePin(){ this.onTop=!this.onTop; $("#pin").classList.toggle("on",this.onTop); await this.api("set_on_top",this.onTop);
@@ -1546,12 +1566,69 @@ const SV = {
     el.textContent = !t ? "" : t+" "+plural(t,"рядок","рядки","рядків")+(this.st.music_on&&this.st.music&&this.st.music.path ? " · прив'яжу до треку «"+this.st.music.name+"»" : " · увімкни «Монтаж під аудіо» і вибери трек, щоб прив'язати");
     el.classList.toggle("warn2", !!t && !(this.st.music_on&&this.st.music&&this.st.music.path)) },
   welcomeClose(){ $("#welcome").classList.remove("on"); this.st.welcomed=true; this.st.welcome_hide=$("#wnoshow").checked; this.save();
-    if(this.whatsnew) setTimeout(()=>this.showWhatsNew(), 300) },
+    if(this.whatsnew) setTimeout(()=>this.showWhatsNew(), 300); else this.tourMaybe() },
+  // ---- покрокова інструкція (показується один раз після оновлення; «?» — знову)
+  TOUR_VER:"1.7.75",
+  tourSteps(){ return [
+    {sel:"#kindrow", t:"Тип — Svit визначає сам",
+     p:"Виділи відео, і Svit сам послухає їх (безкоштовно, кілька секунд): розмова, ліпсінк під трек, концерт, влог чи нарізка. Під тип він сам вмикає потрібне. Якщо помилився — «змінити»."},
+    {sel:"#prompt", t:"Опиши, що хочеш",
+     p:"Своїми словами: скільки відео, про що, які моменти брати. Можна коротко — решту Svit вирішить сам."},
+    {sel:"#srcmode", up:".card", t:"Матеріал",
+     p:"Виділи кліпи в Media Pool і натисни «Оновити». Або візьми папку, таймлайн чи просто перетягни файли у вікно."},
+    {sel:"#musiccard", t:"Трек — якщо є",
+     p:"Пісня для ліпсінку чи кліпу, або запис мікрофона для розмови. Що це за трек, Svit теж розбере сам."},
+    {sel:"#tabs", up:"#adv", open:true, t:"Розширені налаштування — 6 вкладок",
+     p:"Картинка · Ефекти · Звук · Текст · Монтаж · Результат. Кожне налаштування тепер лише в одному місці, і видно тільки те, що стосується твого відео: для розмови — розмовне, для ліпсінку — ліпсінк."},
+    {sel:".mytlbtn", t:"Після монтажу — «Мій таймлайн»",
+     p:"Оновити текст, субтитри під твої власні склейки, ефекти на таймлайн, який ти змонтував сам. Без Claude, $0."},
+    {sel:"#aibtn", t:"Помічник",
+     p:"Пиши, що змінити: «текст вище», «3 відео по 15 с», «зроби як концерт» — і він зробить сам. Прості речі — безкоштовно."},
+    {sel:".foot .go", t:"Змонтувати",
+     p:"Зліва — кошторис. Натискай, і готовий монтаж з'явиться в DaVinci. Ця інструкція завжди тут — кнопка «?» вгорі."},
+  ] },
+  tourMaybe(){ if(this.st.tour_done===this.TOUR_VER || !$("#v-main").classList.contains("on")) return; setTimeout(()=>this.tour(0),350) },
+  tour(i){
+    const steps=this.tourSteps();
+    let o=$("#tour"); if(!o){ o=document.createElement("div"); o.id="tour"; o.className="tour";
+      o.innerHTML='<div class="hole"></div><div class="tip"><div class="n"></div><h3></h3><p></p><div class="row"><div class="dots"></div><span class="sp"></span><button class="linkbtn" data-a="skip">Пропустити</button><button class="btn" data-a="back">Назад</button><button class="btn primary" data-a="next">Далі</button></div></div>';
+      document.body.appendChild(o);
+      o.addEventListener("click",e=>{ const a=e.target.closest("[data-a]"); if(!a) return; const k=a.dataset.a;
+        if(k==="skip") this.tourEnd(); else if(k==="back") this.tour(this._tourI-1); else this.tour(this._tourI+1) });
+      window.addEventListener("keydown",e=>{ if(!o.classList.contains("on")) return;
+        if(e.key==="Escape") this.tourEnd(); else if(e.key==="ArrowRight"||e.key==="Enter"){ e.preventDefault(); this.tour(this._tourI+1) } else if(e.key==="ArrowLeft") this.tour(this._tourI-1) });
+      window.addEventListener("resize",()=>{ if(o.classList.contains("on")) this.tourPlace() }) }
+    if(i<0) i=0; if(i>=steps.length) return this.tourEnd();
+    this._tourI=i; const st=steps[i];
+    if(st.open && !this.st.adv_open) this.toggleAdv();
+    o.classList.add("on"); o.style.display="block";
+    o.querySelector(".n").textContent=(i+1)+" / "+steps.length+" · що нового в "+this.TOUR_VER;
+    o.querySelector("h3").textContent=st.t; o.querySelector("p").textContent=st.p;
+    o.querySelector(".dots").innerHTML=steps.map((_,k)=>'<i class="'+(k===i?"on":"")+'"></i>').join("");
+    o.querySelector('[data-a="back"]').style.visibility=i?"visible":"hidden";
+    o.querySelector('[data-a="next"]').textContent=i===steps.length-1?"Готово":"Далі";
+    if(window.I18N&&this.st.ui_lang==="en") I18N.set("en");
+    const el=this.tourEl(st); if(el) el.scrollIntoView({block:"center"});
+    clearTimeout(this._tourT); this.tourPlace(); this._tourT=setTimeout(()=>this.tourPlace(),380) },
+  tourEl(st){ let el=$(st.sel); if(el&&st.up){ const u=el.closest(st.up); if(u&&st.up!=="#adv") el=u } return el },
+  tourPlace(){
+    const o=$("#tour"); if(!o) return; const st=this.tourSteps()[this._tourI]; const el=this.tourEl(st);
+    const hole=o.querySelector(".hole"), tip=o.querySelector(".tip");
+    if(!el||!el.offsetParent){ hole.style.cssText="left:50%;top:40%;width:0;height:0"; tip.style.left="16px"; tip.style.top="80px"; return }
+    const r=el.getBoundingClientRect(), pad=6, W=innerWidth, Hh=innerHeight;
+    hole.style.left=(r.left-pad)+"px"; hole.style.top=(r.top-pad)+"px"; hole.style.width=(r.width+2*pad)+"px"; hole.style.height=(r.height+2*pad)+"px";
+    const tw=tip.offsetWidth, th=tip.offsetHeight;
+    let top = r.bottom+pad+14+th < Hh ? r.bottom+pad+14 : Math.max(10, r.top-pad-14-th);
+    if(top+th>Hh-8) top=Math.max(10,Hh-th-8);
+    const left=Math.min(Math.max(12, r.left), W-tw-12);
+    tip.style.top=top+"px"; tip.style.left=left+"px" },
+  tourEnd(){ const o=$("#tour"); if(o){ o.classList.remove("on"); o.style.display="none" }
+    this.st.tour_done=this.TOUR_VER; this.save() },
   showWhatsNew(){
     const t=this.whatsnew; this.whatsnew=null; if(!t) return;
     $("#umt").textContent="Що нового у "+this.version; $("#ums").textContent="Оновлення встановлено";
     $("#umn").style.display="block"; $("#umn").textContent=t.replace(/^#+\s*/gm,"").replace(/\*\*/g,""); $("#umbar").style.display="none";
-    $("#umrow").innerHTML='<button class="go" onclick="SV.modal(false)">Добре</button>'; this.modal(true) },
+    $("#umrow").innerHTML='<button class="go" onclick="SV.modal(false);SV.tourMaybe()">Добре</button>'; this.modal(true) },
   logMenu(e){
     e.preventDefault(); e.stopPropagation(); TR.add("правий клік: "+TR.el(e.target));
     let m=$("#logmenu"); if(!m){ m=document.createElement("div"); m.id="logmenu"; m.className="ctxmenu"; document.body.appendChild(m);

@@ -77,6 +77,7 @@ def main(argv=None):
     class A(ui.Api):
         def __init__(self): pass
         def _js(self, *x): pass
+    st = A()._apply_kind(st, sources)
     job = A().make_job(dict(st, hook_text=False), sources)
     job["sources"] = sources
     job["music"] = dict(st["music"])
