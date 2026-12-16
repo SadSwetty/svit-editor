@@ -64,7 +64,7 @@ try:
     BRIDGE_VERSION = (HOME / "VERSION").read_text().strip()
 except Exception:
     BRIDGE_VERSION = "?"
-BRIDGE_REV = 50      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
+BRIDGE_REV = 51      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
 SCRIPT_PATH = SCRIPTS_DIR / "Svit Editor.py"
 LOG_PATH = LOG_DIR / ("davinci_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
 SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "4:3": (1440, 1080),
@@ -4099,7 +4099,8 @@ def timeline_dump(sess, data):
         if not tl:
             continue
         fps = timeline_fps(tl)
-        vids, texts = [], []
+        vids, texts, adj = [], [], []
+        text_tracks = []
         for idx in range(1, (tl.GetTrackCount("video") or 1) + 1):
             tname = ""
             try:
@@ -4119,12 +4120,17 @@ def timeline_dump(sess, data):
                                 fps_cache[nm] = fps
                         lo = ti.GetLeftOffset()
                         vids.append([nm, a, b, int(lo) if lo is not None else None, fps_cache[nm]])
+                    elif idx > 1 and nm == "Adjustment Clip" and tname != "Svit Color":
+                        adj.append([a, b, idx])          # Adjustment Clip, які автор поставив сам
                     elif idx > 1 and ("Text" in tname or nm.startswith("Text+") or nm.startswith("svit_line")):
                         tx = WATCH._text_of(ti) if not nm.startswith("svit_line") else None
                         texts.append([a, b, tx if tx is not None else nm])
                 except Exception:
                     continue
-        out[name] = {"fps": fps, "start": int(tl.GetStartFrame()), "video": vids, "text": texts}
+            if tname == "Svit Text":
+                text_tracks.append(idx)
+        out[name] = {"fps": fps, "start": int(tl.GetStartFrame()), "video": vids, "text": texts, "adj": adj,
+                     "text_tracks": text_tracks}
     return {"ok": True, "timelines": out}
 
 

@@ -14,7 +14,7 @@ import svlog
 STORE = engine.HOME / "edits.json"
 
 
-VER = 2          # 1.7.72 рахував позицію в джерелі неправильно — його висновки викидаємо
+VER = 3          # 1.7.72 рахував позицію в джерелі неправильно — його висновки викидаємо
 
 
 def load():
@@ -124,9 +124,29 @@ def compare(build, dump):
     if len(matched) < 0.3 * max(1, len(plan["segs"])):
         return None                                     # таймлайн перебудовано повністю — не порівнюємо
     deleted = [plan["segs"][j] for j in range(len(plan["segs"])) if j not in matched]
+    # розрізи бритвою (журнал 16.12: автор різав кліпи під межі своїх Adjustment Clip — «C3156 24:02–24:03»)
+    # не є новими кліпами: шматок того самого файлу впритул по таймлайну й без розриву в джерелі — частина
+    # того ж шматка плану. Межі шматка рахуємо по всіх його частинах.
+    ext = {j: dict(items[i]) for j, i in matched.items()}
+    grew = True
+    while grew:
+        grew = False
+        for i, it in enumerate(items):
+            if i in used:
+                continue
+            for j, e in ext.items():
+                if e["tl"] != it["tl"] or e["name"] != it["name"]:
+                    continue
+                after = abs(it["t0"] - (e["t0"] + e["dur"])) < 0.05 and abs(it["a"] - e["b"]) < 0.09
+                before = abs(e["t0"] - (it["t0"] + it["dur"])) < 0.05 and abs(e["a"] - it["b"]) < 0.09
+                if after or before:
+                    e["a"], e["b"] = min(e["a"], it["a"]), max(e["b"], it["b"])
+                    e["t0"] = min(e["t0"], it["t0"]); e["dur"] += it["dur"]
+                    used.add(i); grew = True
+                    break
     trims = []
-    for j, i in matched.items():
-        sg, it = plan["segs"][j], items[i]
+    for j in matched:
+        sg, it = plan["segs"][j], ext[j]
         trims.append((it["a"] - sg["a"], (it["b"] - sg["b"]), (it["dur"]) - (sg["b"] - sg["a"]), sg))
     added = [it for i, it in enumerate(items) if i not in used]
     gone_names = {d["name"] for d in deleted}
@@ -136,21 +156,53 @@ def compare(build, dump):
         return {"unsure": True, "plan_n": len(plan["segs"]), "kept": len(matched), "deleted": deleted, "added": added}
     order = [plan["segs"][j]["v"] * 1000 + plan["segs"][j]["k"] for j, i in sorted(matched.items(), key=lambda x: (items[x[1]]["tl"], items[x[1]]["t0"]))]
     inv = sum(1 for x, y in zip(order, order[1:]) if y < x)
-    # тексти
+    # тексти. Порівнюємо як набори рядків, а не «по номеру»: після видалених титрів пари зсувались, і новий
+    # титр автора (DaVinci називає його «Custom Title») виглядав як «переписав «Поміж трав» → «Custom Title»».
     t_now = [t for d in dump.values() for t in d.get("text") or []]
     tfps = float(next(iter(dump.values())).get("fps") or 25)
     t0 = float(next(iter(dump.values())).get("start") or 0)
-    now_txt = [str(t[2] or "") for t in t_now]
-    plan_txt = [t["text"] for t in plan["texts"]]
-    edited = [(p, n) for p, n in zip(plan_txt, now_txt) if n and not n.startswith(("Text+", "svit_line")) and
-              p.replace("*", "").strip().lower() != n.replace(" / ", " ").strip().lower()]
+    norm = lambda x: " ".join(str(x or "").replace("*", "").replace(" / ", " ").lower().split())
+    DEFAULT = ("custom title", "text+", "fusion title", "basic title", "title", "")
+    plan_set = {norm(t["text"]) for t in plan["texts"]}
+    now_txt = [norm(t[2]) for t in t_now if not str(t[2] or "").startswith(("Text+", "svit_line"))]
+    own = [n for n in now_txt if n not in plan_set and n not in DEFAULT]
+    own_default = sum(1 for n in now_txt if n in DEFAULT)
+    edited = []                                          # «переписав» — лише коли видно і зниклий, і новий рядок
+    gone = [t["text"] for t in plan["texts"] if norm(t["text"]) not in set(now_txt)]
+    if own and gone and len(own) <= len(gone):
+        edited = list(zip(gone, own))[:8]
     moved = []
     if t_now and plan["texts"] and len(t_now) == len(plan["texts"]):
         for t, p in zip(sorted(t_now), plan["texts"]):
             moved.append((t[0] - t0) / tfps - p["start"])
-    return {"plan_n": len(plan["segs"]), "kept": len(matched), "deleted": deleted, "trims": trims, "added": added,
-            "reorder": inv, "text_plan": len(plan_txt), "text_now": len(t_now), "text_edited": edited[:8],
+    # Adjustment Clip, які автор ставить сам: скільки їхніх меж стоїть рівно на склейках V1 (±1 кадр) і чи вони
+    # над текстом (тоді ефект — напр. Analog Damage — псує й титри)
+    adj_n = adj_on_cuts = adj_over_text = 0
+    for d in dump.values():
+        cuts = sorted({v[1] for v in d.get("video") or []} | {v[2] for v in d.get("video") or []})
+        tt = d.get("text_tracks") or []
+        for a_, b_, tr_ in d.get("adj") or []:
+            adj_n += 1
+            near = lambda f: any(abs(f - c) <= 1 for c in cuts)
+            adj_on_cuts += 1 if (near(a_) and near(b_)) else 0
+            adj_over_text += 1 if (tt and tr_ > min(tt)) else 0
+    return {"adj_n": adj_n, "adj_on_cuts": adj_on_cuts, "adj_over_text": adj_over_text,
+            "plan_n": len(plan["segs"]), "kept": len(matched), "deleted": deleted, "trims": trims, "added": added,
+            "reorder": inv, "text_plan": len(plan["texts"]), "text_now": len(t_now) - own_default, "text_edited": edited[:8],
+            "text_own_default": own_default,
             "text_shift": (sum(moved) / len(moved)) if moved else 0.0}
+
+
+def suggest(facts):
+    """Що автор робить руками після кожного монтажу і що Svit уміє сам → {налаштування: пояснення}."""
+    facts = [f for f in facts if f and not f.get("unsure")]
+    n = sum(f.get("adj_n", 0) for f in facts)
+    on = sum(f.get("adj_on_cuts", 0) for f in facts)
+    out = {}
+    if n >= 4 and on >= 0.6 * n:
+        out["color_cuts"] = ("ти сам ставиш Adjustment Clip на кожну склейку (%d з %d) — тепер Svit ставить їх сам "
+                             "на доріжку «Svit Color» під текстом, ефекти на них не чіпають титри" % (on, n))
+    return out
 
 
 def summarize(facts):
@@ -231,8 +283,14 @@ def summarize(facts):
     if te:
         log.append("переписав титри: " + " | ".join("«%s»→«%s»" % e for e in te[:4]))
         rules.append("- Автор переписував текст титрів (напр. «%s» → «%s») — пиши так, як він." % te[0])
+    # зовсім мало змін (лише розрізи під свої ефекти) — нічого не «вчимо»
+    tplan = sum(f["text_plan"] for f in facts if f["text_now"])
     if tdrop >= 3:
-        rules.append("- Частину титрів автор видаляє (%d) — менше тексту на екрані." % tdrop)
+        log.append("видалив титрів %d з %d" % (tdrop, tplan))
+        if tplan and tdrop >= 0.3 * tplan:
+            rules.append("- Автор прибирає багато титрів (%d з %d) — став текст рідше, лише на найсильніших рядках." % (tdrop, tplan))
+    if sum(f.get("text_own_default", 0) for f in facts):
+        log.append("додав свої титри Text+: %d" % sum(f.get("text_own_default", 0) for f in facts))
     sh = [f["text_shift"] for f in facts if abs(f["text_shift"]) > 0.08]
     if sh:
         log.append("зсунув текст у часі в середньому на %+.2f с" % (sum(sh) / len(sh)))
@@ -266,6 +324,7 @@ def learn(bridge, builds, log=svlog.log):
                 "when": time.time(), "plan_n": f["plan_n"], "deleted": len(f["deleted"]), "added": len(f["added"])}
             facts.append(f)
     rules, line = summarize(facts)
+    d["suggest"] = suggest(facts)
     if not rules and d.get("rules") and not any(f and not f.get("unsure") for f in facts):
         pass                                             # старі правила лишаються, нових фактів немає
     if line:
@@ -274,5 +333,5 @@ def learn(bridge, builds, log=svlog.log):
             log("Мої правки → правила: " + rules.replace("\n", " "))
     if rules:
         d["rules"], d["updated"] = rules, time.time()
-        save(d)
+    save(d)
     return d.get("rules", "")

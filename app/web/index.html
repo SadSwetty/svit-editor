@@ -746,6 +746,7 @@ const SV = {
     $$("#tfontf button").forEach(b=>b.onclick=()=>{ this.st.font_filter=b.dataset.v; this.save(); this.fontsRender() });
     $$("[data-ts]").forEach(r=>{ r.addEventListener("input",e=>{ this.ts()[r.dataset.ts]=+e.target.value; this.textPaint(); if(!r.dataset.ts.startsWith("anim")) this.textPreviewSoon() });
       r.addEventListener("change",()=>{ this.save(); if(r.dataset.ts.startsWith("anim")) this.textAnimPlay(); if(r.dataset.ts==="text_fx_k") this.fxPreview() }) });
+    $$('.sw[data-k="color_cuts"]').forEach(e=>e.addEventListener("click",()=>{ if(!this.st.color_cuts) this.st.color_cuts_declined=true }));
     $$("#kindseg button").forEach(b=>b.onclick=()=>{ this.st.kind=b.dataset.v; this.kindOpen=false;
       if(b.dataset.v==="auto") this.kindDetect(true); this.paint(); this.save() });
     this.pickInit();
@@ -1140,6 +1141,7 @@ const SV = {
       const v = x.split("|").some(tok); return neg ? !v : v });
     $$("#adv [data-when]").forEach(e=>e.classList.toggle("hid", !ok(e.dataset.when)));
   },
+  learnedSetting(k, v, msg){ this.st[k]=v; if(v===false && k==="color_cuts") this.st.color_cuts_declined=true; this.paint(); this.save(); if(msg) this.toast(msg) },
   kindCheck(){   // змінився матеріал чи трек — розпізнати заново
     const tr=this.st.music_on&&this.st.music&&this.st.music.path ? this.st.music.path : "";
     const sig=(this.curF()||[]).map(x=>(x.path||x.name)+":"+(x.duration||0)).join("|")+"#"+tr;

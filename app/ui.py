@@ -144,7 +144,7 @@ def web_root():
         return src
 UPDATE_REPO = "SadSwetty/svit-editor"   # GitHub: власник/репозиторій, звідки брати оновлення
 RESTART_CODE = 75
-BRIDGE_REV = 50        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
+BRIDGE_REV = 51        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
 URLS = {"keys": "https://platform.claude.com/settings/keys",
         "billing": "https://platform.claude.com/settings/billing",
         "usage": "https://platform.claude.com/usage"}
@@ -1269,10 +1269,21 @@ class Api:
             fs = sorted(svlog.LOG_DIR.glob(pat), key=lambda q: q.stat().st_mtime)
             files += fs[-1:] if recent_only else ([f for f in fs[-6:] if f.stat().st_mtime >= day] or fs[-1:])
         with zipfile.ZipFile(str(dst), "w", zipfile.ZIP_DEFLATED) as z:
+            # усе текстове — через redact: старі журнали на диску могли містити ключ API
+            def put(path, arc):
+                import gzip
+                raw = Path(path).read_bytes()
+                gz = str(path).endswith(".gz")
+                txt = (gzip.decompress(raw) if gz else raw).decode("utf-8", "ignore")
+                data = svlog.redact(txt).encode("utf-8")
+                z.writestr(arc, gzip.compress(data) if gz else data)
             if rp:
-                z.write(str(rp), "00_zvit.txt")
+                put(rp, "00_zvit.txt")
             for f in files:
-                z.write(str(f), "logs/" + f.name)
+                try:
+                    put(f, "logs/" + f.name)
+                except Exception:       # noqa: BLE001
+                    pass
             fr = sorted(svlog.LOG_DIR.glob("frames_*"), key=lambda q: q.stat().st_mtime)
             if fr:                                  # кадри, які бачив Claude в останньому монтажі
                 for f in sorted(fr[-1].glob("*.jpg"))[:60]:
@@ -1678,6 +1689,15 @@ class Api:
                 try:                    # як автор правив попередні монтажі — безкоштовно, до Claude
                     import edits
                     st = dict(st, _edit_rules=edits.learn(self.bridge, self._builds()))
+                    sug = edits.load().get("suggest") or {}
+                    if sug.get("color_cuts") and not st.get("color_cuts") and not st.get("color_cuts_declined"):
+                        st["color_cuts"] = True         # те, що автор щоразу робить руками, Svit робить сам
+                        svlog.log("Мої правки → налаштування: «Adjustment Clip на кожну склейку» увімкнено: " + sug["color_cuts"])
+                        try:
+                            cfg = engine.load_cfg(); cfg.setdefault("settings", {})["color_cuts"] = True; engine.save_cfg(cfg)
+                        except Exception:       # noqa: BLE001
+                            pass
+                        self._js("learnedSetting", "color_cuts", True, "Увімкнув «Adjustment Clip на кожну склейку»: " + sug["color_cuts"])
                 except Exception as e:      # noqa: BLE001
                     svlog.log("Мої правки: %r" % (e,))
             stamp = time.strftime("%Y%m%d_%H%M%S")

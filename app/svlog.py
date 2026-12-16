@@ -49,12 +49,24 @@ class _Tee:
         return False
 
 
+import re as _re
+_SECRET = _re.compile(r"(sk-ant-[a-z]{2,4}\d{0,2}-)[A-Za-z0-9_\-]{8,}|(sk-ant-)[A-Za-z0-9_\-]{16,}")
+
+
+def redact(s):
+    """Ключ API ніколи не потрапляє в журнали (журнал 16.12: повний ключ був у детальному журналі й у звіті)."""
+    try:
+        return _SECRET.sub(lambda m: (m.group(1) or m.group(2)) + "…(сховано)", s) if "sk-ant" in s else s
+    except Exception:
+        return s
+
+
 def _write_raw(s):
     if _file is None or not s:
         return
     with _lock:
         try:
-            _file.write(s)
+            _file.write(redact(s))
             _file.flush()
         except Exception:
             pass
@@ -246,7 +258,7 @@ def trace(msg):
     if _tfile is None:
         return
     t = time.time()
-    line = "[%s.%03d] %s\n" % (time.strftime("%H:%M:%S", time.localtime(t)), int(t * 1000) % 1000, msg)
+    line = redact("[%s.%03d] %s\n" % (time.strftime("%H:%M:%S", time.localtime(t)), int(t * 1000) % 1000, msg))
     with _tlock:
         try:
             _tfile.write(line)
@@ -365,7 +377,7 @@ def start_tracer(mods, caps=None):
 def _tail(p, n=400):
     try:
         lines = Path(p).read_text(encoding="utf-8", errors="ignore").splitlines()
-        return "\n".join(lines[-n:])
+        return redact("\n".join(lines[-n:]))
     except Exception as e:
         return "(не вдалося прочитати: %s)" % e
 
@@ -436,7 +448,7 @@ def report(title, error="", details="", extra=None, open_it=True):
     if dt:
         parts += ["", "--- ДЕТАЛЬНИЙ ЖУРНАЛ DAVINCI (%s, останні 800 рядків) ---" % dt.name, _tail(dt, 800)]
     try:
-        rp.write_text("\n".join(parts) + "\n", encoding="utf-8")
+        rp.write_text(redact("\n".join(parts) + "\n"), encoding="utf-8")
     except Exception:
         return None
     log("Звіт про збій: %s" % rp)
