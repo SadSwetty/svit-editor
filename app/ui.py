@@ -1422,7 +1422,8 @@ class Api:
         try:                            # у журнал — як автор правив монтажі (щоб розробник бачив)
             if self.bridge.ok:
                 import edits
-                edits.learn(self.bridge, self._builds())
+                # DaVinci може бути зайнятий (програє важкий таймлайн) — журнал не чекає на нього довше 6 с
+                edits.learn(self.bridge, self._builds(), timeout=6)
         except Exception as e:      # noqa: BLE001
             svlog.log("Мої правки: %r" % (e,))
         return self._send_logs(p)

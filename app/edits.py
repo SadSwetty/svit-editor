@@ -297,7 +297,7 @@ def summarize(facts):
     return "\n".join(rules), "; ".join(log)
 
 
-def learn(bridge, builds, log=svlog.log):
+def learn(bridge, builds, log=svlog.log, timeout=60):
     """Порівняти останні монтажі з таймлайнами в DaVinci і оновити правила. Дешево: без Claude."""
     d = load()
     recent = [b for b in builds if b.get("timelines") and b.get("job")][-8:]
@@ -305,7 +305,7 @@ def learn(bridge, builds, log=svlog.log):
         return d.get("rules", "")
     names = sorted({n for b in recent for n in b["timelines"]})
     try:
-        dump = (bridge.send("timeline_dump", {"timelines": names}, timeout=60) or {}).get("timelines") or {}
+        dump = (bridge.send("timeline_dump", {"timelines": names}, timeout=timeout) or {}).get("timelines") or {}
     except Exception as e:      # noqa: BLE001
         log("Мої правки: DaVinci не віддав таймлайни: %r" % (e,))
         return d.get("rules", "")
