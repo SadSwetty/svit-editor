@@ -144,7 +144,7 @@ def web_root():
         return src
 UPDATE_REPO = "SadSwetty/svit-editor"   # GitHub: власник/репозиторій, звідки брати оновлення
 RESTART_CODE = 75
-BRIDGE_REV = 51        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
+BRIDGE_REV = 52        # має збігатися з BRIDGE_REV у resolve/Svit Editor.py
 URLS = {"keys": "https://platform.claude.com/settings/keys",
         "billing": "https://platform.claude.com/settings/billing",
         "usage": "https://platform.claude.com/usage"}
@@ -270,6 +270,15 @@ def friendly_error(e):
         return "Claude зараз перевантажений. Спробуй за кілька хвилин."
     if "Connection" in name or "timed out" in text.lower():
         return "Немає з'єднання з інтернетом."
+    if getattr(e, "errno", None) == 13 or "Permission denied" in text or "PermissionError" in name:
+        fn = getattr(e, "filename", None) or getattr(e, "path", None) or ""
+        import ntpath
+        nm = ntpath.basename(str(fn)) if fn else "відео"
+        dv = ntpath.splitdrive(str(fn))[0] if fn else ""
+        drv = dv + " " if dv else ""
+        return ("Windows не дає прочитати «%s» на диску %s— файл зайнятий іншою програмою, ще не скачався "
+                "з хмари або диск відключився. Перевір, що диск підключений і файл відкривається, "
+                "або скопіюй папку на диск C: і спробуй ще раз." % (nm, drv))
     return text or name
 
 

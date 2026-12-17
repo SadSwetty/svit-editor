@@ -568,7 +568,7 @@
   <div class="liplist" id="liplist"></div>
   <div class="row"><button class="btn" onclick="SV.lipClear()">Зняти всі</button><button class="go" onclick="SV.lipClose()">Готово</button></div>
 </div></div></div>
-<div class="modal" id="updmodal"><div class="box"><div class="bar-title"><span>Svit Editor · оновлення</span></div><div class="inner">
+<div class="modal" id="updmodal"><div class="box"><div class="bar-title"><span id="umbt">Svit Editor · оновлення</span></div><div class="inner">
   <div class="h1" style="font-size:21px;margin:0" id="umt">Оновлення</div>
   <div class="sub2" id="ums"></div>
   <div class="notes" id="umn" style="display:none"></div>
@@ -1222,8 +1222,14 @@ const SV = {
   show(v){ TR.add("екран: "+v); $$(".view").forEach(x=>x.classList.toggle("on",x.id==="v-"+v)) },
   toast(t){ TR.add("повідомлення: "+t); const e=$("#toast"); e.textContent=t; e.classList.add("on"); clearTimeout(this._t); this._t=setTimeout(()=>e.classList.remove("on"),2600) },
 
-  async start(){
+  async start(force){
     this.lastPct=0;
+    if(!force && !this.st.music_on && this.st.music && this.st.music.path && String(this.st.lyrics||"").trim()){
+      $("#umt").textContent="«Монтаж під аудіо» вимкнено"; $("#ums").textContent="Трек «"+this.st.music.name+"» і текст пісні вибрані";
+      $("#umn").style.display="block"; $("#umn").textContent="Без «Монтажу під аудіо» трек і вписаний текст не підуть у монтаж — вийде звичайний влог без слів пісні. Увімкнути?";
+      $("#umbar").style.display="none";
+      $("#umrow").innerHTML='<button class="btn" onclick="SV.modal(false);SV.start(true)">Без треку</button><button class="go" onclick="SV.modal(false);SV.st.music_on=true;SV.paint();SV.save();SV.kindCheck();setTimeout(()=>SV.start(true),450)">Увімкнути і монтувати</button>';
+      this.modal(true,"перед монтажем"); return }
     if(!this.st.prompt.trim()){ const p=$("#prompt"); p.classList.remove("shake"); void p.offsetWidth; p.classList.add("shake"); p.focus(); this.toast("Напиши, що змонтувати, або вибери приклад"); return }
     if(!this.bridge){ this.toast("Відкрий Svit Editor через DaVinci: Workspace → Scripts"); return }
     if(!this.cur().length){ this.toast("Спершу вибери матеріал і натисни «Оновити»"); return }
@@ -1308,7 +1314,7 @@ const SV = {
       if(loud){ this.sheet(false); this.updInfo() }
     } else { $("#updstate").textContent="Остання версія ✓"; if(loud) this.toast("У тебе остання версія") }
   },
-  modal(on){ $("#updmodal").classList.toggle("on",on) },
+  modal(on,title){ $("#umbt").textContent="Svit Editor · "+(title||"оновлення"); $("#updmodal").classList.toggle("on",on) },
   updInfo(){
     const r=this.upd; if(!r) return;
     $("#umt").textContent="Svit Editor "+r.version+(r.prerelease?" · тестова":""); $("#ums").textContent="Зараз у тебе "+r.current;

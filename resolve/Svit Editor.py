@@ -64,7 +64,7 @@ try:
     BRIDGE_VERSION = (HOME / "VERSION").read_text().strip()
 except Exception:
     BRIDGE_VERSION = "?"
-BRIDGE_REV = 51      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
+BRIDGE_REV = 52      # версія протоколу DaVinci-частини; вікно перевіряє, чи вона свіжа
 SCRIPT_PATH = SCRIPTS_DIR / "Svit Editor.py"
 LOG_PATH = LOG_DIR / ("davinci_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
 SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "4:3": (1440, 1080),
@@ -658,7 +658,18 @@ class Session:
 
     @property
     def project(self):
-        return self.resolve.GetProjectManager().GetCurrentProject()
+        # DaVinci міг закрити проєкт / перезапустити скриптовий рушій — тоді старий об'єкт «мертвий»
+        if not _live(self.resolve):
+            r = get_resolve(wait=3.0)
+            if not r:
+                raise RuntimeError("Зв'язок з DaVinci втрачено (проєкт закрили або DaVinci перезапустився). "
+                                   "Відкрий проєкт і запусти Svit Editor знову: Workspace → Scripts → Svit Editor.")
+            self.resolve = r
+            L("DaVinci · підключився заново")
+        p = self.resolve.GetProjectManager().GetCurrentProject()
+        if not p:
+            raise RuntimeError("У DaVinci не відкрито проєкт — відкрий його і натисни «Оновити».")
+        return p
 
     def collect(self, mode):
         project = self.project

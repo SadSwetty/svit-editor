@@ -4231,6 +4231,27 @@ def write_srt(path, chunk_lists, upper=True):
 
 # ======================================================================= запуск
 
+class SourceUnreadable(OSError):
+    def __init__(self, path, err):
+        super().__init__(13, "Не читається файл", str(path))
+        self.path, self.err = str(path), err
+
+
+def file_read_error(path):
+    """None, якщо файл читається від початку до кінця (перший і останній мегабайт); інакше — текст помилки."""
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as f:
+            f.read(1 << 20)
+            if size > (2 << 20):
+                f.seek(size - (1 << 20))
+                f.read(1 << 20)
+        return None
+    except OSError as e:
+        return "%s: %s" % (type(e).__name__, e.strerror or e)
+    except Exception as e:      # noqa: BLE001
+        return repr(e)
+
 class Job:
     """Один монтаж. progress(stage, overall 0..1, message, extra) викликається з цього потоку."""
 
@@ -4256,6 +4277,35 @@ class Job:
     def check(self):
         if self.cancel.is_set():
             raise Cancelled()
+
+    def drop_unreadable(self):
+        """Файл, який Windows/диск не дає дочитати (зайнятий іншою програмою, хмара не докачала,
+        мережевий диск відпав), — не валить увесь монтаж: пробую ще раз, потім пропускаю з попередженням."""
+        srcs = self.job.get("sources") or []
+        bad = []
+        for src in srcs:
+            err = None
+            for att in range(3):
+                self.check()
+                err = file_read_error(src.get("path"))
+                if not err:
+                    break
+                _log("Не читається «%s» (спроба %d): %s" % (src.get("name"), att + 1, err))
+                time.sleep(1.5)
+            if err:
+                bad.append((src, err))
+        if not bad:
+            return
+        if len(bad) == len(srcs):
+            src, err = bad[0]
+            raise SourceUnreadable(src.get("path"), err)
+        ids = {id(b[0]) for b in bad}
+        self.job["sources"] = [x for x in srcs if id(x) not in ids]
+        self.total = sum(x["duration"] for x in self.job["sources"]) or 1.0
+        names = ", ".join(b[0].get("name", "?") for b in bad[:6]) + (" …" if len(bad) > 6 else "")
+        self.warnings.append("Не вдалося прочитати: %s — Windows не дає доступу до файлу (зайнятий іншою "
+                             "програмою, ще качається з хмари або диск відключився). Змонтовано без них." % names)
+        _log("Пропустив нечитабельні: " + names)
 
     def report(self, stage, frac, msg, **extra):
         done = 0.0
@@ -4463,6 +4513,7 @@ class Job:
         cfg = load_cfg()
         _log(f"Глибина роздумів Claude: {set_effort(s)}")
         self.report("prepare", 0.5, "Готуюсь до аналізу")
+        self.drop_unreadable()
         n = len(job["sources"])
         self.resolve_mic()
         s = self.s = job["settings"]
