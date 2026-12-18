@@ -18,28 +18,85 @@ AUDIO_EXT = {".wav", ".wave", ".bwf", ".mp3", ".mp2", ".aif", ".aiff", ".aifc", 
              ".mka", ".tta", ".au", ".snd", ".spx", ".dsf", ".dff"}
 
 
-def decode_mono(path, sr=SR):
+def iter_mono(path, sr=SR, start=0.0, dur=None, check=None, on_pct=None):
+    """Звук файлу шматками int16 моно. start/dur — лише потрібна ділянка (секунди від початку файлу):
+    перемотуємо туди й зупиняємось після кінця, а не читаємо весь файл.
+    18.12: з 2-годинних концертних записів брались шматки по ~4 хв, а Svit декодував кожен файл повністю —
+    25+ хв на «Шукаю найгучніші моменти» замість хвилини."""
     import av
     c = av.open(str(path))
     try:
         if not c.streams.audio:
             raise RuntimeError("У файлі немає звуку.")
-        res = av.AudioResampler(format="s16", layout="mono", rate=sr)
-        chunks = []
+        st = c.streams.audio[0]
         try:
-            c.streams.audio[0].thread_type = "AUTO"
+            st.thread_type = "AUTO"
         except Exception:
             pass
-        for frame in c.decode(c.streams.audio[0]):
+        res = av.AudioResampler(format="s16", layout="mono", rate=sr)
+        start = max(0.0, float(start or 0))
+        need = int(round(float(dur) * sr)) if dur else None
+        s0 = 0.0
+        try:
+            if st.start_time is not None and st.time_base:
+                s0 = float(st.start_time * st.time_base)
+        except Exception:
+            s0 = 0.0
+        target = s0 + start
+        seeked = False
+        if start > 1.0 and st.time_base:
+            try:
+                c.seek(int(target / st.time_base), stream=st, backward=True, any_frame=False)
+                seeked = True
+            except Exception:
+                seeked = False
+        skip, first, got, n = 0, True, 0, 0
+        for frame in c.decode(st):
+            if first:
+                first = False
+                ft = frame.time
+                if ft is None:
+                    ft = target if seeked else s0
+                skip = max(0, int(round((target - ft) * sr)))
             for f in res.resample(frame):
-                chunks.append(f.to_ndarray().ravel())
+                a = f.to_ndarray().ravel()
+                if skip:
+                    d = min(skip, len(a))
+                    a = a[d:]
+                    skip -= d
+                if need is not None and got + len(a) > need:
+                    a = a[:need - got]
+                if len(a):
+                    got += len(a)
+                    yield a
+            n += 1
+            if n % 200 == 0:
+                if check:
+                    check()
+                if on_pct and need:
+                    on_pct(min(1.0, got / need))
+            if need is not None and got >= need:
+                return
         try:
             for f in res.resample(None):
-                chunks.append(f.to_ndarray().ravel())
+                a = f.to_ndarray().ravel()
+                if skip:
+                    d = min(skip, len(a))
+                    a = a[d:]
+                    skip -= d
+                if need is not None:
+                    a = a[:max(0, need - got)]
+                if len(a):
+                    got += len(a)
+                    yield a
         except Exception:
             pass
     finally:
         c.close()
+
+
+def decode_mono(path, sr=SR, start=0.0, dur=None, check=None, on_pct=None):
+    chunks = list(iter_mono(path, sr, start, dur, check, on_pct))
     if not chunks:
         raise RuntimeError("Не вдалося прочитати звук.")
     return np.concatenate(chunks).astype(np.float32) / 32768.0
@@ -287,21 +344,27 @@ def song_features(path):
     return {"env": onset_envelope(y), "chroma": chroma(y)}
 
 
-def sync_offset(song_path, video_path, song_env=None, window=None):
+def sync_offset(song_path, video_path, song_env=None, window=None, span=None, check=None):
     """Де в пісні звучить дубль: крос-кореляція ударів і гармонії звуку камери з треком.
     window=(початок, кінець) шматка пісні в секундах — шукаємо лише зсуви, де дубль перекриває цей шматок.
-    Повертає (offset, впевненість): момент пісні = секунда джерела + offset."""
+    span=(початок, тривалість) використаної ділянки відео — слухаємо лише її, а не весь файл.
+    Повертає (offset, впевненість): момент пісні = секунда джерела (від початку span) + offset."""
     fps = SR / HOP
     if not isinstance(song_env, dict):
         song_env = {"env": song_env} if isinstance(song_env, np.ndarray) else song_features(song_path)
     import acache
-    v = acache.get(video_path, "onset")
-    cb = acache.get(video_path, "chroma")
+    if span:
+        a0, d0 = max(0.0, float(span[0] or 0)), float(span[1])
+        sfx = "_%d_%d" % (round(a0 * 1000), round(d0 * 1000))
+    else:
+        a0, d0, sfx = 0.0, None, ""
+    v = acache.get(video_path, "onset" + sfx)
+    cb = acache.get(video_path, "chroma" + sfx)
     yv = None
     if v is None or (song_env.get("chroma") is not None and cb is None):
-        yv = decode_mono(video_path)
-        v = acache.put(video_path, "onset", onset_envelope(yv).astype(np.float32))
-        cb = acache.put(video_path, "chroma", chroma(yv).astype(np.float32))
+        yv = decode_mono(video_path, SR, a0, d0, check)
+        v = acache.put(video_path, "onset" + sfx, onset_envelope(yv).astype(np.float32))
+        cb = acache.put(video_path, "chroma" + sfx, chroma(yv).astype(np.float32))
     if len(v) < fps * 4:
         return None, 0.0
     a = song_env["env"].astype(np.float64).copy()
@@ -330,7 +393,7 @@ def sync_offset(song_path, video_path, song_env=None, window=None):
     score = z(_xcorr(a, b) / norm)
     ca = song_env.get("chroma")
     if ca is not None:
-        cb = cb if cb is not None else chroma(yv if yv is not None else decode_mono(video_path))
+        cb = cb if cb is not None else chroma(yv if yv is not None else decode_mono(video_path, SR, a0, d0, check))
         la, lb = min(len(ca), len(a)), min(len(cb), len(b))
         if la == len(a) and lb == len(b):
             cc = sum(_xcorr(ca[:, j].astype(np.float64), cb[:, j].astype(np.float64)) for j in range(12))
@@ -476,8 +539,10 @@ def snap_to_bar(t, prof, tol=1.2):
     return float(t)
 
 
-def video_features(video_path):
-    yv = decode_mono(video_path)
+def video_features(video_path, span=None, check=None):
+    """span=(початок, тривалість) — лише використана ділянка відео; секунди відліку — від її початку."""
+    a0, d0 = (max(0.0, float(span[0] or 0)), float(span[1])) if span else (0.0, None)
+    yv = decode_mono(video_path, SR, a0, d0, check)
     return {"env": onset_envelope(yv), "chroma": chroma(yv), "dur": len(yv) / SR}
 
 

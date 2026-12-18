@@ -1042,60 +1042,50 @@ def talk_pieces(seg, words, quiet, pad=0.12, bleep=False):
     return out
 
 
-def audio_energy(path, on_pct, check, duration):
-    """Гучність по секундах, 0–9."""
-    import av
+def audio_energy(path, on_pct, check, duration, start=0.0):
+    """Гучність по секундах, 0–9, для ділянки [start, start + duration] файлу (секунда 0 = start).
+    Слухаємо лише цю ділянку: перемотка в потрібне місце, стоп після кінця."""
     import numpy as np
     import mic as _mic
     import acache
-    if not _mic.entry(path):
-        hit = acache.get(path, "energy")
-        if isinstance(hit, list):
-            return hit
-    if _mic.entry(path):
-        y = _mic.audio(path, 8000)
-        levels = [20 * math.log10(float(np.sqrt(np.mean(y[i:i + 8000] ** 2))) + 1e-9)
-                  for i in range(0, len(y) - 7999, 8000)]
+    import music as _mu
+    rate = 8000
+    start = max(0.0, float(start or 0))
+    n_sec = int(math.ceil(duration))
+
+    def norm(levels):
         if not levels:
             return []
         lo = float(np.percentile(levels, 10))
         span = max(float(np.percentile(levels, 98)) - lo, 1e-6)
         return [int(max(0, min(9, round(9 * (v - lo) / span)))) for v in levels]
+
+    if _mic.entry(path):
+        y = _mic.audio(path, rate)
+        y = y[int(start * rate):int((start + duration) * rate)]
+        return norm([20 * math.log10(float(np.sqrt(np.mean(y[i:i + rate] ** 2))) + 1e-9)
+                     for i in range(0, len(y) - rate + 1, rate)])
+    tag = "energy_%d_%d" % (round(start * 1000), round(duration * 1000))
+    hit = acache.get(path, tag)
+    if isinstance(hit, list):
+        return hit
+    whole = acache.get(path, "energy")          # кеш старих версій: гучність усього файлу
+    if isinstance(whole, list) and len(whole) >= int(start) + n_sec - 1:
+        return whole[int(start):int(start) + n_sec]
+    levels, acc = [], np.zeros(0, dtype=np.float32)
     try:
-        c = av.open(str(path))
-    except Exception:
-        return []
-    if not c.streams.audio:
-        c.close()
-        return []
-    rate = 8000
-    res = av.AudioResampler(format="s16", layout="mono", rate=rate)
-    levels, acc, n = [], np.zeros(0, dtype=np.float32), 0
-    try:
-        for frame in c.decode(c.streams.audio[0]):
-            for f in res.resample(frame):
-                a = f.to_ndarray().astype(np.float32).ravel() / 32768.0
-                acc = np.concatenate([acc, a])
-                while len(acc) >= rate:
-                    chunk, acc = acc[:rate], acc[rate:]
-                    rms = float(np.sqrt(np.mean(chunk ** 2)))
-                    levels.append(20 * math.log10(rms + 1e-9))
-            n += 1
-            if n % 200 == 0:
-                check()
-                on_pct(min(1.0, len(levels) / max(duration, 1)))
+        for a in _mu.iter_mono(path, rate, start, duration, check, on_pct):
+            acc = np.concatenate([acc, a.astype(np.float32) / 32768.0])
+            while len(acc) >= rate:
+                chunk, acc = acc[:rate], acc[rate:]
+                levels.append(20 * math.log10(float(np.sqrt(np.mean(chunk ** 2))) + 1e-9))
     except Cancelled:
         raise
     except Exception:
         pass
-    finally:
-        c.close()
     if not levels:
         return []
-    lo = float(np.percentile(levels, 10))
-    hi = float(np.percentile(levels, 98))
-    span = max(hi - lo, 1e-6)
-    return acache.put(path, "energy", [int(max(0, min(9, round(9 * (v - lo) / span)))) for v in levels])
+    return acache.put(path, tag, norm(levels))
 
 
 def energy_text(levels):
@@ -4352,7 +4342,7 @@ class Job:
                 self.report("sound", 0.45 + 0.55 * (k - 1) / max(1, len(srcs)),
                             f"Шукаю треки у відео · {k} з {len(srcs)}", file=src.get("name"))
                 try:
-                    vf = _m.video_features(src["path"])
+                    vf = _m.video_features(src["path"], (src_off(src), src["duration"]), self.check)
                     hit = _m.find_track([f for _, f in feats], vf)
                 except Cancelled:
                     raise
@@ -4361,7 +4351,7 @@ class Job:
                     continue
                 if hit:
                     tid = feats[hit[0]][0]
-                    off = round(hit[1] + src_off(src), 3)
+                    off = round(hit[1], 3)      # video_features слухає вже з початку використаної ділянки
                     found[str(src["id"])] = {"track": tid, "offset": off, "conf": hit[2]}
                     _log(f"У «{src.get('name')}» звучить трек №{tid} «{tracks[tid]['name']}»: "
                          f"секунда відео t = {off:+.1f} с треку, впевненість {hit[2]}")
@@ -4396,9 +4386,10 @@ class Job:
                         file=src.get("name"))
             lip = src.get("name") in marked
             try:
-                off, conf = _m.sync_offset(song_path, src["path"], env)
+                off, conf = _m.sync_offset(song_path, src["path"], env,
+                                           span=(src_off(src), src["duration"]), check=self.check)
                 if off is not None:
-                    off = round(off + src_off(src), 3)   # зсув відносно початку використаної частини
+                    off = round(off, 3)   # слухаємо лише використану частину — зсув уже відносно її початку
             except Cancelled:
                 raise
             except Exception as e:
@@ -4597,9 +4588,7 @@ class Job:
             def sp(f, base=done_sec, dur=src["duration"], k=k, name=src["name"]):
                 self.report("sound", (base + f * dur) / self.total,
                             f"Шукаю найгучніші моменти · відео {k} з {n}", file=name)
-            lv = audio_energy(src["path"], sp, self.check, src_off(src) + src["duration"])
-            w0 = int(src_off(src))
-            data[src["id"]]["energy"] = lv[w0:w0 + int(math.ceil(src["duration"]))] if (w0 or src.get("trimmed")) else lv
+            data[src["id"]]["energy"] = audio_energy(src["path"], sp, self.check, src["duration"], src_off(src))
             done_sec += src["duration"]
 
         frames = {}
