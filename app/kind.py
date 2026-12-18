@@ -172,6 +172,25 @@ def clip_class(f, has_track):
     return "ambient"
 
 
+_SONG_WORDS = ("плейбек", "playback", "мінус", "minus", "instrumental", "інструментал", "master", "мастер",
+               "пісня", "сингл", "single")
+
+
+def _songish_name(path):
+    """Назва файлу чи папки прямо каже, що це пісня/фонограма."""
+    low = str(path).lower().replace("\\", "/")
+    return any(w in low for w in _SONG_WORDS)
+
+
+def _duration(path):
+    import av
+    try:
+        with av.open(str(path)) as c:
+            return float(c.duration or 0) / 1e6
+    except Exception:
+        return 0.0
+
+
 def track_features(path):
     """Трек: це пісня чи запис голосу (мікрофон)?"""
     import engine
@@ -180,8 +199,20 @@ def track_features(path):
     if y is None:
         return None
     speech = _speech(y)
-    t = {"speech": round(speech, 3), "music": _musicness(y, 16000)}
-    t["voice"] = bool(t["speech"] >= 0.45 and t["music"] < 0.45)
+    mus = _musicness(y, 16000)
+    if speech >= 0.45 and mus < 0.45:
+        # співаний вокал з тихим акомпанементом VAD теж бере за мову — перевіряю ще інші місця треку
+        try:
+            dur = _duration(path)
+            for frac in (0.25, 0.75):
+                if dur and dur > 40:
+                    y2 = _sample(path, 16000, secs=20, dur=dur, start=max(0.0, dur * frac - 10))
+                    if y2 is not None:
+                        mus = max(mus, _musicness(y2, 16000))
+        except Exception:
+            pass
+    t = {"speech": round(speech, 3), "music": round(float(mus), 3)}
+    t["voice"] = bool(t["speech"] >= 0.45 and t["music"] < 0.45 and not _songish_name(path))
     try:
         t["feats"] = None if t["voice"] else music.song_features(path)
     except Exception:
@@ -229,6 +260,22 @@ def detect(sources, track=None, log=lambda m: None, check=lambda: None):
         feats.append(f)
     n = len(feats) or 1
     cnt = {c: sum(1 for f in feats if f["cls"] == c) for c in ("song", "music", "speech", "ambient", "silent")}
+    if tf and tf.get("voice") and (cnt["music"] + cnt["song"]) / n >= 0.4:
+        # у відео переважно жива музика — тоді трек поруч майже напевно пісня, а не мікрофон розмови
+        log(f"Трек схожий на голос (мова {tf['speech']}, музичність {tf['music']}), але у відео жива музика — вважаю його піснею")
+        tf["voice"] = False
+        try:
+            import music
+            tf["feats"] = music.song_features(track)
+        except Exception:
+            tf["feats"] = None
+        if tf.get("feats"):
+            for src, f in zip(pick, feats):
+                check()
+                g = clip_features(src["path"], src.get("duration"), track=tf["feats"], offset=src.get("offset") or 0)
+                f.update({k: v for k, v in g.items() if k not in ("name", "dur")})
+                f["cls"] = clip_class(f, True)
+            cnt = {c: sum(1 for f in feats if f["cls"] == c) for c in ("song", "music", "speech", "ambient", "silent")}
     share = {c: cnt[c] / n for c in cnt}
     durs = sorted(f["dur"] for f in feats if f["cls"] == "speech")
     med_speech = durs[len(durs) // 2] if durs else 0.0

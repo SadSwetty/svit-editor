@@ -617,6 +617,8 @@ class Api:
     def silence(self):
         """Закриває Quick Look, який macOS міг увімкнути у вікні вибору файлу (пробіл на пісні) —
         він грає весь трек і лишається жити в процесі Svit після закриття діалогу."""
+        if sys.platform != "darwin":
+            return None             # Quick Look є лише на Mac
         def _close():
             try:
                 try:
