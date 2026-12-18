@@ -2146,8 +2146,10 @@ def append_exact(mp, tl, infos, metas, start, tfps):
         model = max(models, key=lambda m: sum(1 for n_, r_, got_ in hist if pred(m, n_, r_) == got_))
         base = int(round(need / ratio))
         n = min(range(max(1, base - 2), base + 3), key=lambda c: (abs(pred(model, c, ratio) - need), abs(c - base)))
-        try:                                   # не вилазимо за кінець файлу
-            total = int(float(src.get("duration") or 0) * sfps)
+        try:                                   # не вилазимо за кінець використаної частини файлу
+            # duration — довжина обрізаного шматка, а startFrame рахується від початку файлу (з offset):
+            # без offset кожен шматок з довгого запису обрізався до 1 кадру (18.12 — камери зникли з монтажу)
+            total = int((float(src.get("offset") or 0) + float(src.get("duration") or 0)) * sfps)
             if total > 2:
                 n = max(1, min(n, total - 1 - int(info["startFrame"])))
         except Exception:
