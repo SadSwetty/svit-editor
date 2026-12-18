@@ -745,3 +745,14 @@ textarea.storyidea{min-height:64px}
 .tour .dots i{width:7px;height:7px;border:1.5px solid #141414;border-radius:50%}
 .tour .dots i.on{background:#141414}
 .tour [data-a="next"]{background:var(--ink);color:var(--paper3)}
+
+/* голосовий ввід */
+.micwrap{position:relative}
+.micwrap textarea{padding-right:44px}
+.micbtn{position:absolute;right:8px;bottom:10px;width:30px;height:30px;border:1.5px solid var(--ink);background:var(--paper3);
+  color:var(--ink);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;border-radius:50%}
+.micbtn svg{width:16px;height:16px}
+.micbtn:hover{background:var(--mark)}
+.micbtn.rec{background:#E0352B;color:#fff;border-color:#E0352B;animation:micpulse 1s ease-in-out infinite}
+.micbtn.busy{opacity:.55;cursor:wait}
+@keyframes micpulse{0%,100%{box-shadow:0 0 0 0 rgba(224,53,43,.5)}50%{box-shadow:0 0 0 6px rgba(224,53,43,0)}}

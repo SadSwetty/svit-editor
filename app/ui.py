@@ -1502,6 +1502,41 @@ class Api:
     def open_logs_folder(self):
         svlog.open_folder()
 
+    def dictate(self, b64, lang="uk", model="medium"):
+        """Голосовий ввід: запис з мікрофона (webm з вікна) → текст. Розпізнавання на цьому компі, безкоштовно."""
+        import tempfile
+        try:
+            data = base64.b64decode(b64 or "")
+        except Exception:
+            return {"error": "Запис не прочитався — спробуй ще раз"}
+        if len(data) < 1500:
+            return {"error": "Запис занадто короткий — тримай кнопку довше або говори ближче до мікрофона"}
+        if model not in ("small", "medium", "large-v3", "large-v3-turbo"):
+            model = "medium"
+        t0 = time.time()
+        fd, p = tempfile.mkstemp(suffix=".webm")
+        try:
+            os.write(fd, data)
+            os.close(fd)
+            tr = getattr(self, "_dict_tr", None)
+            if tr is None or tr.model_name != model:
+                engine.ensure_model(model, lambda f, m: None)
+                tr = engine.Transcriber(model, lang or None)
+                self._dict_tr = tr
+            tr.language = lang or None
+            segs, _ = tr.run(p, lambda f: None, lambda: None)
+            text = " ".join(x.get("text", "") for x in segs).strip()
+            svlog.log("Диктування: %d КБ запису → %d символів за %.1f с" % (len(data) // 1024, len(text), time.time() - t0))
+            return {"text": text}
+        except Exception as e:      # noqa: BLE001
+            svlog.log("Диктування не вдалося: %r" % (e,))
+            return {"error": "Не вдалося розпізнати голос: %s" % (e,)}
+        finally:
+            try:
+                os.unlink(p)
+            except Exception:
+                pass
+
     def detect_kind(self, sources, track=""):
         """Тип матеріалу для рядка «Розпізнав: …» — безкоштовно, без Claude."""
         try:

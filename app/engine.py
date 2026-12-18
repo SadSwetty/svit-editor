@@ -1851,6 +1851,19 @@ AGENTS = {
 - чергуй сцену й зал: артист — реакція людей — загальний план; не бери шматки, де нічого не відбувається;
 - темп росте до кульмінації; склейки в біт; ролик закінчується на піку, а не на затуханні;
 - живий звук концерту лишай, якщо окремий трек не накладено."""),
+    "live": ("Лайв під трек — уся пісня з кількох камер", """- це не промо-нарізка, а лайв-відео цілої пісні: глядач має відчути, що він на концерті; звук — трек автора
+  (живий звук з концерту), картинку монтуєш під нього як режисер концертного фільму;
+- ЙДИ ЗА БУДОВОЮ ПІСНІ (див. «ВОКАЛ» і «МУЗИКА»): вступ — загальні плани сцени, світло, зал, дрон-проліт;
+  куплет — спокійніше: артист середнім і крупним планом, ОДИН РЯДОК = ОДИН ПЛАН, склейка на початку чи в кінці
+  рядка, не посеред слова; приспів і кульмінація — темп росте: зал, руки, загальні плани, дрон на піку;
+  проігрaш / без вокалу — музиканти (барабани, гітара), зал, дрони; фінал — загальний план або дрон, останній акорд тримай;
+- НЕ ЧЕРГУЙ ДЖЕРЕЛА ПО КОЛУ. Кожен план обирай під момент пісні: хто зараз головний (голос, соло, зал);
+- коли співають — щонайменше 2/3 часу видно співака (ліпсінк-джерела); перебивки на зал чи музикантів — між рядками;
+- джерела без звуку (дрони, прольоти над залом) — на вступ, проігрaші, переходи між частинами, кульмінацію й фінал;
+  у куплеті посеред рядка дрон не став; не частіше ніж раз на 15–20 с, якщо це не проігрaш;
+- довжина ролика — увесь вибраний шматок треку; темп склейок — з налаштування «динаміка», але в куплетах плани
+  довші, у приспівах коротші: різниця між частинами має відчуватись;
+- у підписі — що це лайв і де він був, якщо це видно з матеріалу."""),
     "vlog": ("Влог", """- історія дня по порядку: зав'язка (куди/навіщо) → події → підсумок чи панчлайн;
 - де людина говорить у камеру — сенс важливіший за картинку: не обривай фрази, бери цілі думки;
 - між розмовами — короткі (1–2 с) живі кадри місця й людей, щоб тримати темп;
@@ -1971,6 +1984,52 @@ def retake_text(segs):
             + ["[%.1f–%.1f] %s" % hh for hh in h[:60]])
 
 
+def live_take(job):
+    """Лайв цілої пісні з кількох камер під трек автора: ≥2 джерела синхронізовані з треком і шматок треку ≥ 60 с.
+    Тоді замість «Промо пісні» (15–25 с реклама) працює агент «Лайв» — монтаж за будовою пісні."""
+    s = job.get("settings") or {}
+    if s.get("talk_mode") or s.get("agent") not in ("promo", "concert", "live"):
+        return False
+    if s.get("agent") == "live":
+        return True
+    mi = job.get("music_info") or {}
+    return len(job.get("sync") or {}) >= 2 and float(mi.get("length") or 0) >= 60
+
+
+def vocal_text(job):
+    """Де в треку співають, а де проігрaш — з почутих слів (час від початку ролика)."""
+    heard = job.get("lyrics_heard") or job.get("vocal_heard") or []
+    mi = job.get("music_info") or {}
+    if not heard or not mi:
+        return ""
+    ms0, ln = float(mi.get("start", 0)), float(mi.get("length") or 0)
+    ws = sorted((float(w["start"]) - ms0, float(w["end"]) - ms0, str(w.get("word", "")).strip())
+                for w in heard if isinstance(w, dict) and w.get("start") is not None)
+    ws = [w for w in ws if w[1] > 0 and w[0] < ln]
+    if not ws:
+        return ""
+    ph, cur = [], [ws[0]]
+    for w in ws[1:]:
+        if w[0] - cur[-1][1] > 1.2 or w[0] - cur[0][0] > 9:
+            ph.append(cur)
+            cur = [w]
+        else:
+            cur.append(w)
+    ph.append(cur)
+    out, t = [], 0.0
+    for p in ph:
+        a, b = max(0.0, p[0][0]), min(ln, p[-1][1])
+        if a - t >= 3:
+            out.append("%.1f–%.1f с: без вокалу" % (t, a))
+        out.append("%.1f–%.1f с: співають «%s»" % (a, b, " ".join(x[2] for x in p)[:70]))
+        t = b
+    if ln - t >= 3:
+        out.append("%.1f–%.1f с: без вокалу" % (t, ln))
+    return ("ВОКАЛ (з розпізнавання треку; слова можуть бути з помилками, важливі межі): де співають і де проігрaш. "
+            "Склейки став між фразами, не посеред; «без вокалу» — місце для залу, музикантів і дронів:\n"
+            + "\n".join(out[:120]))
+
+
 def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_videos=None):
     s = job["settings"]
     _DEDUP.update({"in": 0, "out": 0})
@@ -1995,8 +2054,9 @@ def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_video
     if s.get("frames"):
         head += ["", "Додай у JSON верхнього рівня поле \"seen\": {\"<номер джерела>\": \"1–2 речення: що в кадрі — "
                  "хто/що, де, план, світло, що відбувається\"} — для журналу автора, коротко."]
-    if s.get("agent") in AGENTS and not s.get("talk_mode"):
-        head += ["", "АГЕНТ «%s» — ти зараз саме такий монтажер:\n%s" % AGENTS[s["agent"]]]
+    ag_ = "live" if live_take(job) else s.get("agent")
+    if ag_ in AGENTS and not s.get("talk_mode"):
+        head += ["", "АГЕНТ «%s» — ти зараз саме такий монтажер:\n%s" % AGENTS[ag_]]
     if s.get("talk_mode"):
         head += ["", TALK_RULES + ("" if s.get("talk_hook", True) else
                                    "\n- зачіпку з середини не став: ролик іде від початку думки.")]
@@ -2113,6 +2173,9 @@ def build_content(job, data, frames, refs, seg_window=0, frame_step=1, ref_video
     if job.get("music_info"):
         import music as _m
         content.append({"type": "text", "text": _m.music_text(job["music_info"])})
+        vt = vocal_text(job)
+        if vt:
+            content.append({"type": "text", "text": vt})
         if job.get("lyrics_timing"):
             ms0 = float(job["music_info"].get("start", 0))
             ll = [f"{max(0, ln['start'] - ms0):.1f}–{ln['end'] - ms0:.1f} с: {ln['text']}"
@@ -4662,6 +4725,21 @@ class Job:
             if (s.get("cinematic") and s.get("take_sync", True)) or (lyr and s.get("song_sync", True)) \
                     or s.get("lipsync") or s.get("lip_auto"):
                 job["sync"] = self._sync_takes(_m, mu["path"])
+            if not lyr and live_take(job) and s.get("song_sync", True):
+                self.report("sound", 0.96, "Слухаю спів: де куплети, а де проігрaші")
+                try:
+                    ensure_model(s.get("whisper_model", "medium"),
+                                 lambda f, m: self.report("sound", 0.96, m), self.check)
+                    job["vocal_heard"] = transcribe_song(mu["path"], mu.get("start", 0), mu.get("end", 30),
+                                                         s.get("whisper_model", "medium"), s.get("language"), "",
+                                                         self.check)
+                except Cancelled:
+                    raise
+                except Exception as e:
+                    _log(f"Вокал треку: не вдалося розпізнати: {e!r}")
+            if live_take(job):
+                _log("Агент: Лайв під трек (синхронних джерел %d, шматок треку %.0f с)"
+                     % (len(job.get("sync") or {}), float((job.get("music_info") or {}).get("length") or 0)))
             if lyr:
                 self.report("sound", 0.96, "Слухаю спів і прив'язую слова пісні")
                 try:

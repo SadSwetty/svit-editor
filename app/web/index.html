@@ -91,12 +91,15 @@
         <span class="seg dur" id="hookv"><button data-v="0">1 версія</button><button data-v="2">2 варіанти</button><button data-v="3">3 варіанти</button></span>
         <span class="seg dur" id="hookt"><button data-v="1">Текст-зачіпка</button></span>
         <i class="i" data-tip="Перша секунда вирішує, чи людину зачепить. Svit сам оцінює кожен кадр окремою моделлю (обличчя, людина великим планом, силует, контраст) і ставить на старт найсильніший — пейзаж з маленькою фігурою на початок не піде. «2/3 варіанти» — той самий ролик з різними початками, у назві таймлайну видно тип хука: викладай і дивись, що краще тримає. «Текст-зачіпка» — Claude пише короткий особистий рядок від тебе, який висить великим перші 2–3 секунди.">i</i></div>
-      <textarea id="prompt" placeholder="Наприклад: з усіх записів концертів зроби 5 вертикальних відео по 20–30 секунд. Бери дропи й моменти, де зал співає. На ударних — різкий зум, тримай мене в центрі кадру."></textarea>
+      <div class="micwrap"><textarea id="prompt" placeholder="Наприклад: з усіх записів концертів зроби 5 вертикальних відео по 20–30 секунд. Бери дропи й моменти, де зал співає. На ударних — різкий зум, тримай мене в центрі кадру."></textarea><button type="button" class="micbtn" data-mic="prompt" title="Надиктувати голосом (ще раз — стоп)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg></button></div>
       <div class="chips" id="examples"></div>
       <div class="durrow"><span class="durlbl">Тривалість кожного відео</span>
         <span class="seg dur" id="dur"><button data-v="auto">Авто</button><button data-v="15">15 с</button><button data-v="30">30 с</button><button data-v="60">60 с</button><button data-v="custom">Вручну</button></span>
         <span class="durcust" id="durcust"><input id="dursec" type="number" min="3" max="1800" step="1"> с</span>
         <span class="durnote" id="durnote"></span></div>
+      <div class="durrow pacerow"><span class="durlbl">Темп</span>
+        <span class="seg dur" id="pacev"><button data-v="fast">Швидкий</button><button data-v="normal">Нормальний</button><button data-v="slow">Повільний</button><button data-v="cinematic">Синематик</button></span>
+        <i class="i" data-tip="Як часто склейки. Швидкий — 1–2,5 с на план (TikTok). Нормальний — 3–6 с. Повільний — довгі плани. Синематик — як у кліпах і кіно: довгі плани, рух, дихання."></i></div>
       <div class="refs">
         <div class="refhead"><span>Референси — чим надихатись</span><span class="sp"></span>
           <i class="i" data-tip="Відео й кадри, які тобі подобаються. Svit Editor порахує їхній темп склейок і покаже Claude кадри з різних планів — монтаж вийде в схожому дусі. Посилання завантажуються в мінімальній якості лише для аналізу і видаляються.">i</i></div>
@@ -473,7 +476,7 @@
       <div class="mtlinfo"><div class="seg" id="emode"><button data-v="full">Весь ролик</button><button data-v="range">Тільки ділянку</button></div>
         <span class="mono" id="erange"></span><span class="sp"></span><span class="mono" id="ecost"></span></div>
       <div class="editrow">
-        <textarea id="edittext" placeholder="Наприклад: другий ролик зроби довшим, прибери склейку на 0:12, менше зумів у третьому"></textarea>
+        <div class="micwrap"><textarea id="edittext" placeholder="Наприклад: другий ролик зроби довшим, прибери склейку на 0:12, менше зумів у третьому"></textarea><button type="button" class="micbtn" data-mic="edittext" title="Надиктувати голосом (ще раз — стоп)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg></button></div>
         <button class="go" onclick="SV.revise()">Змінити</button>
       </div>
       <div class="chips" id="editchips"></div>
@@ -603,6 +606,35 @@ const $$ = s => [...document.querySelectorAll(s)];
 const NUMS = [["Авто — як у запиті",""],...Array.from({length:20},(_,i)=>[String(i+1),String(i+1)])];
 const LENS = [["Авто — як у запиті","на твій розсуд, з урахуванням запиту"],["До 15 секунд","до 15 секунд"],["15–30 секунд","15–30 секунд"],["30–60 секунд","30–60 секунд"],["1–3 хвилини","1–3 хвилини"],["3–10 хвилин","3–10 хвилин"]];
 const FMTS = [["9:16","Вертикальне",14,24],["4:5","Instagram",18,22],["1:1","Квадрат",20,20],["4:3","Класичне",22,17],["16:9","Горизонтальне",27,15],["src","Як у джерела",22,16]];
+// ---- голосовий ввід: запис у вікні → розпізнавання на компі (Whisper, як «Слухаю слова»)
+const DICT = {rec:null, chunks:[],
+  async toggle(btn, ta){
+    if(this.rec){ try{ this.rec.stop() }catch(e){} return }
+    if(btn.classList.contains("busy")) return;
+    let stream;
+    try{ stream = await navigator.mediaDevices.getUserMedia({audio:true}) }
+    catch(e){ TR.add("мікрофон: "+(e&&e.name||e)); SV.toast("Немає доступу до мікрофона. Дозволь його у вікні, що з'явилось, або: Параметри Windows → Конфіденційність → Мікрофон → доступ для класичних програм"); return }
+    const mime = window.MediaRecorder && MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "";
+    let rec; try{ rec = new MediaRecorder(stream, mime?{mimeType:mime}:{}) }catch(e){ stream.getTracks().forEach(t=>t.stop()); SV.toast("Запис голосу тут не підтримується"); return }
+    this.rec=rec; this.chunks=[]; btn.classList.add("rec"); SV.toast("Слухаю… натисни мікрофон ще раз, щоб закінчити");
+    rec.ondataavailable = e => { if(e.data && e.data.size) this.chunks.push(e.data) };
+    rec.onstop = async () => {
+      stream.getTracks().forEach(t=>t.stop()); this.rec=null; btn.classList.remove("rec"); btn.classList.add("busy");
+      try{
+        const blob = new Blob(this.chunks, {type: rec.mimeType || "audio/webm"});
+        const b64 = await new Promise(r => { const fr=new FileReader(); fr.onload=()=>r(String(fr.result).split(",")[1]||""); fr.readAsDataURL(blob) });
+        const res = await SV.api("dictate", b64, SV.st.language||"uk", SV.st.whisper_model||"medium");
+        if(!res || res.error){ SV.toast(res&&res.error || "Не вдалося розпізнати голос"); return }
+        const t=(res.text||"").trim(); if(!t){ SV.toast("Нічого не почув — спробуй ближче до мікрофона"); return }
+        const a = ta.selectionStart!=null ? ta.selectionStart : ta.value.length, b = ta.selectionEnd!=null ? ta.selectionEnd : a;
+        const pre = ta.value.slice(0,a), sp = pre && !/\s$/.test(pre) ? " " : "";
+        ta.value = pre + sp + t + ta.value.slice(b); ta.focus();
+        ta.dispatchEvent(new Event("input", {bubbles:true}));
+      } finally { btn.classList.remove("busy") }
+    };
+    rec.start(250);
+  }
+};
 const PACES = {fast:"швидка динаміка",normal:"нормальна динаміка",slow:"повільна динаміка"};
 const LANGS = [["Автовизначення",""],["Українська","uk"],["English","en"]];
 const WHISP = [["Швидко","small"],["Точно","medium"],["Максимально точно","large-v3"],["Точно й швидко (large-v3-turbo)","large-v3-turbo"],["Розмова: Parakeet (NVIDIA, швидко, чує повтори)","parakeet"]];
@@ -751,6 +783,10 @@ const SV = {
       if(b.dataset.v==="auto") this.kindDetect(true); this.paint(); this.save() });
     this.pickInit();
     $$("#hookv button").forEach(b=>b.onclick=()=>{ this.st.hook_variants=+b.dataset.v; this.paint(); this.save() });
+    $$("#pacev button").forEach(b=>b.onclick=()=>{ const v=b.dataset.v;
+      if(v==="cinematic"){ this.st.pace="slow"; this.st.cinematic=true } else { this.st.pace=v; this.st.cinematic=false }
+      this.paint(); this.save() });
+    $$("[data-mic]").forEach(b=>b.onclick=e=>{ e.preventDefault(); DICT.toggle(b, $("#"+b.dataset.mic)) });
     $("#hookt button").onclick=()=>{ this.st.hook_text=!this.st.hook_text; this.paint(); this.save() };
     $$("#dur button").forEach(b=>b.onclick=()=>{ this.st.dur_mode=b.dataset.v; if(b.dataset.v==="custom"&&!this.st.dur_custom) this.st.dur_custom=20;
       this.durToMusic(); this.paint(); this.save(); if(b.dataset.v==="custom") setTimeout(()=>$("#dursec").focus(),30) });
@@ -822,6 +858,7 @@ const SV = {
     this.pickPaint();
     $$("#dur button").forEach(b=>b.classList.toggle("on",b.dataset.v===(s.dur_mode||"auto")));
     $$("#hookv button").forEach(b=>b.classList.toggle("on",+b.dataset.v===(+s.hook_variants||0)));
+    $$("#pacev button").forEach(b=>b.classList.toggle("on", s.cinematic ? b.dataset.v==="cinematic" : b.dataset.v===(s.pace||"normal")));
     $("#hookt button").classList.toggle("on",!!s.hook_text);
     this.kindPaint(); this.kindCheck();
     $("#durcust").style.display = s.dur_mode==="custom" ? "inline-flex" : "none"; if(document.activeElement!==$("#dursec")) $("#dursec").value=s.dur_custom||20;
@@ -1134,6 +1171,7 @@ const SV = {
     else if(r){ $("#kindlbl").textContent=NAME[r.kind]||r.label; $("#kindwhy").textContent="розпізнав сам: "+r.line }
     else { $("#kindlbl").textContent="Авто"; $("#kindwhy").textContent="виділи матеріал — Svit сам зрозуміє, що це" }
     $(".hookrow").style.display = eff==="talk" ? "none" : "";
+    $(".pacerow").style.display = eff==="talk" ? "none" : "";
     // показуємо лише те, що стосується цього відео; сховане не губиться
     const music = !!(this.st.music_on && ((this.st.music&&this.st.music.path) || (this.st.music_more||[]).length));
     const tok = t => t==="music" ? music : t==="talk" ? eff==="talk" : t===eff;
